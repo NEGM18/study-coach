@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from services.api.config import Settings
 from services.api.main import create_app
+from services.api.supabase import UPLOAD_CHUNK_BYTES
 
 USER_ID = "12345678-1234-4234-9234-123456789abc"
 AUTH = {"Authorization": "Bearer access-token"}
@@ -84,14 +86,18 @@ def upstream() -> SupabaseStub:
 
 
 @pytest.fixture
-def client(upstream: SupabaseStub) -> Iterator[TestClient]:
-    settings = Settings(
+def settings() -> Settings:
+    return Settings(
         supabase_url="https://example.supabase.co",
         anon_key="anon",
         service_role_key="server",
         lecture_bucket="lectures",
         max_upload_bytes=16,
     )
+
+
+@pytest.fixture
+def client(upstream: SupabaseStub, settings: Settings) -> Iterator[TestClient]:
     with TestClient(create_app(settings=settings, transport=httpx.MockTransport(upstream))) as api:
         yield api
 
@@ -150,6 +156,48 @@ def test_upload_stores_bytes_then_enqueues_job(client: TestClient, upstream: Sup
     assert payload["p_user_id"] == USER_ID
     assert payload["p_course_id"] == 1
     assert payload["p_source_type"] == "pdf"
+
+
+def test_large_upload_is_forwarded_in_chunks(upstream: SupabaseStub, settings: Settings) -> None:
+    block = b"x" * UPLOAD_CHUNK_BYTES
+    file = block + b"end"
+    chunk_sizes: list[int] = []
+
+    class StorageTransport(httpx.MockTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path.startswith("/storage/v1/object/lectures/"):
+                assert request.headers["Content-Length"] == str(len(file))
+                assert "Transfer-Encoding" not in request.headers
+                parts = [part async for part in request.stream]
+                chunk_sizes.extend(map(len, parts))
+                assert b"".join(parts) == file
+                return httpx.Response(200)
+            return await super().handle_async_request(request)
+
+    app = create_app(replace(settings, max_upload_bytes=len(file)), StorageTransport(upstream))
+    with TestClient(app) as client:
+        response = client.post(
+            LECTURE_UPLOAD,
+            content=(part for part in (block, b"end")),
+            headers={**AUTH, "Content-Type": "application/pdf"},
+        )
+
+    assert response.status_code == 202
+    assert chunk_sizes == [UPLOAD_CHUNK_BYTES, 3]
+
+
+def test_oversized_stream_without_content_length_is_not_uploaded(
+    client: TestClient, upstream: SupabaseStub
+) -> None:
+    response = client.post(
+        LECTURE_UPLOAD,
+        content=(part for part in (b"%PDF-1.4", b"x" * 9)),
+        headers={**AUTH, "Content-Type": "application/pdf"},
+    )
+
+    assert "Content-Length" not in response.request.headers
+    assert response.status_code == 413
+    assert all("/storage/" not in request.url.path for request in upstream.requests)
 
 
 @pytest.mark.parametrize(("upstream_status", "api_status", "cleanup"), [(403, 403, True), (504, 503, False)])

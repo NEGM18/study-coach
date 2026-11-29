@@ -1,6 +1,9 @@
 """Stateless Supabase Auth, Data API and private Storage calls."""
 
 import logging
+from asyncio import to_thread
+from collections.abc import AsyncIterator
+from typing import BinaryIO
 from uuid import UUID
 
 import httpx
@@ -9,6 +12,7 @@ from fastapi import HTTPException
 from services.api.config import Settings
 
 LOGGER = logging.getLogger(__name__)
+UPLOAD_CHUNK_BYTES = 1024 * 1024
 RPC_ERRORS = {
     403: "Course membership required",
     404: "Question not found",
@@ -19,6 +23,11 @@ RPC_ERRORS = {
 
 def unauthorized() -> HTTPException:
     return HTTPException(401, "Valid bearer token required", headers={"WWW-Authenticate": "Bearer"})
+
+
+async def upload_chunks(contents: BinaryIO) -> AsyncIterator[bytes]:
+    while chunk := await to_thread(contents.read, UPLOAD_CHUNK_BYTES):
+        yield chunk
 
 
 class Supabase:
@@ -81,12 +90,17 @@ class Supabase:
             raise HTTPException(502, "Invalid response from backend")
         return result
 
-    async def upload(self, path: str, contents: bytes, media_type: str) -> None:
+    async def upload(self, path: str, contents: BinaryIO, size: int, media_type: str) -> None:
         response = await self.request(
             "POST",
             f"/storage/v1/object/{self.settings.lecture_bucket}/{path}",
-            headers={**self.server_headers, "Content-Type": media_type, "x-upsert": "false"},
-            content=contents,
+            headers={
+                **self.server_headers,
+                "Content-Type": media_type,
+                "Content-Length": str(size),
+                "x-upsert": "false",
+            },
+            content=upload_chunks(contents),
         )
         if response.status_code == 413:
             raise HTTPException(413, "Lecture exceeds the upload limit")

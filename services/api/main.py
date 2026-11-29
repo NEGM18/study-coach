@@ -1,9 +1,11 @@
 """Study Coach's authenticated /api/v1 HTTP API."""
 
+from asyncio import to_thread
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Annotated
+from tempfile import TemporaryFile
+from typing import Annotated, BinaryIO
 from uuid import uuid4
 
 import httpx
@@ -108,7 +110,7 @@ async def topics(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User
     )
 
 
-async def read_upload(request: Request, limit: int) -> bytes:
+async def read_upload(request: Request, body: BinaryIO, limit: int) -> int:
     length = request.headers.get("content-length")
     if length is not None:
         try:
@@ -119,14 +121,17 @@ async def read_upload(request: Request, limit: int) -> bytes:
             raise HTTPException(422, "Invalid content length")
         if size > limit:
             raise HTTPException(413, "Lecture exceeds the upload limit")
-    body = bytearray()
+    received = 0
     async for chunk in request.stream():
-        if len(body) + len(chunk) > limit:
+        received += len(chunk)
+        if received > limit:
             raise HTTPException(413, "Lecture exceeds the upload limit")
-        body.extend(chunk)
-    if not body:
+        if chunk:
+            await to_thread(body.write, chunk)
+    if received == 0:
         raise HTTPException(422, "Lecture content is required")
-    return bytes(body)
+    await to_thread(body.seek, 0)
+    return received
 
 
 @router.post(
@@ -150,9 +155,10 @@ async def upload_lecture(
     extension = UPLOAD_TYPES[source_type].get(media)
     if extension is None:
         raise HTTPException(415, "Unsupported content type for this lecture source")
-    body = await read_upload(request, user.backend.settings.max_upload_bytes)
     path = f"{course_id}/{uuid4().hex}.{extension}"
-    await user.backend.upload(path, body, media)
+    with TemporaryFile() as body:
+        size = await read_upload(request, body, user.backend.settings.max_upload_bytes)
+        await user.backend.upload(path, body, size, media)
     try:
         return await user.backend.rpc(
             "api_enqueue_lecture",

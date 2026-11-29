@@ -29,7 +29,10 @@ MODEL_ENV_VARS: dict[str, str] = {
 }
 
 _TARGETS: dict[str, dict[str, str]] = {
-    "knowledge": {STUB_VERSION: "ml_core.knowledge.predict:predict_mastery"},
+    "knowledge": {
+        STUB_VERSION: "ml_core.knowledge.predict:predict_mastery_stub",
+        "v1": "ml_core.knowledge.v1:predict_mastery",
+    },
     "speech": {STUB_VERSION: "ml_core.speech.predict:transcribe"},
     "topics": {STUB_VERSION: "ml_core.topics.predict:classify_chunks"},
 }

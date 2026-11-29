@@ -3,7 +3,7 @@ import logging
 import pytest
 
 from ml_core import registry
-from ml_core.knowledge.predict import predict_mastery
+from ml_core.knowledge.predict import predict_mastery_stub
 from ml_core.topics.predict import classify_chunks
 
 
@@ -18,7 +18,7 @@ def clean_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_unset_env_var_means_stub() -> None:
     assert registry.resolve_version("knowledge") == "stub"
-    assert registry.get_predictor("knowledge") is predict_mastery
+    assert registry.get_predictor("knowledge") is predict_mastery_stub
 
 
 def test_empty_env_var_means_stub() -> None:
@@ -37,7 +37,7 @@ def test_explicit_stub_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_unknown_version_falls_back_to_stub(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.ERROR, logger="ml_core.registry"):
         predictor = registry.get_predictor("knowledge", env={"KNOWLEDGE_MODEL_VERSION": "v9"})
-    assert predictor is predict_mastery
+    assert predictor is predict_mastery_stub
     assert "unknown version 'v9'" in caplog.text
 
 
@@ -51,7 +51,7 @@ def test_registered_version_is_used() -> None:
 def test_explicit_version_argument_beats_env() -> None:
     registry.register("knowledge", "v1", "ml_core.knowledge.features:build_features")
     predictor = registry.get_predictor("knowledge", version="stub", env={"KNOWLEDGE_MODEL_VERSION": "v1"})
-    assert predictor is predict_mastery
+    assert predictor is predict_mastery_stub
 
 
 def test_broken_version_falls_back_to_stub(caplog: pytest.LogCaptureFixture) -> None:

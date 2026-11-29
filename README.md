@@ -274,6 +274,8 @@ A trained model replaces its stub only when every box is ticked:
 
 **How the switch works.** The worker picks each model's version from an env var: `KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION`, `TOPICS_MODEL_VERSION`. The value is `stub`, `v1`, `v2` and so on. Releasing a model means changing that value on staging, then on production during the weekly release.
 
+To try the knowledge model locally, fetch the trusted `knowledge_model_v1` bundle from DVC and run from the repository root with `KNOWLEDGE_MODEL_VERSION=v1`. The predictor reads `ml/knowledge/configs/predict.yaml` by default. Set `KNOWLEDGE_MODEL_CONFIG` to use another YAML file. Its `model_path` is relative to the YAML file, and `features.json` must sit beside the model. If the bundle is missing or invalid, the predictor logs the error and uses the stub. Restart the process after restoring or replacing a bundle so it loads the updated files.
+
 **Rollback** means setting the variable back to the previous version or `stub` and restarting the worker. No code change is needed.
 
 ### 5.5 Database changes

@@ -1,25 +1,165 @@
 """Contract tests: every predict() must return valid app-shaped output.
 
-All three Week 1 stubs exist, so every contract test must pass.
+Knowledge mastery must satisfy the contract in both stub and v1 mode.
 """
 
-from ml_core.knowledge.predict import predict_mastery
+import json
+import pickle
+from pathlib import Path
+from statistics import median
+from time import perf_counter_ns
+from unittest.mock import patch
+
+import pandas as pd
+import pytest
+import yaml
+from sklearn.ensemble import HistGradientBoostingClassifier
+
+from ml_core.knowledge.features import PRIOR_MEAN, build_features
+from ml_core.knowledge.predict import predict_mastery, predict_mastery_stub
 from ml_core.schemas import Attempt, Chunk, Segment, Topic, TopicPrediction
 from ml_core.speech.predict import transcribe
 from ml_core.topics.predict import classify_chunks
 
 
-def test_predict_mastery_returns_probability():
-    history = [
-        Attempt(user_id="u1", topic_id=7, question_id=1, attempt_order=1, is_correct=False),
-        Attempt(user_id="u1", topic_id=7, question_id=2, attempt_order=2, is_correct=True),
+@pytest.fixture
+def knowledge_history() -> list[Attempt]:
+    return [
+        Attempt("u1", topic_id=7, question_id=1, attempt_order=1, is_correct=False),
+        Attempt("u1", topic_id=7, question_id=2, attempt_order=2, is_correct=True),
+        Attempt("u1", topic_id=7, question_id=3, attempt_order=3, is_correct=True),
     ]
-    p = predict_mastery(history, topic_id=7)
-    assert 0.0 <= p <= 1.0
 
 
-def test_predict_mastery_handles_empty_history():
-    assert 0.0 <= predict_mastery([], topic_id=7) <= 1.0
+@pytest.fixture
+def knowledge_bundle(tmp_path: Path) -> tuple[Path, HistGradientBoostingClassifier]:
+    # Deliberately use a different order from build_features() and credible scores
+    # that differ from the stub so silently falling back cannot pass the v1 tests.
+    inputs = pd.DataFrame(
+        {
+            "prior_wrong": [4.0, 3.0, 1.0, 0.0],
+            "topic_correct_rate": [0.17, 0.20, 0.60, 0.83],
+            "prior_correct": [0.0, 0.0, 2.0, 4.0],
+        }
+    )
+    estimator = HistGradientBoostingClassifier(min_samples_leaf=1, max_iter=10, random_state=42).fit(
+        inputs, [0, 0, 1, 1]
+    )
+    bundle_dir = tmp_path / "artifact"
+    bundle_dir.mkdir()
+    (bundle_dir / "model.pkl").write_bytes(pickle.dumps(estimator))
+    (bundle_dir / "features.json").write_text(json.dumps(list(inputs.columns)), encoding="utf-8")
+    config = tmp_path / "runtime.yaml"
+    config.write_text(yaml.safe_dump({"model_path": "artifact/model.pkl"}), encoding="utf-8")
+    return config, estimator
+
+
+@pytest.fixture
+def knowledge_v1(
+    monkeypatch: pytest.MonkeyPatch, knowledge_bundle: tuple[Path, HistGradientBoostingClassifier]
+) -> HistGradientBoostingClassifier:
+    config, estimator = knowledge_bundle
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "v1")
+    monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", str(config))
+    return estimator
+
+
+def _estimator_probability(
+    estimator: HistGradientBoostingClassifier, history: list[Attempt], topic_id: int
+) -> float:
+    features = pd.DataFrame([build_features(history, topic_id)], columns=estimator.feature_names_in_)
+    return float(estimator.predict_proba(features)[0, 1])
+
+
+@pytest.mark.parametrize("version", ["stub", "v1"])
+def test_predict_mastery_returns_probability(
+    version: str,
+    monkeypatch: pytest.MonkeyPatch,
+    knowledge_bundle: tuple[Path, HistGradientBoostingClassifier],
+    knowledge_history: list[Attempt],
+) -> None:
+    config, estimator = knowledge_bundle
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", version)
+    monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", str(config))
+
+    actual = predict_mastery(knowledge_history, topic_id=7)
+
+    assert isinstance(actual, float)
+    assert 0.0 <= actual <= 1.0
+    stub = predict_mastery_stub(knowledge_history, topic_id=7)
+    if version == "stub":
+        assert actual == stub
+    else:
+        assert actual == pytest.approx(_estimator_probability(estimator, knowledge_history, topic_id=7))
+        assert actual != pytest.approx(stub)
+
+
+@pytest.mark.parametrize("version", ["stub", "v1"])
+def test_predict_mastery_handles_empty_history(
+    version: str,
+    monkeypatch: pytest.MonkeyPatch,
+    knowledge_bundle: tuple[Path, HistGradientBoostingClassifier],
+) -> None:
+    config, _ = knowledge_bundle
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", version)
+    monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", str(config))
+
+    assert predict_mastery([], topic_id=7) == PRIOR_MEAN
+
+
+@pytest.mark.parametrize(
+    "failure", ["unknown_version", "missing_config", "missing_weights", "corrupt_weights"]
+)
+def test_predict_mastery_falls_back_to_stub(
+    failure: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    knowledge_bundle: tuple[Path, HistGradientBoostingClassifier],
+    knowledge_history: list[Attempt],
+) -> None:
+    config, _ = knowledge_bundle
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "unavailable" if failure == "unknown_version" else "v1")
+    monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", str(config))
+    model_file = config.parent / "artifact" / "model.pkl"
+    if failure == "missing_config":
+        config.unlink()
+    elif failure == "missing_weights":
+        model_file.unlink()
+    elif failure == "corrupt_weights":
+        model_file.write_bytes(b"not a pickle")
+
+    assert predict_mastery(knowledge_history, topic_id=7) == predict_mastery_stub(
+        knowledge_history, topic_id=7
+    )
+    assert caplog.records
+
+
+def test_knowledge_v1_loads_weights_once(
+    knowledge_v1: HistGradientBoostingClassifier, knowledge_history: list[Attempt]
+) -> None:
+    expected = _estimator_probability(knowledge_v1, knowledge_history, topic_id=7)
+    with patch("ml_core.knowledge.v1.pickle.load", wraps=pickle.load) as load:
+        for _ in range(3):
+            assert predict_mastery(knowledge_history, topic_id=7) == pytest.approx(expected)
+
+    assert load.call_count == 1
+
+
+def test_knowledge_v1_warm_median_with_500_attempts(knowledge_v1: HistGradientBoostingClassifier) -> None:
+    history = [
+        Attempt("u1", topic_id=i % 9 + 1, question_id=i, attempt_order=i, is_correct=i % 2 == 0)
+        for i in range(1, 501)
+    ]
+    expected = _estimator_probability(knowledge_v1, history, topic_id=7)
+    assert predict_mastery(history, topic_id=7) == pytest.approx(expected)
+    samples = []
+    for _ in range(25):
+        start = perf_counter_ns()
+        predict_mastery(history, topic_id=7)
+        samples.append(perf_counter_ns() - start)
+
+    median_ms = median(samples) / 1_000_000
+    assert median_ms < 100, f"Warm median prediction took {median_ms:.2f} ms"
 
 
 def test_transcribe_returns_ordered_segments(tmp_path):

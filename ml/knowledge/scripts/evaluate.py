@@ -11,7 +11,9 @@ Run:
 """
 
 import argparse
+import json
 import logging
+import pickle
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +23,7 @@ from sklearn.calibration import calibration_curve
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, log_loss, roc_auc_score
 
-from ml_core.knowledge.features import FEATURES, build_feature_frame
+from ml_core.knowledge.features import build_feature_frame
 
 LOGGER = logging.getLogger(__name__)
 
@@ -114,23 +116,29 @@ def predict_pfa(
 
 
 # ---------------------------------------------------------------------------
-# V1 predictor (placeholder — depends on W2-08 Amr's train.py)
+# V1 predictor (bundle produced by W2-08 train.py)
 # ---------------------------------------------------------------------------
 
 
 def predict_v1_frame(frame: pd.DataFrame, model_path: str | None) -> np.ndarray | None:
-    """Return v1 probabilities or None when the model is not yet available."""
-    if model_path is None or not Path(model_path).exists():
-        LOGGER.warning("knowledge_model_v1 not found at %s; skipping v1 evaluation", model_path)
+    """Score the trusted DVC model bundle, or skip v1 if no path was configured."""
+    if model_path is None:
+        LOGGER.info("model_v1_path is unset; skipping v1 evaluation")
         return None
-    try:
-        import joblib  # type: ignore[import-untyped]
 
-        model = joblib.load(model_path)
-        return model.predict_proba(frame[FEATURES].to_numpy(dtype=np.float32))[:, 1]
-    except Exception:
-        LOGGER.exception("Failed to load v1 model from %s", model_path)
-        return None
+    path = Path(model_path)
+    with path.open("rb") as model_file:
+        model = pickle.load(model_file)
+    features_path = path.with_name("features.json")
+    features = json.loads(features_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(features, list)
+        or not features
+        or any(not isinstance(feature, str) or not feature for feature in features)
+        or len(features) != len(set(features))
+    ):
+        raise ValueError(f"{features_path} must contain a nonempty list of distinct feature names")
+    return model.predict_proba(frame.loc[:, features])[:, 1]
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +215,7 @@ def report_section(
     if v1_p is not None:
         rows.append(metrics_row(V1_VERSION, compute_metrics(y, v1_p)))
     else:
-        rows.append(f"| {V1_VERSION} | — | — | — | — | *(model not yet built — waiting on W2-08)* |")
+        rows.append(f"| {V1_VERSION} | — | — | — | — |")
 
     return rows
 
@@ -275,7 +283,8 @@ def main() -> None:
     )
     lines.append(
         "- **v1**: `knowledge_model_v1` trained by W2-08 (Amr). "
-        "Results shown as `—` until the model weights are available.\n"
+        "Uses the ordered feature list saved with the model. "
+        "Results are shown as `—` when `model_v1_path` is unset.\n"
     )
 
     lines.append("\n## Per-dataset results\n")
@@ -308,8 +317,6 @@ def main() -> None:
         "(README §7.3, issue #5). This report re-measures PFA on `kt_processed_v1` "
         "(346,860 → 253,278 rows, corrected collapsed file) — that number is the new bar.\n"
     )
-    lines.append("- v1 comparison will be filled in once Amr's W2-08 (`train.py`) is merged into `dev`.\n")
-
     md_path = Path(output_md)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text("\n".join(lines), encoding="utf-8")

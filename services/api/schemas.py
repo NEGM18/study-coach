@@ -1,0 +1,70 @@
+"""Public request and response shapes for the study-coach API."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SourceType = Literal["audio", "slides", "pdf"]
+LectureStatus = Literal["pending", "processing", "done", "failed"]
+PositiveDbInt = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+NonnegativeDbInt = Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)]
+
+
+class Health(BaseModel):
+    status: Literal["ok"]
+
+
+class Course(BaseModel):
+    course_id: int
+    code: str
+    name: str
+    name_ar: str
+    description: str
+
+
+class Topic(BaseModel):
+    topic_id: int
+    course_id: int
+    name: str
+    description: str
+
+
+class Lecture(BaseModel):
+    lecture_id: int
+    course_id: int
+    title: str
+    source_type: SourceType
+    status: LectureStatus
+    created_at: datetime
+
+
+class QueuedLecture(BaseModel):
+    lecture_id: int
+    job_id: int
+    status: Literal["pending"]
+
+
+class QuizAttemptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question_id: PositiveDbInt
+    attempt_order: PositiveDbInt
+    selected_index: NonnegativeDbInt
+    response_time_ms: PositiveDbInt | None = None
+    attempt_count: PositiveDbInt = 1
+    hint_count: NonnegativeDbInt = 0
+
+
+class QuizAttemptResult(BaseModel):
+    attempt_id: int
+    topic_id: int
+    question_id: int
+    attempt_order: int
+    is_correct: bool
+    job_id: int
+
+
+class Mastery(BaseModel):
+    topic_id: int
+    mastery: Annotated[float, Field(ge=0, le=1)]
+    updated_at: datetime

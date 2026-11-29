@@ -152,16 +152,20 @@ def classify_chunks(
     else:
         resolved_config = load_topics_config()
 
-    # Extract stub threshold and syllabus keywords
+    # Extract stub threshold and syllabus keywords (supports both PR #51 canonical & legacy keys)
     stub_section = resolved_config.get("stub", {})
     if isinstance(stub_section, dict) and "threshold" in stub_section:
         threshold = float(stub_section["threshold"])
+    elif "similarity_cutoff" in resolved_config:
+        threshold = float(resolved_config["similarity_cutoff"])
     elif "threshold" in resolved_config:
         threshold = float(resolved_config["threshold"])
     else:
         threshold = 0.05
 
-    keywords_dict: dict[str, list[str]] = resolved_config.get("keywords", {})
+    keywords_dict: dict[str, list[str]] = (
+        resolved_config.get("keywords") or resolved_config.get("topic_keywords") or {}
+    )
 
     # Group candidate topics by course_id for fast scoped filtering
     topics_by_course: dict[int, list[Topic]] = {}

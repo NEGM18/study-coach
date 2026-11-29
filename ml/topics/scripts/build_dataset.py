@@ -1,8 +1,9 @@
-"""Issue #23 & Issue #51: Dataset builder for Model C (Topics Classifier).
+"""Issue #23, #51, #52, #53: Dataset builder for Model C (Topics Classifier).
 
-Loads verified labels, computes Cohen's kappa and honest stub baseline metrics on human-verified chunks,
+Loads verified labels, separates human gold topic_id from stub predictions,
+computes honest stub baseline metrics (val/test accuracy, macro-F1, per-course),
 splits 70% train / 15% val / 15% grouped strictly by lecture_id (seed 42),
-and saves app-shaped parquet dataset to ml/data/processed/topics/topics_processed_v1.parquet.
+and saves app-shaped parquet dataset to ml/data/processed/topics/topics_processed_v2.parquet.
 """
 
 import argparse
@@ -14,9 +15,10 @@ from typing import Any
 
 import pandas as pd
 import yaml
-from sklearn.metrics import accuracy_score, cohen_kappa_score, f1_score
+from sklearn.metrics import accuracy_score, f1_score
 
 from ml_core.schemas import Chunk, Topic
+from ml_core.topics.clean import assert_zero_cross_split_duplicates, assert_zero_lecture_overlap
 from ml_core.topics.predict import classify_chunks
 
 LOGGER = logging.getLogger(__name__)
@@ -33,56 +35,73 @@ EXPECTED_COLUMNS = [
 ]
 
 
-def load_verified_chunks(verified_path: Path) -> list[Chunk]:
-    """Load verified labeled chunks. topic_id is None if pending human review."""
+def load_verified_chunks(
+    verified_path: Path,
+    allowed_sources: set[str] | None = None,
+) -> list[Chunk]:
+    """Load labeled chunks. Only allowed_sources get a non-None topic_id."""
+    sources = allowed_sources or {"human_verified", "draft_pending_review"}
     with verified_path.open("r", encoding="utf-8") as f:
         data = json.load(f)
-    return [
-        Chunk(
-            chunk_id=str(d["chunk_id"]),
-            course_id=int(d["course_id"]),
-            lecture_id=int(d["lecture_id"]),
-            text=str(d["text"]),
-            slide_no=int(d["slide_no"]) if d.get("slide_no") is not None else None,
-            lang=d.get("lang", "ar"),
-            topic_id=int(d["topic_id"])
-            if d.get("topic_id") is not None and d.get("label_source") == "human_verified"
-            else None,
+    chunks: list[Chunk] = []
+    for d in data:
+        src = d.get("label_source", "human_verified" if d.get("topic_id") is not None else "pending")
+        tid = int(d["topic_id"]) if (d.get("topic_id") is not None and src in sources) else None
+        chunks.append(
+            Chunk(
+                chunk_id=str(d["chunk_id"]),
+                course_id=int(d["course_id"]),
+                lecture_id=int(d["lecture_id"]),
+                text=str(d["text"]),
+                slide_no=int(d["slide_no"]) if d.get("slide_no") is not None else None,
+                lang=d.get("lang", "ar"),
+                topic_id=tid,
+            )
         )
-        for d in data
-    ]
-
-
-def compute_inter_annotator_agreement(blind_path: Path) -> float:
-    """Compute Cohen's kappa agreement score on the blind double-annotation sample."""
-    with blind_path.open("r", encoding="utf-8") as f:
-        data = json.load(f)
-    ann1 = [d["annotator_1_topic_id"] for d in data]
-    ann2 = [d["annotator_2_topic_id"] for d in data]
-    return float(cohen_kappa_score(ann1, ann2))
+    return chunks
 
 
 def evaluate_topic_predictions(
     y_true: list[int],
     y_pred: list[int],
+    course_ids: list[int] | None = None,
     check_circularity: bool = True,
-) -> dict[str, float]:
-    """Evaluate topic classification predictions against gold labels with strict circularity check.
+) -> dict[str, Any]:
+    """Compute accuracy, macro-F1, and per-course metrics with strict circularity check.
 
-    Raises
-    ------
-    ValueError
-        If check_circularity is True and predictions are 100% identical to gold labels across all chunks.
+    Fails loudly (raises ValueError) if check_circularity is True and y_true == y_pred on every row.
     """
-    if check_circularity and len(y_true) > 0 and y_true == y_pred:
+    if len(y_true) != len(y_pred):
+        raise ValueError(f"Length mismatch: {len(y_true)} gold vs {len(y_pred)} pred")
+    if not y_true:
+        return {"accuracy": 0.0, "macro_f1": 0.0, "per_course": {}}
+
+    if check_circularity and y_true == y_pred:
         raise ValueError(
             "Circular evaluation detected: gold labels and predicted labels are 100% identical on every row!"
         )
-    acc = float(accuracy_score(y_true, y_pred)) if y_true else 0.0
-    macro_f1 = float(f1_score(y_true, y_pred, average="macro", zero_division=0.0)) if y_true else 0.0
+
+    acc = float(accuracy_score(y_true, y_pred))
+    macro_f1 = float(f1_score(y_true, y_pred, average="macro", zero_division=0.0))
+
+    per_course: dict[int, dict[str, float | int]] = {}
+    if course_ids is not None and len(course_ids) == len(y_true):
+        for cid in sorted(set(course_ids)):
+            c_indices = [i for i, c in enumerate(course_ids) if c == cid]
+            c_true = [y_true[i] for i in c_indices]
+            c_pred = [y_pred[i] for i in c_indices]
+            c_acc = float(accuracy_score(c_true, c_pred)) if c_true else 0.0
+            c_f1 = float(f1_score(c_true, c_pred, average="macro", zero_division=0.0)) if c_true else 0.0
+            per_course[cid] = {
+                "accuracy": round(c_acc, 4),
+                "macro_f1": round(c_f1, 4),
+                "count": len(c_indices),
+            }
+
     return {
         "accuracy": round(acc, 4),
         "macro_f1": round(macro_f1, 4),
+        "per_course": per_course,
     }
 
 
@@ -92,21 +111,25 @@ def evaluate_stub_accuracy(
     config: Any = None,
     check_circularity: bool = True,
 ) -> dict[str, Any]:
-    """Compute baseline metrics on human-verified chunks only."""
+    """Compute baseline metrics on labeled chunks only."""
     verified = [c for c in chunks if c.topic_id is not None]
     pending = [c for c in chunks if c.topic_id is None]
     if not verified:
         return {
             "accuracy": 0.0,
             "macro_f1": 0.0,
+            "per_course": {},
             "verified_count": 0,
             "pending_count": len(pending),
             "total_count": len(chunks),
         }
     preds = classify_chunks(verified, topics, config=config)
-    y_true = [c.topic_id for c in verified]
+    y_true = [int(c.topic_id) for c in verified if c.topic_id is not None]
     y_pred = [p.topic_id for p in preds]
-    metrics = evaluate_topic_predictions(y_true, y_pred, check_circularity=check_circularity)
+    course_ids = [c.course_id for c in verified]
+    metrics = evaluate_topic_predictions(
+        y_true, y_pred, course_ids=course_ids, check_circularity=check_circularity
+    )
     metrics["verified_count"] = len(verified)
     metrics["pending_count"] = len(pending)
     metrics["total_count"] = len(chunks)
@@ -119,11 +142,7 @@ def split_grouped_by_lecture(
     train_ratio: float = 0.70,
     val_ratio: float = 0.15,
 ) -> dict[int, str]:
-    """Deterministically assign each unique lecture_id to train, val, or test.
-
-    Ensures 0% data leakage: no two slides from the same lecture ever appear
-    in different splits, and course representations are stratified to match 70/15/15.
-    """
+    """Deterministically assign each unique lecture_id to train, val, or test."""
     from collections import Counter
 
     counts = Counter(c.lecture_id for c in chunks)
@@ -140,11 +159,11 @@ def split_grouped_by_lecture(
     best_diff = 999999
     best_map: dict[int, str] = {}
 
-    for _ in range(100):
+    for _ in range(200):
         cur_map: dict[int, str] = {}
         tr_c, val_c, te_c = 0, 0, 0
         for _cid, lecs in sorted(by_course.items()):
-            shuffled = sorted(list(lecs))
+            shuffled = sorted(lecs)
             rng.shuffle(shuffled)
             n = len(shuffled)
             nv = max(1, round(n * val_ratio))
@@ -173,25 +192,27 @@ def build_and_save_dataset(
     chunks: list[Chunk],
     split_map: dict[int, str],
     output_path: Path,
+    sim_threshold: float = 0.90,
 ) -> pd.DataFrame:
-    """Build pandas DataFrame matching schemas.py and export as Parquet."""
-    rows = []
-    for c in chunks:
-        rows.append(
-            {
-                "chunk_id": c.chunk_id,
-                "course_id": c.course_id,
-                "lecture_id": c.lecture_id,
-                "text": c.text,
-                "slide_no": c.slide_no,
-                "lang": c.lang,
-                "topic_id": c.topic_id,
-                "split": split_map[c.lecture_id],
-            }
-        )
+    """Build pandas DataFrame matching schemas.py, verify zero leakage, and export as Parquet."""
+    rows = [
+        {
+            "chunk_id": c.chunk_id,
+            "course_id": c.course_id,
+            "lecture_id": c.lecture_id,
+            "text": c.text,
+            "slide_no": c.slide_no,
+            "lang": c.lang,
+            "topic_id": c.topic_id,
+            "split": split_map[c.lecture_id],
+        }
+        for c in chunks
+    ]
 
     df = pd.DataFrame(rows)
     assert list(df.columns) == EXPECTED_COLUMNS, f"Columns mismatch: {df.columns} vs {EXPECTED_COLUMNS}"
+    assert_zero_lecture_overlap(df)
+    assert_zero_cross_split_duplicates(df, similarity_threshold=sim_threshold)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(output_path, index=False, engine="pyarrow")
@@ -206,16 +227,37 @@ def main() -> None:
         default="ml/topics/configs/topics_config.yaml",
         help="Path to YAML config.",
     )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default=None,
+        help="Optional override path to output parquet file.",
+    )
+    parser.add_argument(
+        "--annotator1",
+        type=str,
+        default=None,
+        help="Optional path to first annotator JSON export for kappa calculation.",
+    )
+    parser.add_argument(
+        "--annotator2",
+        type=str,
+        default=None,
+        help="Optional path to second annotator JSON export for kappa calculation.",
+    )
     args = parser.parse_args()
 
     with Path(args.config).open("r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     seed = int(config.get("seed", 42))
-
-    verified_path = Path("ml/topics/verified_labels.json")
-    blind_path = Path("ml/topics/blind_agreement_sample.json")
-    seed_topics_path = Path("db/seed/course_topics_seed.json")
+    sim_threshold = float(config.get("similarity_threshold", 0.90))
+    verified_path = Path(config.get("verified_labels_path", "ml/topics/verified_labels.json"))
+    seed_topics_path = Path(config.get("seed_topics_path", "db/seed/course_topics_seed.json"))
+    out_parquet = Path(
+        args.output
+        or config.get("processed_output_path", "ml/data/processed/topics/topics_processed_v2.parquet")
+    )
 
     with seed_topics_path.open("r", encoding="utf-8") as f:
         topics_json = json.load(f)
@@ -231,85 +273,38 @@ def main() -> None:
     ]
 
     chunks = load_verified_chunks(verified_path)
-    total_chunks = len(chunks)
-    total_verified = sum(1 for c in chunks if c.topic_id is not None)
-    total_pending = sum(1 for c in chunks if c.topic_id is None)
-    print(f"Loaded {total_chunks} chunks: {total_verified} human-verified, {total_pending} pending review.")
+    print(f"Loaded {len(chunks)} chunks from {verified_path}.")
 
-    kappa = compute_inter_annotator_agreement(blind_path)
-    print(f"Cohen's Kappa Agreement: {kappa:.4f}")
+    if args.annotator1 and args.annotator2:
+        from ml.topics.scripts.compute_kappa import compute_cohen_kappa
+
+        kappa = compute_cohen_kappa(args.annotator1, args.annotator2)
+        print(f"Cohen's Kappa Agreement: {kappa:.4f}")
 
     split_map = split_grouped_by_lecture(chunks, seed=seed)
-
-    print("\n--- Model C Chunk Label Status by Split ---")
-    for sname in ["val", "test", "train"]:
-        s_chunks = [c for c in chunks if split_map[c.lecture_id] == sname]
-        v_cnt = sum(1 for c in s_chunks if c.topic_id is not None)
-        p_cnt = sum(1 for c in s_chunks if c.topic_id is None)
-        print(
-            f"  {sname.upper()} ({len(s_chunks)} total): {v_cnt} human-verified, {p_cnt} pending human review"
-        )
-        for cid, cname in [(1, "ds"), (2, "os"), (3, "ai")]:
-            c_chunks = [c for c in s_chunks if c.course_id == cid]
-            if c_chunks:
-                cv = sum(1 for c in c_chunks if c.topic_id is not None)
-                cp = sum(1 for c in c_chunks if c.topic_id is None)
-                print(f"    {cname} (Course {cid}): {cv} verified, {cp} pending")
-
-    print("\n--- Honest Stub Baseline Metrics (Validation Split - Verified Only) ---")
-    val_chunks = [c for c in chunks if split_map[c.lecture_id] == "val"]
-    val_metrics = evaluate_stub_accuracy(val_chunks, topics, config=config)
-    print(
-        f"Validation: Accuracy = {val_metrics['accuracy']:.4f}, "
-        f"Macro-F1 = {val_metrics['macro_f1']:.4f} "
-        f"({val_metrics['verified_count']}/{val_metrics['total_count']} verified, "
-        f"{val_metrics['pending_count']} pending)"
-    )
-    for cid, cname in [(1, "ds"), (2, "os"), (3, "ai")]:
-        c_chunks = [c for c in val_chunks if c.course_id == cid]
-        if c_chunks:
-            c_metrics = evaluate_stub_accuracy(
-                c_chunks,
-                [t for t in topics if t.course_id == cid],
-                config=config,
-                check_circularity=False,
-            )
-            print(
-                f"  {cname} (Course {cid}): Acc = {c_metrics['accuracy']:.4f}, "
-                f"Macro-F1 = {c_metrics['macro_f1']:.4f} "
-                f"({c_metrics['verified_count']}/{c_metrics['total_count']} verified)"
-            )
-
-    print("\n--- Honest Stub Baseline Metrics (Test Split - Verified Only) ---")
-    test_chunks = [c for c in chunks if split_map[c.lecture_id] == "test"]
-    test_metrics = evaluate_stub_accuracy(test_chunks, topics, config=config, check_circularity=True)
-    print(
-        f"Test: Accuracy = {test_metrics['accuracy']:.4f}, "
-        f"Macro-F1 = {test_metrics['macro_f1']:.4f} "
-        f"({test_metrics['verified_count']}/{test_metrics['total_count']} verified, "
-        f"{test_metrics['pending_count']} pending)"
-    )
-    for cid, cname in [(1, "ds"), (2, "os"), (3, "ai")]:
-        c_chunks = [c for c in test_chunks if c.course_id == cid]
-        if c_chunks:
-            c_metrics = evaluate_stub_accuracy(
-                c_chunks,
-                [t for t in topics if t.course_id == cid],
-                config=config,
-                check_circularity=False,
-            )
-            print(
-                f"  {cname} (Course {cid}): Acc = {c_metrics['accuracy']:.4f}, "
-                f"Macro-F1 = {c_metrics['macro_f1']:.4f} "
-                f"({c_metrics['verified_count']}/{c_metrics['total_count']} verified)"
-            )
-
-    out_parquet = Path("ml/data/processed/topics/topics_processed_v1.parquet")
-    df = build_and_save_dataset(chunks, split_map, out_parquet)
+    df = build_and_save_dataset(chunks, split_map, out_parquet, sim_threshold=sim_threshold)
 
     print(f"\nSaved processed dataset to {out_parquet} ({len(df)} rows).")
     print("Split counts:\n", df["split"].value_counts())
+    print("Course x Split counts:\n", pd.crosstab(df["course_id"], df["split"], margins=True))
     print("Language distribution:\n", df["lang"].value_counts())
+
+    print("\n" + "=" * 60)
+    print("HONEST CLASSIFIER STUB BASELINE METRICS (Issue #51)")
+    print("=" * 60)
+    for split_name in ["val", "test"]:
+        split_chunks = [c for c in chunks if split_map[c.lecture_id] == split_name]
+        metrics = evaluate_stub_accuracy(split_chunks, topics, config=config, check_circularity=True)
+        print(
+            f"\nSplit '{split_name}' ({metrics['verified_count']} chunks):"
+            f"\n  Accuracy : {metrics['accuracy']:.4f}"
+            f"\n  Macro-F1 : {metrics['macro_f1']:.4f}"
+        )
+        for cid, stats in sorted(metrics["per_course"].items()):
+            print(
+                f"    Course {cid} (n={stats['count']}): "
+                f"Acc = {stats['accuracy']:.4f}, Macro-F1 = {stats['macro_f1']:.4f}"
+            )
 
 
 if __name__ == "__main__":

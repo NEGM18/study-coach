@@ -115,7 +115,7 @@ def _normalize_chunks(chunks: list[Chunk]) -> list[Chunk]:
 
 
 ACADEMIC_TITLE_PATTERN = re.compile(
-    r"(?<!\w)(?P<title>(?:أ\.\s*د\.|ا\.\s*د\.|أستاذ\s+دكتور|د\.|م\.|مهندس)|(?:dr\.|prof\.|eng\.|dr\b|prof\b|eng\b))[^\S\n]*",
+    r"(?<!\w)(?P<title>(?:أ\.\s*د\.|ا\.\s*د\.|أستاذ\s+دكتور|د\.|م\.|مهندس)|(?:dr[\.\-]|prof[\.\-]|eng[\.\-]|dr\b|prof\b|eng\b))[^\S\n]*",
     re.IGNORECASE,
 )
 NAME_WORD_PATTERN = re.compile(r"^[a-zA-Z\u0621-\u064A]+(?:-[a-zA-Z\u0621-\u064A]+)?$")

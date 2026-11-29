@@ -10,22 +10,48 @@ min_char_threshold: 50
 ocr_lang: "ara+eng"
 dpi: 200
 
-# Issue #27 spot check settings
+# Issue #27 spot check & data paths
+raw_data_dir: "ml/data/raw/topics"
+verified_labels_path: "ml/topics/verified_labels.json"
+new_courses_review_path: "ml/topics/new_courses_label_review.json"
+seed_topics_path: "db/seed/course_topics_seed.json"
+processed_output_path: "ml/data/processed/topics/topics_processed_v2.parquet"
 num_spot_check_chunks: 30
 spot_check_output: "ml/topics/spot_check_30.md"
 cleaning_log_path: "ml/topics/cleaning_log.csv"
 professor_mapping_path: "ml/topics/.professor_mapping.json"
 
+# Active raw course folders & lecture ID filename regex patterns (zero hardcoded maps in .py)
+raw_courses:
+  - folder: "os"
+    course_code: "os"
+    course_id: 2
+    lecture_regex: "os_lec(\\d+)"
+    expected_decks: 12
+  - folder: "emped system"
+    course_code: "embedded_systems"
+    course_id: 4
+    lecture_regex: "Lecture(\\d+)"
+    expected_decks: 8
+  - folder: "software"
+    course_code: "software"
+    course_id: 5
+    lecture_regex: "^(\\d+)-"
+    expected_decks: 11
+
 # Inter-annotator agreement settings (Issue #28, #52 / W2-18)
 num_blind_samples: 200
 agreement_kappa_target: 0.80
 
-# Model C Topic Classifier Thresholds (Issue #51)
+# Model C Topic Classifier Thresholds & Registry Model Path (Issues #51, #54, #55)
 stub:
   threshold: 0.05
 
 v1:
-  threshold: 0.5
+  threshold: 0.75
+  smoothing_alpha: 0.50
+  neighbor_weight: 0.70
+  model_path: "ml/data/models/topics_model_v1/model.joblib"
 
 # Topic keyword extensions to enrich vocabulary for syllabus matching
 keywords:
@@ -174,19 +200,34 @@ keywords:
     - circular wait
     - avoidance
   Main Memory Management and Paging:
+    - contiguous allocation
+    - base register
+    - limit register
+    - first-fit
+    - best-fit
+    - external fragmentation
+    - internal fragmentation
+    - segmentation
+    - logical address
+    - physical address
     - paging
     - page table
-    - frame
+    - frame table
     - tlb
-    - fragmentation
-    - memory
   Virtual Memory and Page Replacement:
     - virtual memory
-    - page fault
-    - replacement
-    - lru
-    - fifo
     - demand paging
+    - valid-invalid bit
+    - page fault
+    - page replacement
+    - belady
+    - lru
+    - second-chance
+    - clock algorithm
+    - working set
+    - thrashing
+    - copy-on-write
+    - swap space
   File System Interface and Implementation:
     - file system
     - inode
@@ -285,6 +326,211 @@ keywords:
     - perceptron
     - backpropagation
     - activation
+  Embedded Systems Fundamentals and Classification:
+    - embedded system
+    - iot
+    - real-time
+    - constraints
+    - classification
+    - standalone
+  Programmable Embedded HW/SW Architecture:
+    - bootloader
+    - assembler
+    - linker
+    - sensor
+    - actuator
+    - adc
+    - dac
+    - pcb
+  Processor Instruction Sets and Memory Models:
+    - risc
+    - cisc
+    - harvard
+    - von neumann
+    - fetch
+    - microprocessor
+    - microcontroller
+  AVR Microcontroller Architecture and Families:
+    - avr
+    - tinyavr
+    - megaavr
+    - power-saving
+    - status register
+  ATmega32 Memory Organization:
+    - flash
+    - sram
+    - eeprom
+    - program memory
+    - data memory
+  ATmega32 Pinout, GPIO Ports, and Digital I/O:
+    - gpio
+    - ddrx
+    - portx
+    - pinx
+    - led
+    - pwm
+    - vcc
+  Serial Communication Fundamentals:
+    - serial communication
+    - parallel
+    - synchronous
+    - asynchronous
+    - baud rate
+    - duplex
+  USART and UART Communication in AVR:
+    - usart
+    - uart
+    - ucsr
+    - ubrr
+    - udr0
+    - start bit
+    - parity
+  SPI Hardware Configuration and Data Transfer:
+    - spi
+    - mosi
+    - miso
+    - sck
+    - daisy chain
+    - cpol
+    - cpha
+  ATmega32 SPI Registers and Programming:
+    - spcr
+    - spsr
+    - spdr
+    - spif
+    - spr0
+    - masterinit
+    - slaveinit
+  Software Process Models (SDLC):
+    - sdlc
+    - waterfall
+    - spiral
+    - code and fix
+    - process model
+    - maintenance
+  Agile Methodology and Scrum:
+    - agile
+    - scrum
+    - sprint
+    - product owner
+    - scrum master
+    - backlog
+    - extreme programming
+  Requirements Engineering and SRS:
+    - requirement
+    - srs
+    - functional
+    - non-functional
+    - elicitation
+    - moscow
+    - swot
+    - user story
+  Business Models and Startup Financing:
+    - business model
+    - canvas
+    - revenue stream
+    - value proposition
+    - angel
+    - venture capital
+    - crowdfunding
+    - incubator
+  Software Project Management and Scheduling:
+    - project management
+    - wbs
+    - work breakdown
+    - gantt
+    - pert
+    - critical path
+    - kloc
+    - risk management
+  Unified Modeling Language (UML):
+    - uml
+    - use case diagram
+    - class diagram
+    - sequence diagram
+    - state machine
+    - activity diagram
+    - deployment diagram
+    - component diagram
+    - package diagram
+    - object diagram
+    - lifeline
+    - swimlane
+  UI Design and Interaction Patterns:
+    - user interface
+    - navigation
+    - breadcrumb
+    - accordion
+    - drilldown
+    - layout
+    - visual hierarchy
+  Software Documentation and Specifications:
+    - software documentation
+    - technical writing
+    - executive summary
+    - prd
+    - scope creep
+    - api contract
+    - endpoint
+    - database schema
+    - data architecture
+    - low-level design
+    - deployment pipeline
+    - specification document
+  Software Quality Assurance and Common Bugs:
+    - cmm
+    - capability maturity
+    - kloc
+    - function point
+    - defect removal efficiency
+    - dre
+    - buffer overflow
+    - sql injection
+    - command injection
+    - integer overflow
+    - null pointer
+    - infinite recursion
+    - array bounds
+    - uninitialized
+  Software Testing and Test Automation:
+    - black box
+    - white box
+    - gray box
+    - unit test
+    - integration test
+    - equivalence partitioning
+    - boundary value
+    - statement coverage
+    - branch coverage
+    - smoke testing
+    - acceptance testing
+    - stubs and drivers
+    - nunit
+    - xunit
+    - tdd
+    - assert
+  Object-Oriented Design Patterns (GoF):
+    - design pattern
+    - creational
+    - singleton
+    - factory
+    - builder
+    - prototype
+  Software Architecture Patterns and ORM:
+    - architectural pattern
+    - layered architecture
+    - mvc
+    - mvp
+    - mvvm
+    - dependency injection
+    - client-server
+    - peer-to-peer
+    - orm
+    - object-relational mapping
+    - dbcontext
+    - entity framework
+    - jpa
+    - hibernate
   other:
     - syllabus
     - grading

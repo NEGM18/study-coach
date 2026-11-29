@@ -187,6 +187,11 @@ def test_step5_anonymize_names_consistent_mapping(tmp_path) -> None:
     cleaned2 = anonymize_names(c2, mapping_path=mapping_file)
     assert "P1" in cleaned2[0].text
 
+    c3 = [Chunk("c3", 1, 10, "Credit to dr-nabil shalaby in slides.")]
+    cleaned3 = anonymize_names(c3, mapping_path=mapping_file)
+    assert "P2" in cleaned3[0].text
+    assert "nabil shalaby" not in cleaned3[0].text.lower()
+
 
 def test_full_pipeline_records_all_8_cleaning_steps() -> None:
     log = CleaningLog("topics")
@@ -252,11 +257,12 @@ def test_no_professor_names_in_committed_topics_files() -> None:
     forbidden_names = [
         "ahmed hassan",
         "sherif nabil",
+        "nabil shalaby",
         "أحمد حسن",
         "شريف نبيل",
     ]
     title_pattern = re.compile(
-        r"(?:dr\.|prof\.|eng\.|د\.|أ\.د\.|م\.)\s+([a-zA-Z\u0621-\u064A]+(?:\s+[a-zA-Z\u0621-\u064A]+)+)",
+        r"(?:\bdr[\.\-]|\bprof[\.\-]|\beng[\.\-]|(?<![\u0621-\u064A])(?:د\.|أ\.د\.|م\.))\s*([a-zA-Z\u0621-\u064A]+(?:\s+[a-zA-Z\u0621-\u064A]+)+)",
         re.IGNORECASE,
     )
 

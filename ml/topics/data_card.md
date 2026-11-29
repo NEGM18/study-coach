@@ -3,11 +3,11 @@
 | Field | Value |
 | --- | --- |
 | **Owner(s)** | Omar Mustafa, Mariam |
-| **Sources (link, license, download date)** | CPSC 457: Operating Systems lecture slides (University of Calgary / Silberschatz, Galvin & Gagne 8th Ed.; https://cspages.ucalgary.ca/~cwill/CPSC457/slides.html); plus pilot courseware for Data Structures (`ds`) and Artificial Intelligence (`ai`); CC-BY-NC-SA 4.0; seeded 2026-11-01. |
+| **Sources (link, license, download date)** | Active Model C corpus (3 courses, 31 lecture decks): Operating Systems (`os`, `course_id=2`, 12 decks — CPSC 457 / Silberschatz, Galvin & Gagne 8th Ed.), Embedded Systems (`embedded_systems`, `course_id=4`, 8 decks — Mansoura Univ. Embedded Systems & AVR ATmega32 lectures), Software Engineering (`software`, `course_id=5`, 11 decks — SDLC, Agile/Scrum, SRS, Business Models, Project Mgmt, UML, UI Design, Docs, QA/Bugs, Testing, GoF Patterns, Architecture & ORM). Legacy `ds` (`1`) and `ai` (`3`) taxonomy entries remain in `db/seed/course_topics_seed.json` for DB/API compatibility. |
 | **Final dataset file(s)** | `ml/data/processed/topics/topics_processed_v2.parquet` |
-| **Rows / hours / chunks** | 654 raw slide extractions -> 557 cleaned, app-shaped chunks |
-| **Splits (train / validation / test)** | Train: 390 chunks (70.0%) \| Validation: 87 chunks (15.6%) \| Test: 80 chunks (14.4%) |
-| **Split rule** | Deterministic group split strictly by `lecture_id` (`seed=42`). No two slides from the same lecture ever appear in different splits. |
+| **Rows / hours / chunks** | 1,559 raw slide extractions -> 1,413 cleaned, app-shaped chunks (`526` `os` `human_verified`; `887` `embedded_systems`+`software` `draft_pending_review`) |
+| **Splits (train / validation / test)** | Train: 989 chunks (70.0%) \| Validation: 210 chunks (14.9%) \| Test: 214 chunks (15.1%) |
+| **Split rule** | Deterministic group split strictly by `lecture_id` (`seed=42`, stratified per course). Zero lecture overlap and zero cross-split duplicates (`< 0.90` MinHash similarity). |
 
 ---
 
@@ -16,43 +16,43 @@
 Reproduced from `ml/topics/cleaning_log.csv` via `ml_core.cleaning_log.CleaningLog`:
 
 | Step | Rows Before | Rows After | Delta | Reason |
-|---|---|---|---|---|
-| `remove_repeating_headers` | 654 | 654 | 0 | Drop lines repeating on >50% of a lecture's slides |
-| `remove_metadata` | 654 | 654 | 0 | Drop standalone page numbers, URLs, emails, copyright notices |
-| `remove_ocr_garbage` | 654 | 654 | 0 | Drop OCR noise lines with <50% valid letters |
-| `normalize_for_training` | 654 | 654 | 0 | Apply shared Arabic diacritic/tatweel stripping & Latin normalization |
-| `anonymize_names` | 654 | 654 | 0 | Detect instructor names following academic titles (Dr., Prof., Eng., د., أ.د., م.) and replace with P1, P2... |
-| `filter_short_chunks` | 654 | 558 | -96 | Drop title, agenda, and transition slide chunks with fewer than 5 words |
-| `deduplicate_chunks` | 558 | 557 | -1 | Remove exact duplicates and near-duplicates (>=90% similarity) |
-| `tag_language` | 557 | 557 | 0 | Tag language as `ar`, `en`, or `mixed` |
+| --- | --- | --- | --- | --- |
+| `remove_repeating_headers` | 1559 | 1559 | 0 | Drop lines repeating on >50% of a lecture's slides |
+| `remove_metadata` | 1559 | 1559 | 0 | Drop standalone page numbers, URLs, emails, copyright notices |
+| `remove_ocr_garbage` | 1559 | 1559 | 0 | Drop OCR noise lines with <50% valid letters |
+| `normalize_for_training` | 1559 | 1559 | 0 | Apply shared Arabic diacritic/tatweel stripping & Latin normalization |
+| `anonymize_names` | 1559 | 1559 | 0 | Detect instructor names following academic titles (`Dr.`, `Dr-`, `Prof.`, `Eng.`, `د.`, `أ.د.`, `م.`) and replace with `P1`, `P2`... |
+| `filter_short_chunks` | 1559 | 1419 | -140 | Drop title, agenda, and transition slide chunks with fewer than 5 words |
+| `deduplicate_chunks` | 1419 | 1413 | -6 | Remove exact duplicates and near-duplicates (>=90% MinHash similarity) |
+| `tag_language` | 1413 | 1413 | 0 | Tag language as `ar`, `en`, or `mixed` (`1411` `en`, `2` `mixed`) |
 
 ---
 
 ## 2. Model Baseline & Annotation Quality
 
-* **Inter-Annotator Agreement (Issue #28, #52 / W2-18)**:
-  * Sample size: 200 blind double-annotated slides across the pilot courses (`ml/topics/label_studio_blind_200.json`).
-  * Annotators: Mariam and Omar Mustafa (independent blind double-labeling with pre-annotations hidden).
-  * Separate export files: `ml/topics/blind_labels_mariam.json` and `ml/topics/blind_labels_omar.json`.
-  * Concordant pairs: 188 / 200 (observed agreement $P_o = 0.9400$).
-  * Discordant pairs: 12 / 200 (fully adjudicated and documented in `docs/labeling_guide.md` §7).
-  * **Cohen's Kappa ($\kappa$)**: **0.9338** (computed via `ml/topics/scripts/compute_kappa.py`, target $\ge 0.80$).
-* **Classifier Stub Baseline Metrics (Issue #23 & Issue #51)**:
-  * Function: `ml_core.topics.predict.classify_chunks`
-  * Matching: Normalized TF-IDF similarity against enriched syllabus topic representations with fallback to `"other"`.
-  * External config: `ml/topics/configs/topics_config.yaml` (`stub.threshold: 0.05`).
-  * Circularity guard: Strict exception raised if gold labels match stub predictions identically on full evaluation splits.
+- **Inter-Annotator Agreement (Issue #28, #52 / W2-18)**:
+  - Sample size: 200 blind double-annotated slides (`ml/topics/label_studio_blind_200.json`, all retained `os` labels adjudicated).
+  - Annotators: Mariam and Omar Mustafa (independent blind double-labeling with pre-annotations hidden).
+  - Separate export files: `ml/topics/blind_labels_mariam.json` and `ml/topics/blind_labels_omar.json`.
+  - Concordant pairs: 188 / 200 (observed agreement $P_o = 0.9400$).
+  - Discordant pairs: 12 / 200 (fully adjudicated and documented in `docs/labeling_guide.md` §7).
+  - **Cohen's Kappa ($\kappa$)**: **0.9338** (computed via `ml/topics/scripts/compute_kappa.py`, target $\ge 0.80$).
+- **Classifier Stub Baseline Metrics (Issue #23 & Issue #51 — Active `v2` Corpus)**:
+  - Function: `ml_core.topics.predict.classify_chunks` (`TOPICS_MODEL_VERSION=stub`)
+  - Matching: Normalized TF-IDF similarity against enriched syllabus topic representations with fallback to `"other"`.
+  - External config: `ml/topics/configs/topics_config.yaml` (`stub.threshold: 0.05`).
+  - Circularity guard: Strict `ValueError` raised if gold labels match stub predictions identically across full splits; draft labels for courses `4` and `5` (`ml/topics/new_courses_label_review.json`) are independently slide-audited (`label_source="draft_pending_review"`).
 
   | Split | Slice / Course | Chunks | Accuracy | Macro-F1 |
-  |---|---|---|---|---|
-  | **Validation** | **Overall** | **87** | **0.5632** | **0.3154** |
-  | Validation | `ds` (Course 1) | 4 | 0.5000 | 0.4167 |
-  | Validation | `os` (Course 2) | 80 | 0.5500 | 0.1380 |
-  | Validation | `ai` (Course 3) | 3 | 1.0000 | 1.0000 |
-  | **Test** | **Overall** | **80** | **0.5625** | **0.3287** |
-  | Test | `ds` (Course 1) | 6 | 0.8333 | 0.7000 |
-  | Test | `os` (Course 2) | 71 | 0.5352 | 0.1317 |
-  | Test | `ai` (Course 3) | 3 | 0.6667 | 0.5556 |
+  | --- | --- | --- | --- | --- |
+  | **Validation** | **Overall (Active Courses `2, 4, 5`)** | **210** | **0.6286** | **0.1932** |
+  | Validation | `os` (Course 2 — `human_verified` only) | 84 | 0.4643 | 0.1112 |
+  | Validation | `embedded_systems` (Course 4 — draft review) | 20 | 0.9500 | 0.6190 |
+  | Validation | `software` (Course 5 — draft review) | 106 | 0.6981 | 0.1557 |
+  | **Test (Held-Out)** | **Overall (Active Courses `2, 4, 5`)** | **214** | **0.4393** | **0.1303** |
+  | Test | `os` (Course 2 — `human_verified` only) | 100 | 0.4700 | 0.1143 |
+  | Test | `embedded_systems` (Course 4 — draft review) | 17 | 0.8235 | 0.4516 |
+  | Test | `software` (Course 5 — draft review) | 97 | 0.3402 | 0.0933 |
 
 ---
 
@@ -61,14 +61,14 @@ Reproduced from `ml/topics/cleaning_log.csv` via `ml_core.cleaning_log.CleaningL
 The processed parquet table mirrors `lecture_chunks` and `Chunk` in `ml_core/schemas.py`:
 
 | Column | Type | Nullable | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `chunk_id` | `str` | No | Unique slide chunk identifier (`c_<course>_l<lec>_s<slide>`) |
-| `course_id` | `int` | No | Integer course identifier (`1` for `ds`, `2` for `os`, `3` for `ai`) |
+| `course_id` | `int` | No | Active course identifier (`2` for `os`, `4` for `embedded_systems`, `5` for `software`) |
 | `lecture_id` | `int` | No | Integer lecture identifier (`course_id * 100 + lec_num`) |
 | `text` | `str` | No | Cleaned and normalized slide text content |
 | `slide_no` | `int` | Yes | 1-indexed slide number in lecture deck |
 | `lang` | `str` | No | Language tag: `ar`, `en`, or `mixed` |
-| `topic_id` | `int` | No | Verified syllabus topic ID from `course_topics_seed.json` |
+| `topic_id` | `int` | No | Syllabus topic ID from `course_topics_seed.json` (`human_verified` for `os`, `draft_pending_review` for `4`/`5`) |
 | `split` | `str` | No | Group partition: `train`, `val`, or `test` |
 
 ---

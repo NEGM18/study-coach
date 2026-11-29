@@ -1,15 +1,17 @@
-"""Model C topic classification stub (Issue #23 & Issue #51).
+"""Model C topic classification inference (Issues #23, #51, #54, #55).
 
-Deterministic offline classifier matching chunks against syllabus topics via
-normalized TF-IDF and keyword similarity with fallback to 'other'.
-Thresholds and syllabus keywords are dynamically loaded from external YAML config.
+Supports both the deterministic TF-IDF/keyword stub (`stub`) and the trained
+pairwise candidate-matching classifier (`v1`) selected via registry/env var.
 """
 
 import logging
 import os
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+import joblib
+import numpy as np
 import yaml
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -19,6 +21,8 @@ from ml_core.text_normalize import normalize_for_training
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path("ml/topics/configs/topics_config.yaml")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+EMPTY_TOPICS_MSG = "Cannot classify chunks without available topics."
 
 
 def load_topics_config(config_path: str | Path | None = None) -> dict[str, Any]:
@@ -117,42 +121,115 @@ def _classify_single_chunk(
     )
 
 
-def classify_chunks(
+def _resolve_config(config: dict[str, Any] | str | Path | None) -> dict[str, Any]:
+    if isinstance(config, (str, Path)):
+        return load_topics_config(config)
+    if isinstance(config, dict):
+        return config
+    return load_topics_config()
+
+
+def _resolve_repo_path(path_value: str | Path) -> Path:
+    path = Path(path_value)
+    if path.is_file():
+        return path
+    candidate = REPO_ROOT / path
+    return candidate if candidate.is_file() else path
+
+
+@cache
+def _load_v1_bundle_cached(resolved_path: str, mtime_ns: int) -> dict[str, Any]:
+    del mtime_ns  # Keyed in @cache so disk loads occur once unless file changes.
+    return joblib.load(resolved_path)
+
+
+def smooth_lecture_pair_scores(
+    chunks: list[Chunk],
+    chunk_group_ids: np.ndarray,
+    pairs: list[tuple[Chunk, Topic]],
+    probs: np.ndarray,
+    smoothing_alpha: float = 0.0,
+    neighbor_weight: float = 0.70,
+) -> np.ndarray:
+    """Blend chunk probabilities with neighbors & lecture mean within each lecture_id."""
+    if smoothing_alpha <= 0.0 or len(chunks) <= 1:
+        return probs
+
+    chunk_pair_indices: list[list[int]] = [[] for _ in chunks]
+    for idx in range(len(pairs)):
+        chunk_pair_indices[int(chunk_group_ids[idx])].append(idx)
+
+    by_lecture: dict[tuple[int, int], list[int]] = {}
+    for ci, chunk in enumerate(chunks):
+        by_lecture.setdefault((chunk.course_id, chunk.lecture_id), []).append(ci)
+
+    smoothed = np.array(probs, dtype=np.float64, copy=True)
+    for chunk_idxs in by_lecture.values():
+        if len(chunk_idxs) <= 1:
+            continue
+        ordered = sorted(
+            chunk_idxs,
+            key=lambda ci: (chunks[ci].slide_no if chunks[ci].slide_no is not None else ci, ci),
+        )
+        t_ids = [[pairs[pi][1].topic_id for pi in chunk_pair_indices[ci]] for ci in ordered]
+        if any(ids != t_ids[0] for ids in t_ids):
+            continue
+        mat = np.array([[probs[pi] for pi in chunk_pair_indices[ci]] for ci in ordered], dtype=np.float64)
+        lec_mean = mat.mean(axis=0)
+        for pos, ci in enumerate(ordered):
+            nbrs = [mat[j] for j in (pos - 1, pos + 1) if 0 <= j < len(ordered)]
+            nbr_mean = np.mean(nbrs, axis=0) if nbrs else mat[pos]
+            ctx = neighbor_weight * nbr_mean + (1.0 - neighbor_weight) * lec_mean
+            blended = (1.0 - smoothing_alpha) * mat[pos] + smoothing_alpha * ctx
+            for col_idx, pi in enumerate(chunk_pair_indices[ci]):
+                smoothed[pi] = blended[col_idx]
+    return smoothed
+
+
+def select_predictions_from_pair_scores(
+    chunks: list[Chunk],
+    chunk_group_ids: np.ndarray,
+    pairs: list[tuple[Chunk, Topic]],
+    probs: np.ndarray,
+    other_threshold: float,
+    smoothing_alpha: float = 0.0,
+    neighbor_weight: float = 0.70,
+) -> list[TopicPrediction]:
+    """Select one winning TopicPrediction per chunk from pairwise match probabilities."""
+    final_probs = smooth_lecture_pair_scores(
+        chunks, chunk_group_ids, pairs, probs, smoothing_alpha, neighbor_weight
+    )
+    grouped: list[list[tuple[Topic, float]]] = [[] for _ in chunks]
+    for idx, (_chunk, topic) in enumerate(pairs):
+        grouped[int(chunk_group_ids[idx])].append((topic, float(final_probs[idx])))
+
+    predictions: list[TopicPrediction] = []
+    for chunk, cand_scores in zip(chunks, grouped, strict=True):
+        domain_scores = [(t, p) for t, p in cand_scores if t.name.strip().lower() != "other"]
+        other_entry = next(((t, p) for t, p in cand_scores if t.name.strip().lower() == "other"), None)
+        if not domain_scores:
+            chosen_topic, raw_conf = max(cand_scores, key=lambda item: item[1])
+        else:
+            best_dom_topic, best_dom_p = max(domain_scores, key=lambda item: item[1])
+            if other_entry is not None and (best_dom_p < other_threshold or other_entry[1] > best_dom_p):
+                chosen_topic = other_entry[0]
+                raw_conf = (
+                    other_entry[1] if best_dom_p >= other_threshold else max(other_entry[1], 1.0 - best_dom_p)
+                )
+            else:
+                chosen_topic, raw_conf = best_dom_topic, best_dom_p
+        conf = round(float(min(1.0, max(0.0, raw_conf))), 4)
+        pred = TopicPrediction(chunk_id=chunk.chunk_id, topic_id=chosen_topic.topic_id, confidence=conf)
+        predictions.append(pred)
+    return predictions
+
+
+def _classify_chunks_stub(
     chunks: list[Chunk],
     topics: list[Topic],
-    config: dict[str, Any] | str | Path | None = None,
+    resolved_config: dict[str, Any],
 ) -> list[TopicPrediction]:
-    """Model C inference contract: classify chunks against syllabus topics.
-
-    Parameters
-    ----------
-    chunks : list[Chunk]
-        Lecture chunks to classify.
-    topics : list[Topic]
-        Available syllabus topics from course_topics.
-    config : dict[str, Any] | str | Path | None
-        Optional configuration dict or path to YAML config. If None, loads
-        default configuration via load_topics_config().
-
-    Returns
-    -------
-    list[TopicPrediction]
-        List of predictions matching chunk_id, topic_id, and confidence in [0, 1].
-    """
-    if not chunks:
-        return []
-    if not topics:
-        raise ValueError("Cannot classify chunks without available topics.")
-
-    # Resolve configuration
-    if isinstance(config, (str, Path)):
-        resolved_config = load_topics_config(config)
-    elif isinstance(config, dict):
-        resolved_config = config
-    else:
-        resolved_config = load_topics_config()
-
-    # Extract stub threshold and syllabus keywords (supports both PR #51 canonical & legacy keys)
+    """Run deterministic TF-IDF + keyword stub classifier."""
     stub_section = resolved_config.get("stub", {})
     if isinstance(stub_section, dict) and "threshold" in stub_section:
         threshold = float(stub_section["threshold"])
@@ -166,13 +243,10 @@ def classify_chunks(
     keywords_dict: dict[str, list[str]] = (
         resolved_config.get("keywords") or resolved_config.get("topic_keywords") or {}
     )
-
-    # Group candidate topics by course_id for fast scoped filtering
     topics_by_course: dict[int, list[Topic]] = {}
-    for t in topics:
-        topics_by_course.setdefault(t.course_id, []).append(t)
+    for topic in topics:
+        topics_by_course.setdefault(topic.course_id, []).append(topic)
 
-    # Build TF-IDF representations per course group
     vectorizers: dict[int, tuple[TfidfVectorizer, Any]] = {}
     for course_id, course_topics in topics_by_course.items():
         docs = [_build_topic_document(t, keywords_dict) for t in course_topics]
@@ -180,17 +254,93 @@ def classify_chunks(
         mat = vec.fit_transform(docs)
         vectorizers[course_id] = (vec, mat)
 
-    # Classify each chunk
     predictions: list[TopicPrediction] = []
     for chunk in chunks:
-        candidate_topics = topics_by_course.get(chunk.course_id) or topics
+        cands = topics_by_course.get(chunk.course_id) or topics
         vec, mat = vectorizers.get(chunk.course_id, (None, None))
         if vec is None:
-            docs = [_build_topic_document(t, keywords_dict) for t in candidate_topics]
+            docs = [_build_topic_document(t, keywords_dict) for t in cands]
             vec = TfidfVectorizer(token_pattern=r"(?u)\b\w+\b")
             mat = vec.fit_transform(docs)
-
-        pred = _classify_single_chunk(chunk, candidate_topics, vec, mat, threshold=threshold)
-        predictions.append(pred)
-
+        predictions.append(_classify_single_chunk(chunk, cands, vec, mat, threshold=threshold))
     return predictions
+
+
+def classify_chunks_v1(
+    chunks: list[Chunk],
+    topics: list[Topic],
+    config: dict[str, Any] | str | Path | None = None,
+) -> list[TopicPrediction]:
+    """Model C v1 inference: trained pairwise classifier with cached artifact loading."""
+    if not chunks:
+        return []
+    if not topics:
+        raise ValueError(EMPTY_TOPICS_MSG)
+
+    resolved_config = _resolve_config(config)
+    v1_section = resolved_config.get("v1", {})
+    default_cfg = load_topics_config() if not v1_section else resolved_config
+    default_v1 = default_cfg.get("v1", {}) if isinstance(default_cfg, dict) else {}
+    raw_model_path = (
+        v1_section.get("model_path") or resolved_config.get("model_path") or default_v1.get("model_path")
+    )
+    if not raw_model_path:
+        LOGGER.error("No v1.model_path configured; falling back to stub.")
+        return _classify_chunks_stub(chunks, topics, resolved_config)
+
+    model_file = _resolve_repo_path(str(raw_model_path))
+    if not model_file.is_file():
+        LOGGER.error("Trained topics model artifact not found at %s; falling back to stub.", model_file)
+        return _classify_chunks_stub(chunks, topics, resolved_config)
+
+    try:
+        bundle = _load_v1_bundle_cached(str(model_file.resolve()), model_file.stat().st_mtime_ns)
+    except Exception:
+        LOGGER.exception("Failed to load v1 topics model %s; falling back to stub.", model_file)
+        return _classify_chunks_stub(chunks, topics, resolved_config)
+
+    topics_by_course: dict[int, list[Topic]] = {}
+    for topic in topics:
+        topics_by_course.setdefault(topic.course_id, []).append(topic)
+
+    featurizer = bundle["featurizer"]
+    estimator = bundle["estimator"]
+    try:
+        x_pairs, chunk_group_ids, pairs = featurizer.transform_pairs(chunks, topics_by_course, topics)
+        probs = estimator.predict_proba(x_pairs)[:, 1]
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        LOGGER.warning("v1 topics inference failed (%s); falling back to stub.", exc)
+        return _classify_chunks_stub(chunks, topics, resolved_config)
+
+    threshold = float(v1_section.get("threshold", bundle.get("other_threshold", 0.5)))
+    smoothing_alpha = float(v1_section.get("smoothing_alpha", bundle.get("smoothing_alpha", 0.0)))
+    neighbor_weight = float(v1_section.get("neighbor_weight", bundle.get("neighbor_weight", 0.70)))
+    return select_predictions_from_pair_scores(
+        chunks,
+        chunk_group_ids,
+        pairs,
+        probs,
+        threshold,
+        smoothing_alpha=smoothing_alpha,
+        neighbor_weight=neighbor_weight,
+    )
+
+
+def classify_chunks(
+    chunks: list[Chunk],
+    topics: list[Topic],
+    config: dict[str, Any] | str | Path | None = None,
+) -> list[TopicPrediction]:
+    """Model C inference contract: classify chunks against syllabus topics."""
+    if not chunks:
+        return []
+    if not topics:
+        raise ValueError(EMPTY_TOPICS_MSG)
+
+    resolved_config = _resolve_config(config)
+    requested_version = (
+        str(resolved_config.get("model_version") or os.getenv("TOPICS_MODEL_VERSION", "stub")).strip().lower()
+    )
+    if requested_version == "v1":
+        return classify_chunks_v1(chunks, topics, resolved_config)
+    return _classify_chunks_stub(chunks, topics, resolved_config)

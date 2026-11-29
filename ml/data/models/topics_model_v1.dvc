@@ -1,0 +1,6 @@
+outs:
+- md5: ab07fb8b7225b844a11b46b793272b9a.dir
+  size: 12329233
+  nfiles: 4
+  hash: md5
+  path: topics_model_v1

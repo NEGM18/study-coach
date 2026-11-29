@@ -289,8 +289,9 @@ def main() -> None:
     print("Course x Split counts:\n", pd.crosstab(df["course_id"], df["split"], margins=True))
     print("Language distribution:\n", df["lang"].value_counts())
 
+    course_names = {1: "ds", 2: "os", 3: "ai", 4: "embedded_systems", 5: "software"}
     print("\n" + "=" * 60)
-    print("HONEST CLASSIFIER STUB BASELINE METRICS (Issue #51)")
+    print("HONEST CLASSIFIER STUB BASELINE METRICS (Overall Active Courses)")
     print("=" * 60)
     for split_name in ["val", "test"]:
         split_chunks = [c for c in chunks if split_map[c.lecture_id] == split_name]
@@ -301,10 +302,24 @@ def main() -> None:
             f"\n  Macro-F1 : {metrics['macro_f1']:.4f}"
         )
         for cid, stats in sorted(metrics["per_course"].items()):
+            cname = course_names.get(cid, str(cid))
             print(
-                f"    Course {cid} (n={stats['count']}): "
+                f"    Course {cid} ({cname}, n={stats['count']}): "
                 f"Acc = {stats['accuracy']:.4f}, Macro-F1 = {stats['macro_f1']:.4f}"
             )
+
+    human_only = load_verified_chunks(verified_path, allowed_sources={"human_verified"})
+    os_human_chunks = [c for c in human_only if c.topic_id is not None and c.course_id == 2]
+    print("\n" + "=" * 60)
+    print("HUMAN-VERIFIED OS ONLY STUB BASELINE METRICS (course_id=2)")
+    print("=" * 60)
+    for split_name in ["val", "test"]:
+        os_split = [c for c in os_human_chunks if split_map[c.lecture_id] == split_name]
+        os_metrics = evaluate_stub_accuracy(os_split, topics, config=config, check_circularity=True)
+        print(
+            f"  Split '{split_name}' (n={os_metrics['verified_count']}): "
+            f"Acc = {os_metrics['accuracy']:.4f}, Macro-F1 = {os_metrics['macro_f1']:.4f}"
+        )
 
 
 if __name__ == "__main__":

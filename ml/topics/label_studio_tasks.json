@@ -258,7 +258,7 @@
       "course_id": 2,
       "lecture_id": 201,
       "slide_no": 26,
-      "text": "operating system structure multiprogramming needed for efficiency z single user cannot keep cpu and i/o devices busy at all times z multiprogramming organizes jobs (code and data) so cpu always has one to execute z a subset of total jobs in system is kept in memory z one job selected and run via job scheduling z when it has to wait (for i/o for example), os switches to another job timesharing (multitasking) is logical extension in which cpu switches jobs so frequently that users can interact with each job while it is running, creating interactive computing z response time should be process z if several jobs ready to run at the same time > cpu scheduling z if processes don’t fit in memory, swapping moves them in and out to run z virtual memory allows execution of processes not completely in memory",
+      "text": "operating system structure multiprogramming needed for efficiency z single user cannot keep cpu and i/o devices busy at all times z multiprogramming organizes jobs (code and data) so cpu always has one to execute z a subset of total jobs in system is kept in memory z one job selected and run via job scheduling z when it has to wait (for i/o for example), os switches to another job timesharing (multitasking) is logical extension in which cpu switches jobs so frequently that users can interact with each job while it is running, creating interactive computing z response time should be < 1 second z each user has at least one program executing in memory >process z if several jobs ready to run at the same time > cpu scheduling z if processes don’t fit in memory, swapping moves them in and out to run z virtual memory allows execution of processes not completely in memory",
       "lang": "en"
     },
     "predictions": []
@@ -1218,7 +1218,7 @@
       "course_id": 2,
       "lecture_id": 203,
       "slide_no": 28,
-      "text": "bounded-buffer – shared-memory solution shared data #define buffer_size 10 typedef struct { } item; item buffer ; int in = 0; int out = 0; solution is correct, but can only use buffer_size-1 elements",
+      "text": "bounded-buffer – shared-memory solution shared data #define buffer_size 10 typedef struct { } item; item buffer[buffer_size]; int in = 0; int out = 0; solution is correct, but can only use buffer_size-1 elements",
       "lang": "en"
     },
     "predictions": []
@@ -1230,7 +1230,7 @@
       "course_id": 2,
       "lecture_id": 203,
       "slide_no": 29,
-      "text": "bounded-buffer – producer while (true) { /* produce an item */ while (((in = (in + 1) % buffer size count) == out) ; /* do nothing -- no free buffers */ buffer = item; in = (in + 1) % buffer size;",
+      "text": "bounded-buffer – producer while (true) { /* produce an item */ while (((in = (in + 1) % buffer size count) == out) ; /* do nothing -- no free buffers */ buffer[in] = item; in = (in + 1) % buffer size;",
       "lang": "en"
     },
     "predictions": []
@@ -1242,7 +1242,7 @@
       "course_id": 2,
       "lecture_id": 203,
       "slide_no": 30,
-      "text": "bounded buffer – consumer while (true) { while (in == out) ; // do nothing -- nothing to consume // remove an item from the buffer item = buffer ; out = (out + 1) % buffer size; return item;",
+      "text": "bounded buffer – consumer while (true) { while (in == out) ; // do nothing -- nothing to consume // remove an item from the buffer item = buffer[out]; out = (out + 1) % buffer size; return item;",
       "lang": "en"
     },
     "predictions": []
@@ -2106,7 +2106,7 @@
       "course_id": 2,
       "lecture_id": 205,
       "slide_no": 30,
-      "text": "pthread scheduling api #include <pthread.h> #include <stdio.h> #define num threads 5 int main(int argc, char *argv[]) int i; pthread t tid ; pthread attr t attr; /* get the default attributes */ pthread attr init(&attr); /* set the scheduling algorithm to process or system */ pthread attr setscope(&attr, pthread scope system); /* set the scheduling policy - fifo, rt, or other */ pthread attr setschedpolicy(&attr, sched other); /* create the threads */ for (i = 0; i < num threads; i++) pthread create(&tid ,&attr,runner,null);",
+      "text": "pthread scheduling api #include <pthread.h> #include <stdio.h> #define num threads 5 int main(int argc, char *argv[]) int i; pthread t tid[num threads]; pthread attr t attr; /* get the default attributes */ pthread attr init(&attr); /* set the scheduling algorithm to process or system */ pthread attr setscope(&attr, pthread scope system); /* set the scheduling policy - fifo, rt, or other */ pthread attr setschedpolicy(&attr, sched other); /* create the threads */ for (i = 0; i < num threads; i++) pthread create(&tid[i],&attr,runner,null);",
       "lang": "en"
     },
     "predictions": []
@@ -2118,7 +2118,7 @@
       "course_id": 2,
       "lecture_id": 205,
       "slide_no": 31,
-      "text": "pthread scheduling api /* now join on each thread */ for (i = 0; i < num threads; i++) pthread join(tid , null); /* each thread will begin control in this function */ void *runner(void *param) printf(\"i am a thread\\n\"); pthread exit(0);",
+      "text": "pthread scheduling api /* now join on each thread */ for (i = 0; i < num threads; i++) pthread join(tid[i], null); /* each thread will begin control in this function */ void *runner(void *param) printf(\"i am a thread\\n\"); pthread exit(0);",
       "lang": "en"
     },
     "predictions": []
@@ -2346,7 +2346,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 5,
-      "text": "producer while (true) { /* produce an item and put in nextproduced */ while (count == buffer_size) ; // do nothing buffer = nextproduced; in = (in + 1) % buffer_size; count++;",
+      "text": "producer while (true) { /* produce an item and put in nextproduced */ while (count == buffer_size) ; // do nothing buffer [in] = nextproduced; in = (in + 1) % buffer_size; count++;",
       "lang": "en"
     },
     "predictions": []
@@ -2358,7 +2358,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 6,
-      "text": "consumer while (true) { while (count == 0) ; // do nothing nextconsumed = buffer ; out = (out + 1) % buffer_size; count--; /* consume the item in nextconsumed",
+      "text": "consumer while (true) { while (count == 0) ; // do nothing nextconsumed = buffer[out]; out = (out + 1) % buffer_size; count--; /* consume the item in nextconsumed",
       "lang": "en"
     },
     "predictions": []
@@ -2394,7 +2394,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 9,
-      "text": "peterson’s solution two process solution assume that the load and store instructions are atomic; that is, cannot be interrupted. the two processes share two variables: z int turn; z boolean flag the variable turn indicates whose turn it is to enter the critical section. the flag array is used to indicate if a process is ready to enter the critical section. flag = true implies that process pi is ready!",
+      "text": "peterson’s solution two process solution assume that the load and store instructions are atomic; that is, cannot be interrupted. the two processes share two variables: z int turn; z boolean flag[2] the variable turn indicates whose turn it is to enter the critical section. the flag array is used to indicate if a process is ready to enter the critical section. flag[i] = true implies that process pi is ready!",
       "lang": "en"
     },
     "predictions": []
@@ -2406,7 +2406,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 10,
-      "text": "do { flag = true; turn = j; while (flag && turn == j); critical section flag = false; remainder section } while (true); algorithm for process pi",
+      "text": "do { flag[i] = true; turn = j; while (flag[j] && turn == j); critical section flag[i] = false; remainder section } while (true); algorithm for process pi",
       "lang": "en"
     },
     "predictions": []
@@ -2490,7 +2490,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 17,
-      "text": "bounded-waiting mutual exclusion with testandset() do { waiting = true; key = true; while (waiting && key) key = testandset(&lock); waiting = false; // critical section while ((j != i) && !waiting ) if (j == i) lock = false; else waiting = false; // remainder section } while (true);",
+      "text": "bounded-waiting mutual exclusion with testandset() do { waiting[i] = true; key = true; while (waiting[i] && key) key = testandset(&lock); waiting[i] = false; // critical section while ((j != i) && !waiting[j]) if (j == i) lock = false; else waiting[j] = false; // remainder section } while (true);",
       "lang": "en"
     },
     "predictions": []
@@ -2658,7 +2658,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 31,
-      "text": "dining-philosophers problem shared data z bowl of rice (data set) z semaphore chopstick initialized to 1",
+      "text": "dining-philosophers problem shared data z bowl of rice (data set) z semaphore chopstick [5] initialized to 1",
       "lang": "en"
     },
     "predictions": []
@@ -2670,7 +2670,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 32,
-      "text": "dining-philosophers problem (cont.) the structure of philosopher i: do { wait ( chopstick ); wait ( chopstick[ (i + 1) % 5] ); // eat signal ( chopstick ); signal (chopstick[ (i + 1) % 5] ); // think } while (true);",
+      "text": "dining-philosophers problem (cont.) the structure of philosopher i: do { wait ( chopstick[i] ); wait ( chopstick[ (i + 1) % 5] ); // eat signal ( chopstick[i] ); signal (chopstick[ (i + 1) % 5] ); // think } while (true);",
       "lang": "en"
     },
     "predictions": []
@@ -2730,7 +2730,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 38,
-      "text": "solution to dining philosophers monitor dp enum { thinking; hungry, eating) state ; condition self ; void pickup (int i) { state = hungry; test(i); if (state != eating) self .wait; void putdown (int i) { state = thinking; // test left and right neighbors",
+      "text": "solution to dining philosophers monitor dp enum { thinking; hungry, eating) state [5] ; condition self [5]; void pickup (int i) { state[i] = hungry; test(i); if (state[i] != eating) self [i].wait; void putdown (int i) { state[i] = thinking; // test left and right neighbors",
       "lang": "en"
     },
     "predictions": []
@@ -2742,7 +2742,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 39,
-      "text": "solution to dining philosophers (cont) void test (int i) { (state == hungry) && state = eating ; self .signal () ; initialization_code() { state = thinking;",
+      "text": "solution to dining philosophers (cont) void test (int i) { (state[i] == hungry) && state[i] = eating ; self[i].signal () ; initialization_code() { state[i] = thinking;",
       "lang": "en"
     },
     "predictions": []
@@ -2910,7 +2910,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 53,
-      "text": "log-based recovery record to stable storage information about all modifications by a transaction most common is write-ahead logging z log on stable storage, each log record describes single transaction write operation, including \u0017 transaction name \u0017 data item name \u0017 old value \u0017 new value z written to log when transaction ti starts z written when ti commits  log entry must reach stable storage before operation on data occurs",
+      "text": "log-based recovery record to stable storage information about all modifications by a transaction most common is write-ahead logging z log on stable storage, each log record describes single transaction write operation, including \u0017 transaction name \u0017 data item name \u0017 old value \u0017 new value z <ti starts> written to log when transaction ti starts z <ti commits> written when ti commits  log entry must reach stable storage before operation on data occurs",
       "lang": "en"
     },
     "predictions": []
@@ -2922,7 +2922,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 54,
-      "text": "log-based recovery algorithm using the log, system can handle any volatile memory errors z undo(ti) restores value of all data updated by ti z redo(ti) sets values of all data in transaction ti to new values undo(ti) and redo(ti) must be idempotent z multiple executions must have the same result as one execution if system fails, restore state of all updated data via log z if log contains without , undo(ti) z if log contains and , redo(ti)",
+      "text": "log-based recovery algorithm using the log, system can handle any volatile memory errors z undo(ti) restores value of all data updated by ti z redo(ti) sets values of all data in transaction ti to new values undo(ti) and redo(ti) must be idempotent z multiple executions must have the same result as one execution if system fails, restore state of all updated data via log z if log contains <ti starts> without <ti commits>, undo(ti) z if log contains <ti starts> and <ti commits>, redo(ti)",
       "lang": "en"
     },
     "predictions": []
@@ -2934,7 +2934,7 @@
       "course_id": 2,
       "lecture_id": 206,
       "slide_no": 55,
-      "text": "checkpoints log could become long, and recovery could take long checkpoints shorten log and recovery time. checkpoint scheme: output all log records currently in volatile storage to stable storage output all modified data from volatile to stable storage output a log record to the log on stable storage now recovery only includes ti, such that ti started executing before the most recent checkpoint, and all transactions after ti all other transactions already on stable storage",
+      "text": "checkpoints log could become long, and recovery could take long checkpoints shorten log and recovery time. checkpoint scheme: output all log records currently in volatile storage to stable storage output all modified data from volatile to stable storage output a log record <checkpoint> to the log on stable storage now recovery only includes ti, such that ti started executing before the most recent checkpoint, and all transactions after ti all other transactions already on stable storage",
       "lang": "en"
     },
     "predictions": []
@@ -3390,7 +3390,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 27,
-      "text": "data structures for the banker’s algorithm available: vector of length m. if available = k, there are k instances of resource type rj available max: n x m matrix. if max [i,j] = k, then process pi may request at most k instances of resource type rj allocation: n x m matrix. if allocation[i,j] = k then pi is currently allocated k instances of rj need: n x m matrix. if need[i,j] = k, then pi may need k more instances of rj to complete its task need [i,j] = max[i,j] – allocation [i,j] let n = number of processes, and m = number of resources types.",
+      "text": "data structures for the banker’s algorithm available: vector of length m. if available [j] = k, there are k instances of resource type rj available max: n x m matrix. if max [i,j] = k, then process pi may request at most k instances of resource type rj allocation: n x m matrix. if allocation[i,j] = k then pi is currently allocated k instances of rj need: n x m matrix. if need[i,j] = k, then pi may need k more instances of rj to complete its task need [i,j] = max[i,j] – allocation [i,j] let n = number of processes, and m = number of resources types.",
       "lang": "en"
     },
     "predictions": []
@@ -3402,7 +3402,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 28,
-      "text": "safety algorithm 1. let work and finish be vectors of length m and n, respectively. initialize: work = available finish = false for i = 0, 1, …, n- 1 2. find and i such that both: (a) finish = false (b) needi ≤work if no such i exists, go to step 4 3. work = work + allocationi finish = true go to step 2 4. if finish == true for all i, then the system is in a safe state",
+      "text": "safety algorithm 1. let work and finish be vectors of length m and n, respectively. initialize: work = available finish [i] = false for i = 0, 1, …, n- 1 2. find and i such that both: (a) finish [i] = false (b) needi ≤work if no such i exists, go to step 4 3. work = work + allocationi finish[i] = true go to step 2 4. if finish [i] == true for all i, then the system is in a safe state",
       "lang": "en"
     },
     "predictions": []
@@ -3414,7 +3414,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 29,
-      "text": "resource-request algorithm for process pi request = request vector for process pi. if requesti = k then process pi wants k instances of resource type rj 1. if requesti ≤needi go to step 2. otherwise, raise error condition, since process has exceeded its maximum claim 2. if requesti ≤available, go to step 3. otherwise pi must wait, since resources are not available 3. pretend to allocate requested resources to pi by modifying the state as follows: available = available – request; allocationi = allocationi + requesti; needi = needi – requesti; z if safe ⇒the resources are allocated to pi z if unsafe ⇒pi must wait, and the old resource-allocation state is restored",
+      "text": "resource-request algorithm for process pi request = request vector for process pi. if requesti [j] = k then process pi wants k instances of resource type rj 1. if requesti ≤needi go to step 2. otherwise, raise error condition, since process has exceeded its maximum claim 2. if requesti ≤available, go to step 3. otherwise pi must wait, since resources are not available 3. pretend to allocate requested resources to pi by modifying the state as follows: available = available – request; allocationi = allocationi + requesti; needi = needi – requesti; z if safe ⇒the resources are allocated to pi z if unsafe ⇒pi must wait, and the old resource-allocation state is restored",
       "lang": "en"
     },
     "predictions": []
@@ -3498,7 +3498,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 36,
-      "text": "several instances of a resource type available: a vector of length m indicates the number of available resources of each type. allocation: an n x m matrix defines the number of resources of each type currently allocated to each process. request: an n x m matrix indicates the current request of each process. if request = k, then process pi is requesting k more instances of resource type. rj.",
+      "text": "several instances of a resource type available: a vector of length m indicates the number of available resources of each type. allocation: an n x m matrix defines the number of resources of each type currently allocated to each process. request: an n x m matrix indicates the current request of each process. if request [ij] = k, then process pi is requesting k more instances of resource type. rj.",
       "lang": "en"
     },
     "predictions": []
@@ -3510,7 +3510,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 37,
-      "text": "detection algorithm 1. let work and finish be vectors of length m and n, respectively initialize: (a) work = available (b) for i = 1,2, …, n, if allocationi ≠0, then finish = false;otherwise, finish = true 2. find an index i such that both: (a) finish == false (b) requesti ≤work if no such i exists, go to step 4",
+      "text": "detection algorithm 1. let work and finish be vectors of length m and n, respectively initialize: (a) work = available (b) for i = 1,2, …, n, if allocationi ≠0, then finish[i] = false;otherwise, finish[i] = true 2. find an index i such that both: (a) finish[i] == false (b) requesti ≤work if no such i exists, go to step 4",
       "lang": "en"
     },
     "predictions": []
@@ -3522,7 +3522,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 38,
-      "text": "detection algorithm (cont.) 3. work = work + allocationi finish = true go to step 2 4. if finish == false, for some i, 1 ≤i ≤n, then the system is in deadlock state. moreover, if finish == false, then pi is deadlocked algorithm requires an order of o(m x n2) operations to detect whether the system is in deadlocked state",
+      "text": "detection algorithm (cont.) 3. work = work + allocationi finish[i] = true go to step 2 4. if finish[i] == false, for some i, 1 ≤i ≤n, then the system is in deadlock state. moreover, if finish[i] == false, then pi is deadlocked algorithm requires an order of o(m x n2) operations to detect whether the system is in deadlocked state",
       "lang": "en"
     },
     "predictions": []
@@ -3534,7 +3534,7 @@
       "course_id": 2,
       "lecture_id": 207,
       "slide_no": 39,
-      "text": "example of detection algorithm five processes p0 through p4; three resource types a (7 instances), b (2 instances), and c (6 instances) snapshot at time t0: allocation request available a b c a b c a b c p1 p3 p4 sequence <p0, p2, p3, p1, p4> will result in finish = true for all i",
+      "text": "example of detection algorithm five processes p0 through p4; three resource types a (7 instances), b (2 instances), and c (6 instances) snapshot at time t0: allocation request available a b c a b c a b c p1 p3 p4 sequence <p0, p2, p3, p1, p4> will result in finish[i] = true for all i",
       "lang": "en"
     },
     "predictions": []
@@ -4554,7 +4554,7 @@
       "course_id": 2,
       "lecture_id": 209,
       "slide_no": 46,
-      "text": "demand paging and thrashing why does demand paging work? locality model z process migrates from one locality to another z localities may overlap why does thrashing occur? σ size of locality > total memory size",
+      "text": "demand paging and thrashing why does demand paging work? locality model z process migrates from one locality to another z localities may overlap why does thrashing occur? Σ size of locality > total memory size",
       "lang": "en"
     },
     "predictions": []
@@ -4578,7 +4578,7 @@
       "course_id": 2,
       "lecture_id": 209,
       "slide_no": 48,
-      "text": "working-set model δ ≡working-set window ≡a fixed number of page references example: 10,000 instruction wssi (working set of process pi) = total number of pages referenced in the most recent δ (varies in time) z if δ too small will not encompass entire locality z if δ too large will encompass several localities z if δ = ∞⇒will encompass entire program d = σ wssi ≡total demand frames if d > m ⇒thrashing policy if d > m, then suspend one of the processes",
+      "text": "working-set model Δ ≡working-set window ≡a fixed number of page references example: 10,000 instruction wssi (working set of process pi) = total number of pages referenced in the most recent Δ (varies in time) z if Δ too small will not encompass entire locality z if Δ too large will encompass several localities z if Δ = ∞⇒will encompass entire program d = Σ wssi ≡total demand frames if d > m ⇒thrashing policy if d > m, then suspend one of the processes",
       "lang": "en"
     },
     "predictions": []
@@ -5526,7 +5526,7 @@
       "course_id": 2,
       "lecture_id": 211,
       "slide_no": 28,
-      "text": "free-space management bit vector (n blocks) bit = 0 ⇒block free 1 ⇒block occupied block number calculation (number of bits per word) * (number of 0-value words) + offset of first 1 bit",
+      "text": "free-space management bit vector (n blocks) bit[i] = 0 ⇒block[i] free 1 ⇒block[i] occupied block number calculation (number of bits per word) * (number of 0-value words) + offset of first 1 bit",
       "lang": "en"
     },
     "predictions": []
@@ -5550,7 +5550,7 @@
       "course_id": 2,
       "lecture_id": 211,
       "slide_no": 30,
-      "text": "free-space management (cont.) need to protect: z pointer to free list z bit map \u0017 must be kept on disk \u0017 copy in memory and disk may differ \u0017 cannot allow for block to have a situation where bit = 1 in memory and bit = 0 on disk z solution: \u0017 set bit = 1 in disk \u0017 allocate block \u0017 set bit = 1 in memory",
+      "text": "free-space management (cont.) need to protect: z pointer to free list z bit map \u0017 must be kept on disk \u0017 copy in memory and disk may differ \u0017 cannot allow for block[i] to have a situation where bit[i] = 1 in memory and bit[i] = 0 on disk z solution: \u0017 set bit[i] = 1 in disk \u0017 allocate block[i] \u0017 set bit[i] = 1 in memory",
       "lang": "en"
     },
     "predictions": []
@@ -8262,7 +8262,7 @@
       "course_id": 5,
       "lecture_id": 506,
       "slide_no": 31,
-      "text": "planning   the systematic arrangement of tasks to accomplish an objective   lays out what needs to be accomplished and how it is to be accomplished   involves people who will be involved in performing the work",
+      "text": "planning \u0000 the systematic arrangement of tasks to accomplish an objective \u0000 lays out what needs to be accomplished and how it is to be accomplished \u0000 involves people who will be involved in performing the work",
       "lang": "en"
     },
     "predictions": []
@@ -8286,7 +8286,7 @@
       "course_id": 5,
       "lecture_id": 506,
       "slide_no": 33,
-      "text": "work breakdown structure (wbs)   breaks a project down into manageable pieces, or items, to help ensure that all of the work elements needed to complete the project work scope are identified   it’s a hierarchical tree of end items that will be accomplished or produced by the project team during the project",
+      "text": "work breakdown structure (wbs) \u0000 breaks a project down into manageable pieces, or items, to help ensure that all of the work elements needed to complete the project work scope are identified \u0000 it’s a hierarchical tree of end items that will be accomplished or produced by the project team during the project",
       "lang": "en"
     },
     "predictions": []
@@ -8430,7 +8430,7 @@
       "course_id": 5,
       "lecture_id": 506,
       "slide_no": 48,
-      "text": "developing the network plan network planning (pert chart)   pert (program evaluation & review technique) chart is a tool that depicts project as network diagram. it is capable of graphically representing main events of project in both parallel and consecutive way. events, which occur one after another, show dependency of the later event over the previous one.   events are shown as numbered nodes. they are connected by labeled arrows depicting sequence of tasks in the project",
+      "text": "developing the network plan network planning (pert chart) \u0000 pert (program evaluation & review technique) chart is a tool that depicts project as network diagram. it is capable of graphically representing main events of project in both parallel and consecutive way. events, which occur one after another, show dependency of the later event over the previous one. \u0000 events are shown as numbered nodes. they are connected by labeled arrows depicting sequence of tasks in the project",
       "lang": "en"
     },
     "predictions": []
@@ -8538,7 +8538,7 @@
       "course_id": 5,
       "lecture_id": 506,
       "slide_no": 57,
-      "text": "P1 / security finish: 2/19/19 dur: 3.05 days حدم critical path: example installation completed finish: thu 2/14/19 dur: 0.45 days res: mark, mary test hardware finish: fri 2/15/19 dur: 1 day res: anne test software finish: tue 2/19/19 dur: 2 days res: anne lan-s.mpp - project professional q tell me what you want to do format install cabling finish: wed 2/13/19 dur: 1 day res: mark, mary install hardware finish: wed 2/13/19 dur: 1 day res: mark, mary install software finish: thu 2/14/19 dur: 1.5 days mark, mary res: acrobat view project 5 الا file task resource report sign contracts start: tue 2/12/19 id: 9 finish: tue 2/12/19 dur: 1 day res: anne network diagram ready 15 new tasks : auto scheduled",
+      "text": "P2 / security finish: 2/19/19 dur: 3.05 days حدم critical path: example installation completed finish: thu 2/14/19 dur: 0.45 days res: mark, mary test hardware finish: fri 2/15/19 dur: 1 day res: anne test software finish: tue 2/19/19 dur: 2 days res: anne lan-s.mpp - project professional q tell me what you want to do format install cabling finish: wed 2/13/19 dur: 1 day res: mark, mary install hardware finish: wed 2/13/19 dur: 1 day res: mark, mary install software finish: thu 2/14/19 dur: 1.5 days mark, mary res: acrobat view project 5 الا file task resource report sign contracts start: tue 2/12/19 id: 9 finish: tue 2/12/19 dur: 1 day res: anne network diagram ready 15 new tasks : auto scheduled",
       "lang": "en"
     },
     "predictions": []
@@ -8706,7 +8706,7 @@
       "course_id": 5,
       "lecture_id": 506,
       "slide_no": 71,
-      "text": "project management software   a software that allow the project manager and the project team to plan and control projects in a completely interactive mode.",
+      "text": "project management software \u0000 a software that allow the project manager and the project team to plan and control projects in a completely interactive mode.",
       "lang": "en"
     },
     "predictions": []
@@ -9714,7 +9714,7 @@
       "course_id": 5,
       "lecture_id": 510,
       "slide_no": 24,
-      "text": "white-box testing: an example   devise a test set for this code. (inputs: a, b; outputs: a, x, y.)",
+      "text": "white-box testing: an example \u0000 devise a test set for this code. (inputs: a, b; outputs: a, x, y.)",
       "lang": "en"
     },
     "predictions": []
@@ -9726,7 +9726,7 @@
       "course_id": 5,
       "lecture_id": 510,
       "slide_no": 25,
-      "text": "white-box testing: an example   a = 1, b = 1 ? yes, this is “red” input… output: a = 1, x = 2, y = 1.",
+      "text": "white-box testing: an example \u0000 a = 1, b = 1 ? yes, this is “red” input… output: a = 1, x = 2, y = 1.",
       "lang": "en"
     },
     "predictions": []
@@ -15486,7 +15486,7 @@
       "course_id": 5,
       "lecture_id": 505,
       "slide_no": 75,
-      "text": "example-google reader google reader all items =| (‘search all items (1000+) *~ show: 688 new items - all items mark all as read | - | | refresh | feed settings... - show details people you follow (27) qe * explore 0 poisonings of kids with household chemicals decline, but remain a problem - 10:35 am subscriptions =r obama says u.s. will leave iraq ‘on schedule’ - in a speech lo velerans in atlanta, 8:48 am ses public... (688) sudan's ‘arrow boys’ challenge militants - for the past four years, a group of militants 6:59 am &) businessweek online -... 1[ bbc news | news front... (1000+ ‏لذ‎ boston globe -- front... 11 google news (1000+) adult stem cell research far ahead of embryonic - P2 was treating 5:40 am =) home - bostonherald.com (1000+ paris' popular bike rentals spark electric car plans - paris plans to launch the world's fy 5:40 am com - top... (1000 | barist popular bike rentals spark electric car plans lindsay lohan leaves jail, heads off to rehab - the troubled starlet was released at 6:35 am bp keeps look out for vanishing gulf oil - 8p soon could begin to pump mud into its 6:35 am =) projo 7 to 7 news blog (643) 5 w8z-tv - breaking new... 5 visuaicomplexity.com & boxes and arows &) ghostweather r&d blog ada la lai is ie - if » e-mail this» del ici manage subscriptions » previous item | next item aa 60 items",
+      "text": "example-google reader google reader all items =| (‘search all items (1000+) *~ show: 688 new items - all items mark all as read | - | | refresh | feed settings... - show details people you follow (27) qe * explore 0 poisonings of kids with household chemicals decline, but remain a problem - 10:35 am subscriptions =r obama says u.s. will leave iraq ‘on schedule’ - in a speech lo velerans in atlanta, 8:48 am ses public... (688) sudan's ‘arrow boys’ challenge militants - for the past four years, a group of militants 6:59 am &) businessweek online -... 1[ bbc news | news front... (1000+ ‏لذ‎ boston globe -- front... 11 google news (1000+) adult stem cell research far ahead of embryonic - P3 was treating 5:40 am =) home - bostonherald.com (1000+ paris' popular bike rentals spark electric car plans - paris plans to launch the world's fy 5:40 am com - top... (1000 | barist popular bike rentals spark electric car plans lindsay lohan leaves jail, heads off to rehab - the troubled starlet was released at 6:35 am bp keeps look out for vanishing gulf oil - 8p soon could begin to pump mud into its 6:35 am =) projo 7 to 7 news blog (643) 5 w8z-tv - breaking new... 5 visuaicomplexity.com & boxes and arows &) ghostweather r&d blog ada la lai is ie - if » e-mail this» del ici manage subscriptions » previous item | next item aa 60 items",
       "lang": "en"
     },
     "predictions": []
@@ -15906,7 +15906,7 @@
       "course_id": 5,
       "lecture_id": 508,
       "slide_no": 10,
-      "text": "persona & role what they want to accomplish frustrations & worries access permissions sarah (patient) age 34 • working parent log a child's sudden fever from a smartphone, see how urgent it is, and talk to a doctor immediately without driving to a clinic. stressed, impatient with long forms, worried about entering payment details on mobile. patient access only (own records only) P3 (physician) age 48 • family doctor review symptom summaries before starting the video call, write brief clinical notes, and send prescriptions in two clicks. tired of complicated software that takes attention away from listening to the patient. clinical staff access (assigned patients) elena (clinic manager) age 41 • operations head see how many doctors are on duty, track average waiting times, and export activity reports for clinic audits. lacks visibility into doctor shift capacity and hates when patient calls drop without warning. administrator access (full clinic reports) carepulse: user personas",
+      "text": "persona & role what they want to accomplish frustrations & worries access permissions sarah (patient) age 34 • working parent log a child's sudden fever from a smartphone, see how urgent it is, and talk to a doctor immediately without driving to a clinic. stressed, impatient with long forms, worried about entering payment details on mobile. patient access only (own records only) P4 (physician) age 48 • family doctor review symptom summaries before starting the video call, write brief clinical notes, and send prescriptions in two clicks. tired of complicated software that takes attention away from listening to the patient. clinical staff access (assigned patients) elena (clinic manager) age 41 • operations head see how many doctors are on duty, track average waiting times, and export activity reports for clinic audits. lacks visibility into doctor shift capacity and hates when patient calls drop without warning. administrator access (full clinic reports) carepulse: user personas",
       "lang": "en"
     },
     "predictions": []

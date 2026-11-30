@@ -115,21 +115,42 @@ def _normalize_chunks(chunks: list[Chunk]) -> list[Chunk]:
 
 
 ACADEMIC_TITLE_PATTERN = re.compile(
-    r"(?<!\w)(?P<title>(?:أ\.\s*د\.|ا\.\s*د\.|أستاذ\s+دكتور|د\.|م\.|مهندس)|(?:dr[\.\-]|prof[\.\-]|eng[\.\-]|dr\b|prof\b|eng\b))[^\S\n]*",
+    r"(?<!\w)(?P<title>"
+    r"(?:[أا]\.\s*د\."
+    r"|(?:ال)?[أا]ستاذ\s+(?:ال)?دكتور(?!\w)"
+    r"|(?:ال)?[أا]ستاذ(?!\w)"
+    r"|(?:ال)?دكتور(?!\w)"
+    r"|(?:ال)?مهندس(?!\w)"
+    r"|د\.|م\."
+    r"|prof\.?\s*dr[\.\-]?"
+    r"|dr[\.\-]|prof[\.\-]|eng[\.\-]|dr(?!\w)|prof(?!\w)|eng(?!\w))"
+    r")[^\S\n]*",
     re.IGNORECASE,
 )
 NAME_WORD_PATTERN = re.compile(r"^[a-zA-Z\u0621-\u064A]+(?:-[a-zA-Z\u0621-\u064A]+)?$")
-NON_NAME_STOPWORDS = {
+_RAW_NON_NAME_STOPWORDS = {
     "is",
     "was",
     "are",
     "were",
+    "be",
+    "been",
+    "being",
     "the",
     "a",
     "an",
     "that",
     "this",
+    "these",
+    "those",
     "it",
+    "its",
+    "he",
+    "she",
+    "they",
+    "we",
+    "you",
+    "i",
     "in",
     "on",
     "at",
@@ -139,16 +160,30 @@ NON_NAME_STOPWORDS = {
     "by",
     "with",
     "without",
+    "into",
+    "onto",
+    "upon",
+    "about",
+    "above",
+    "below",
+    "between",
+    "through",
+    "during",
+    "under",
+    "over",
     "and",
     "or",
     "but",
     "not",
+    "no",
+    "nor",
     "so",
     "as",
     "if",
     "of",
     "who",
     "whom",
+    "whose",
     "which",
     "what",
     "when",
@@ -178,27 +213,123 @@ NON_NAME_STOPWORDS = {
     "exam",
     "midterm",
     "final",
+    "quiz",
     "labs",
+    "lab",
     "project",
     "lecture",
+    "lectures",
     "course",
+    "courses",
     "syllabus",
     "memory",
+    "cache",
+    "hierarchy",
     "system",
+    "systems",
+    "security",
     "scheme",
     "immediately",
     "said",
+    "says",
+    "say",
+    "explained",
+    "explains",
+    "explain",
+    "teaches",
+    "teach",
+    "taught",
+    "wrote",
+    "writes",
+    "write",
+    "written",
+    "spoke",
+    "speaks",
+    "speak",
+    "told",
+    "tells",
+    "tell",
+    "asked",
+    "asks",
+    "ask",
+    "answered",
+    "answers",
+    "answer",
+    "discussed",
+    "discusses",
+    "discuss",
+    "presented",
+    "presents",
+    "present",
+    "introduced",
+    "introduces",
+    "introduce",
+    "covered",
+    "covers",
+    "cover",
+    "mentioned",
+    "mentions",
+    "mention",
+    "noted",
+    "notes",
+    "note",
+    "stated",
+    "states",
+    "state",
+    "showed",
+    "shows",
+    "show",
+    "shown",
+    "gave",
+    "gives",
+    "give",
+    "given",
+    "made",
+    "makes",
+    "make",
+    "used",
+    "uses",
+    "use",
+    "using",
+    "worked",
+    "works",
+    "work",
+    "published",
+    "developed",
+    "created",
+    "designed",
+    "proposed",
+    "proved",
+    "defined",
+    "described",
+    "demonstrated",
+    "suggested",
+    "argued",
+    "found",
+    "built",
+    "implemented",
+    "added",
+    "adds",
+    "add",
     "means",
+    "mean",
     "stands",
     "refers",
     "indicates",
+    "requires",
+    "needs",
+    "holds",
+    "runs",
+    "starts",
+    "begins",
+    "ends",
     "abbreviation",
     "word",
     "title",
     "name",
     "itself",
     "called",
-    "about",
+    "available",
     "before",
     "after",
     "today",
@@ -208,94 +339,310 @@ NON_NAME_STOPWORDS = {
     "later",
     "here",
     "there",
+    "also",
     "في",
     "من",
     "إلى",
     "على",
     "عن",
     "مع",
+    "عند",
+    "بعد",
+    "قبل",
+    "خلال",
+    "حول",
+    "بين",
+    "تحت",
+    "فوق",
     "هذا",
     "هذه",
+    "هؤلاء",
     "ذلك",
     "تلك",
     "هو",
     "هي",
+    "هم",
+    "هن",
+    "أنا",
+    "نحن",
+    "أنت",
     "أن",
     "إن",
+    "لأن",
     "كان",
     "كانت",
+    "يكون",
+    "تكون",
     "ليس",
     "ليست",
     "ما",
     "لا",
     "لم",
     "لن",
+    "لو",
+    "إذا",
     "أو",
+    "و",
     "ثم",
     "بل",
     "لكن",
     "حيث",
     "كل",
     "جميع",
+    "بعض",
+    "غير",
+    "نفس",
+    "مثل",
+    "هنا",
+    "هناك",
+    "اليوم",
+    "أمس",
+    "غدا",
+    "قال",
+    "قالت",
+    "يقول",
+    "تقول",
+    "قالوا",
+    "شرح",
+    "شرحت",
+    "يشرح",
+    "تشرح",
+    "بيشرح",
+    "هيشرح",
+    "ذكر",
+    "ذكرت",
+    "يذكر",
+    "وضح",
+    "وضحت",
+    "يوضح",
+    "أوضح",
+    "أوضحت",
+    "يقدم",
+    "تقدم",
+    "يقدمها",
+    "تقدمها",
+    "درس",
+    "يدرس",
+    "تدرس",
+    "يدرسها",
+    "كتب",
+    "كتبت",
+    "يكتب",
+    "عرف",
+    "يعرف",
+    "اتكلم",
+    "يتكلم",
+    "تكلم",
+    "ناقش",
+    "يناقش",
+    "سأل",
+    "يسأل",
+    "أجاب",
+    "يجيب",
+    "أضاف",
+    "يضيف",
+    "أكد",
+    "يؤكد",
+    "أشار",
+    "يشير",
+    "نبه",
+    "ينبه",
+    "طلب",
+    "يطلب",
+    "حدد",
+    "يحدد",
+    "عمل",
+    "يعمل",
+    "وضع",
+    "يضع",
+    "بدأ",
+    "يبدأ",
+    "انتهى",
+    "ينتهي",
+    "أعطى",
+    "يعطي",
+    "حاضر",
+    "يحاضر",
+    "حضر",
+    "يحضر",
     "معيد",
     "معيدة",
     "أستاذ",
     "دكتور",
+    "مهندس",
     "محاضر",
     "المادة",
+    "المحاضرة",
+    "المعمل",
+    "القاعة",
+    "المدرج",
+    "الذاكرة",
+    "الكاش",
+    "الذكاء",
+    "البيانات",
+    "سريع",
+    "بإشراف",
+    "إشراف",
+    "تقديم",
+    "إعداد",
+    "تأليف",
+    "الأستاذ",
+    "الدكتور",
+    "المهندس",
+    "مدرج",
+    "قاعة",
+    "معمل",
 }
+NON_NAME_STOPWORDS = frozenset(normalize_for_training(w).lower() for w in _RAW_NON_NAME_STOPWORDS)
 PRE_DETERMINERS = {"the", "a", "an", "your", "my", "our", "their", "his", "her", "this", "that"}
+NAME_PARTICLES = {"al", "el", "bin", "ibn", "de", "van", "von", "la", "da", "del", "di"}
+COMPOUND_FIRST_AR = {
+    "عبد",
+    "ابو",
+    "بن",
+    "ابن",
+    "علاء",
+    "صلاح",
+    "نور",
+    "سيف",
+    "شمس",
+    "بدر",
+    "جمال",
+    "كمال",
+    "عماد",
+    "ناصر",
+    "حسام",
+    "زين",
+    "تقي",
+    "محيي",
+}
+ARABIC_DEFINITE_SURNAMES = {
+    "المصري",
+    "الشريف",
+    "السيد",
+    "الشيخ",
+    "البنا",
+    "النجار",
+    "الحداد",
+    "العربي",
+    "الشناوي",
+    "الشربيني",
+    "البدوي",
+    "الخولي",
+    "العوضي",
+    "الدين",
+    "الله",
+    "الرحمن",
+    "العزيز",
+    "الكريم",
+    "الحميد",
+    "المجيد",
+    "المنعم",
+    "اللطيف",
+    "الفتاح",
+    "الرازق",
+    "القادر",
+}
+LATIN_NON_NAME_SUFFIXES = (
+    "ing",
+    "tion",
+    "sion",
+    "ment",
+    "ness",
+    "ize",
+    "ise",
+    "ify",
+    "able",
+    "ible",
+    "ated",
+    "ating",
+    "eaches",
+    "lained",
+    "lains",
+)
+
+
+def _should_stop_name_token(token: str, norm_token: str, words: list[str]) -> bool:
+    """Return True when a candidate token cannot continue a professor name."""
+    if norm_token in NON_NAME_STOPWORDS:
+        return True
+    if not words:
+        return False
+    if words[0][0].isupper() and LATIN_LETTER_PATTERN.match(token[0]) and token[0].islower():
+        if norm_token not in NAME_PARTICLES:
+            return True
+    if LATIN_LETTER_PATTERN.match(norm_token[0]) and norm_token.endswith(LATIN_NON_NAME_SUFFIXES):
+        return True
+    if norm_token.startswith("ال"):
+        prev_norm = normalize_for_training(words[-1]).lower()
+        if prev_norm not in COMPOUND_FIRST_AR and norm_token not in ARABIC_DEFINITE_SURNAMES:
+            return True
+    return False
+
+
+def _extract_name_tokens(remainder: str) -> tuple[list[str], int]:
+    """Collect 1-2 (or 3 for compound Arabic names) contiguous name tokens after a title."""
+    words: list[str] = []
+    pos = 0
+    max_words = 2
+    while pos < len(remainder) and len(words) < max_words:
+        m = re.match(r"^[^\S\n]*([^\s\n,;:|/\-—\(\)\[\]\<\>]+)", remainder[pos:])
+        if not m:
+            break
+        token = m.group(1).rstrip(".,;:!?")
+        if not token or not NAME_WORD_PATTERN.match(token):
+            break
+        norm_token = normalize_for_training(token).lower()
+        if _should_stop_name_token(token, norm_token, words):
+            break
+        words.append(token)
+        pos += m.end()
+        if len(words) == 1 and norm_token in (COMPOUND_FIRST_AR | NAME_PARTICLES):
+            max_words = 3
+        elif len(words) == 2 and norm_token in {"الدين", "الله", "الرحمن"}:
+            max_words = 3
+    return words, pos
 
 
 def anonymize_text(text: str, name_map: dict[str, str]) -> str:
     """Detect professor/instructor names following English/Arabic titles and replace with P1, P2..."""
     result: list[str] = []
     last_end = 0
-
     for match in ACADEMIC_TITLE_PATTERN.finditer(text):
         if match.start() < last_end:
             continue
-
         prefix = text[: match.start()].rstrip()
         prev_word = prefix.split()[-1].lower() if prefix.split() else ""
         if prev_word in PRE_DETERMINERS:
             result.append(text[last_end : match.end()])
             last_end = match.end()
             continue
-
-        start = match.end()
-        remainder = text[start:]
-        words: list[str] = []
-        pos = 0
-
-        while pos < len(remainder) and len(words) < 3:
-            m = re.match(r"^[^\S\n]*([^\s\n,;:|/\-—\(\)\[\]\<\>]+)", remainder[pos:])
-            if not m:
-                break
-            token = m.group(1).rstrip(".,;:!?")
-            if not token or not NAME_WORD_PATTERN.match(token):
-                break
-            norm_token = normalize_for_training(token).lower()
-            if norm_token in NON_NAME_STOPWORDS:
-                break
-            words.append(token)
-            pos += m.end()
-
+        words, pos = _extract_name_tokens(text[match.end() :])
         if not words:
             result.append(text[last_end : match.end()])
             last_end = match.end()
-        else:
-            name_str = " ".join(words)
-            norm_key = normalize_for_training(name_str).lower()
-            if norm_key not in name_map:
-                name_map[norm_key] = f"P{len(name_map) + 1}"
-            p_id = name_map[norm_key]
-            result.append(text[last_end : match.start()])
-            result.append(p_id)
-            last_end = start + pos
-
+            continue
+        norm_key = normalize_for_training(" ".join(words)).lower()
+        if norm_key not in name_map:
+            name_map[norm_key] = f"P{len(name_map) + 1}"
+        result.append(text[last_end : match.start()])
+        result.append(name_map[norm_key])
+        last_end = match.end() + pos
     result.append(text[last_end:])
     return "".join(result)
+
+
+def _load_professor_mapping(path_obj: Path) -> dict[str, str]:
+    """Load persisted professor name -> P-id mapping, failing loudly on unreadable or invalid JSON."""
+    if not path_obj.exists():
+        return {}
+    with path_obj.open("r", encoding="utf-8") as f:
+        loaded = json.load(f)
+    if not isinstance(loaded, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in loaded.items()
+    ):
+        raise ValueError(f"Invalid professor mapping format in {path_obj}; expected dict[str, str].")
+    return dict(loaded)
 
 
 def anonymize_names(
@@ -304,37 +651,18 @@ def anonymize_names(
     name_map: dict[str, str] | None = None,
 ) -> list[Chunk]:
     """Step 5: Detect professor names following English/Arabic titles and replace with P1, P2..."""
-    active_map: dict[str, str] = {}
-    path_obj: Path | None = None
-
-    if mapping_path:
-        path_obj = Path(mapping_path)
-        if path_obj.exists():
-            try:
-                with path_obj.open("r", encoding="utf-8") as f:
-                    active_map = json.load(f)
-            except Exception as exc:
-                LOGGER.warning("Failed to load professor mapping from %s: %s", path_obj, exc)
-
+    path_obj = Path(mapping_path) if mapping_path else None
+    active_map = _load_professor_mapping(path_obj) if path_obj is not None else {}
     if name_map is not None:
         active_map.update(name_map)
 
-    cleaned: list[Chunk] = []
-    for c in chunks:
-        new_text = anonymize_text(c.text, active_map)
-        cleaned.append(replace(c, text=new_text))
-
+    cleaned = [replace(c, text=anonymize_text(c.text, active_map)) for c in chunks]
     if path_obj is not None:
-        try:
-            path_obj.parent.mkdir(parents=True, exist_ok=True)
-            with path_obj.open("w", encoding="utf-8") as f:
-                json.dump(active_map, f, indent=2, ensure_ascii=False)
-        except Exception as exc:
-            LOGGER.warning("Failed to write professor mapping to %s: %s", path_obj, exc)
-
+        path_obj.parent.mkdir(parents=True, exist_ok=True)
+        with path_obj.open("w", encoding="utf-8") as f:
+            json.dump(active_map, f, indent=2, ensure_ascii=False)
     if name_map is not None:
         name_map.update(active_map)
-
     return cleaned
 
 
@@ -485,8 +813,8 @@ def clean_chunks(chunks: list[Chunk], settings: dict[str, Any] | None = None) ->
     s4 = _normalize_chunks(s3)
     log.step("normalize_for_training", s3, s4, "apply shared Arabic/Latin normalization")
 
-    # Step 5: Anonymize professor names
-    mapping_path = cfg.get("professor_mapping_path", "ml/topics/.professor_mapping.json")
+    # Step 5: Anonymize professor names (in-memory unless caller/script passes professor_mapping_path)
+    mapping_path = cfg.get("professor_mapping_path")
     name_map = cfg.get("professor_name_map")
     s5 = anonymize_names(s4, mapping_path=mapping_path, name_map=name_map)
     log.step("anonymize_names", s4, s5, "anonymize instructor names with P1, P2...")

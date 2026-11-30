@@ -132,7 +132,9 @@ def _build_temp_v1_bundle(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("version", ["stub", "v1"])
-def test_classify_chunks_contract_both_versions(tmp_path: Path, version: str) -> None:
+def test_classify_chunks_contract_both_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
     topics = [Topic(1, 10, "Linked lists"), Topic(2, 10, "Binary trees")]
     chunks = [
         Chunk("c1", 10, 3, "a node points to the next node"),
@@ -142,8 +144,8 @@ def test_classify_chunks_contract_both_versions(tmp_path: Path, version: str) ->
     if version == "v1":
         cfg["v1"] = {"model_path": str(_build_temp_v1_bundle(tmp_path)), "threshold": 0.35}
 
-    predictor = registry.get_predictor("topics", version=version)
-    preds = predictor(chunks, topics, config=cfg)
+    monkeypatch.setenv("TOPICS_MODEL_VERSION", version)
+    preds = classify_chunks(chunks, topics, config=cfg)
     assert [p.chunk_id for p in preds] == ["c1", "c2"]
     assert all(isinstance(p, TopicPrediction) and p.topic_id in {1, 2} for p in preds)
     assert all(0.0 <= p.confidence <= 1.0 for p in preds)
@@ -174,33 +176,47 @@ def test_classify_chunks_v1_40_chunk_latency_under_5s(tmp_path: Path) -> None:
     assert elapsed < 5.0, f"Expected <5s for 40 chunks on CPU, took {elapsed:.3f}s"
 
 
-def test_classify_chunks_v1_degrades_gracefully_without_e5_encoder(
+def test_classify_chunks_v1_fails_loudly_when_missing_or_broken(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """If an E5 bundle runs in a minimal CI env lacking sentence-transformers, fall back to stub."""
+    """Configured v1 must fail loudly instead of silently degrading to the stub."""
     from ml_core.topics import features
+
+    topics = [Topic(1, 10, "Linked lists"), Topic(2, 10, "Binary trees")]
+    chunks = [Chunk("c1", 10, 3, "a linked list node pointer")]
+    monkeypatch.setenv("TOPICS_MODEL_VERSION", "v1")
+
+    with pytest.raises(FileNotFoundError):
+        classify_chunks(chunks, topics, config={"v1": {"model_path": str(tmp_path / "missing.joblib")}})
 
     model_path = _build_temp_v1_bundle(tmp_path)
     bundle = joblib.load(model_path)
     bundle["featurizer"].use_e5_embeddings = True
     joblib.dump(bundle, model_path)
 
+    with pytest.raises(FileNotFoundError, match="Bundled E5 encoder"):
+        classify_chunks(chunks, topics, config={"v1": {"model_path": str(model_path)}})
+
+    (tmp_path / "e5_encoder").mkdir()
     features._get_cached_e5_encoder.cache_clear()
     monkeypatch.setattr(
         features,
         "_get_cached_e5_encoder",
-        lambda _name: (_ for _ in ()).throw(ImportError("no sentence_transformers in minimal CI")),
+        lambda _name: (_ for _ in ()).throw(ImportError("no sentence_transformers installed")),
     )
+    with pytest.raises(RuntimeError, match="E5 encoder"):
+        classify_chunks(chunks, topics, config={"v1": {"model_path": str(model_path)}})
 
+
+def test_classify_chunks_loads_default_config_outside_repo_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default topics_config.yaml must resolve relative to repo root from any CWD."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOPICS_MODEL_VERSION", "stub")
     topics = [Topic(1, 10, "Linked lists"), Topic(2, 10, "Binary trees")]
-    chunks = [Chunk("c1", 10, 3, "a linked list node pointer"), Chunk("c2", 10, 4, "binary tree child")]
-    preds = classify_chunks(
-        chunks,
-        topics,
-        config={"model_version": "v1", "v1": {"model_path": str(model_path)}},
-    )
-    assert [p.chunk_id for p in preds] == ["c1", "c2"]
-    assert all(p.topic_id in {1, 2} for p in preds)
+    preds = classify_chunks([Chunk("c1", 10, 3, "linked list pointer node")], topics)
+    assert len(preds) == 1 and preds[0].topic_id == 1
 
 
 def test_smooth_lecture_pair_scores_respects_lecture_boundaries() -> None:

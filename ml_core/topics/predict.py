@@ -15,6 +15,7 @@ import numpy as np
 import yaml
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from ml_core.registry import get_predictor
 from ml_core.schemas import Chunk, Topic, TopicPrediction
 from ml_core.text_normalize import normalize_for_training
 
@@ -26,41 +27,23 @@ EMPTY_TOPICS_MSG = "Cannot classify chunks without available topics."
 
 
 def load_topics_config(config_path: str | Path | None = None) -> dict[str, Any]:
-    """Load Model C topic classification configuration from YAML.
-
-    Parameters
-    ----------
-    config_path : str | Path | None
-        Optional explicit path to the YAML config file. If None, checks the
-        TOPICS_CONFIG_PATH environment variable, then falls back to default paths.
-
-    Returns
-    -------
-    dict[str, Any]
-        Loaded configuration dictionary, or an empty dictionary if not found.
-    """
+    """Load Model C topic classification configuration from YAML."""
     if config_path is not None:
         path = Path(config_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"Topics config not found at {path}")
     else:
         env_path = os.getenv("TOPICS_CONFIG_PATH")
-        if env_path and Path(env_path).is_file():
+        if env_path:
             path = Path(env_path)
+            if not path.is_file():
+                raise FileNotFoundError(f"TOPICS_CONFIG_PATH file not found at {path}")
         elif DEFAULT_CONFIG_PATH.is_file():
             path = DEFAULT_CONFIG_PATH
         else:
-            # Fallback relative to repository root based on file location
-            repo_root_path = (
-                Path(__file__).resolve().parents[2] / "ml" / "topics" / "configs" / "topics_config.yaml"
-            )
-            if repo_root_path.is_file():
-                path = repo_root_path
-            else:
-                LOGGER.warning("topics_config.yaml not found at default paths.")
-                return {}
-
-    if not path.is_file():
-        LOGGER.warning("topics_config.yaml not found at %s", path)
-        return {}
+            path = REPO_ROOT / DEFAULT_CONFIG_PATH
+            if not path.is_file():
+                raise FileNotFoundError(f"Default topics_config.yaml not found at {path}")
 
     with path.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
@@ -224,12 +207,18 @@ def select_predictions_from_pair_scores(
     return predictions
 
 
-def _classify_chunks_stub(
+def classify_chunks_stub(
     chunks: list[Chunk],
     topics: list[Topic],
-    resolved_config: dict[str, Any],
+    config: dict[str, Any] | str | Path | None = None,
 ) -> list[TopicPrediction]:
     """Run deterministic TF-IDF + keyword stub classifier."""
+    if not chunks:
+        return []
+    if not topics:
+        raise ValueError(EMPTY_TOPICS_MSG)
+
+    resolved_config = _resolve_config(config)
     stub_section = resolved_config.get("stub", {})
     if isinstance(stub_section, dict) and "threshold" in stub_section:
         threshold = float(stub_section["threshold"])
@@ -266,6 +255,45 @@ def _classify_chunks_stub(
     return predictions
 
 
+def _load_validated_v1_bundle(resolved_config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Resolve v1 artifact path, load bundle from disk/cache, and verify bundled E5 weights."""
+    v1_section = resolved_config.get("v1", {})
+    default_cfg = (
+        load_topics_config()
+        if not isinstance(v1_section, dict) or "model_path" not in v1_section
+        else resolved_config
+    )
+    default_v1 = default_cfg.get("v1", {}) if isinstance(default_cfg, dict) else {}
+    raw_model_path = (
+        (v1_section.get("model_path") if isinstance(v1_section, dict) else None)
+        or resolved_config.get("model_path")
+        or (default_v1.get("model_path") if isinstance(default_v1, dict) else None)
+    )
+    if not raw_model_path:
+        raise ValueError("Missing v1.model_path in topics configuration.")
+
+    model_file = _resolve_repo_path(str(raw_model_path))
+    if not model_file.is_file():
+        raise FileNotFoundError(f"Trained topics v1 artifact not found at {model_file}")
+
+    bundle = _load_v1_bundle_cached(str(model_file.resolve()), model_file.stat().st_mtime_ns)
+    if not isinstance(bundle, dict) or "featurizer" not in bundle or "estimator" not in bundle:
+        raise ValueError(f"Invalid topics v1 bundle in {model_file}: expected 'featurizer' and 'estimator'.")
+
+    featurizer = bundle["featurizer"]
+    if getattr(featurizer, "use_e5_embeddings", False):
+        e5_rel = bundle.get("e5_dir", "e5_encoder")
+        e5_dir = model_file.parent / str(e5_rel)
+        if e5_dir.is_dir():
+            featurizer.e5_model_name = str(e5_dir)
+        elif not Path(str(featurizer.e5_model_name)).is_dir():
+            raise FileNotFoundError(
+                f"Bundled E5 encoder directory not found at {e5_dir}; pull DVC artifact or bundle weights."
+            )
+    resolved_v1 = v1_section if isinstance(v1_section, dict) else {}
+    return bundle, resolved_v1
+
+
 def classify_chunks_v1(
     chunks: list[Chunk],
     topics: list[Topic],
@@ -278,26 +306,7 @@ def classify_chunks_v1(
         raise ValueError(EMPTY_TOPICS_MSG)
 
     resolved_config = _resolve_config(config)
-    v1_section = resolved_config.get("v1", {})
-    default_cfg = load_topics_config() if not v1_section else resolved_config
-    default_v1 = default_cfg.get("v1", {}) if isinstance(default_cfg, dict) else {}
-    raw_model_path = (
-        v1_section.get("model_path") or resolved_config.get("model_path") or default_v1.get("model_path")
-    )
-    if not raw_model_path:
-        LOGGER.error("No v1.model_path configured; falling back to stub.")
-        return _classify_chunks_stub(chunks, topics, resolved_config)
-
-    model_file = _resolve_repo_path(str(raw_model_path))
-    if not model_file.is_file():
-        LOGGER.error("Trained topics model artifact not found at %s; falling back to stub.", model_file)
-        return _classify_chunks_stub(chunks, topics, resolved_config)
-
-    try:
-        bundle = _load_v1_bundle_cached(str(model_file.resolve()), model_file.stat().st_mtime_ns)
-    except Exception:
-        LOGGER.exception("Failed to load v1 topics model %s; falling back to stub.", model_file)
-        return _classify_chunks_stub(chunks, topics, resolved_config)
+    bundle, v1_section = _load_validated_v1_bundle(resolved_config)
 
     topics_by_course: dict[int, list[Topic]] = {}
     for topic in topics:
@@ -305,12 +314,8 @@ def classify_chunks_v1(
 
     featurizer = bundle["featurizer"]
     estimator = bundle["estimator"]
-    try:
-        x_pairs, chunk_group_ids, pairs = featurizer.transform_pairs(chunks, topics_by_course, topics)
-        probs = estimator.predict_proba(x_pairs)[:, 1]
-    except (ImportError, OSError, RuntimeError, ValueError) as exc:
-        LOGGER.warning("v1 topics inference failed (%s); falling back to stub.", exc)
-        return _classify_chunks_stub(chunks, topics, resolved_config)
+    x_pairs, chunk_group_ids, pairs = featurizer.transform_pairs(chunks, topics_by_course, topics)
+    probs = estimator.predict_proba(x_pairs)[:, 1]
 
     threshold = float(v1_section.get("threshold", bundle.get("other_threshold", 0.5)))
     smoothing_alpha = float(v1_section.get("smoothing_alpha", bundle.get("smoothing_alpha", 0.0)))
@@ -331,16 +336,9 @@ def classify_chunks(
     topics: list[Topic],
     config: dict[str, Any] | str | Path | None = None,
 ) -> list[TopicPrediction]:
-    """Model C inference contract: classify chunks against syllabus topics."""
+    """Model C inference contract: select stub or trained version via ml_core.registry."""
     if not chunks:
         return []
     if not topics:
         raise ValueError(EMPTY_TOPICS_MSG)
-
-    resolved_config = _resolve_config(config)
-    requested_version = (
-        str(resolved_config.get("model_version") or os.getenv("TOPICS_MODEL_VERSION", "stub")).strip().lower()
-    )
-    if requested_version == "v1":
-        return classify_chunks_v1(chunks, topics, resolved_config)
-    return _classify_chunks_stub(chunks, topics, resolved_config)
+    return get_predictor("topics")(chunks, topics, config=config)

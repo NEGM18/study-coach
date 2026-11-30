@@ -262,7 +262,7 @@ def test_no_professor_names_in_committed_topics_files() -> None:
         "شريف نبيل",
     ]
     title_pattern = re.compile(
-        r"(?:\bdr[\.\-]|\bprof[\.\-]|\beng[\.\-]|(?<![\u0621-\u064A])(?:د\.|أ\.د\.|م\.))\s*([a-zA-Z\u0621-\u064A]+(?:\s+[a-zA-Z\u0621-\u064A]+)+)",
+        r"(?:\bdr[\.\-]|\bprof[\.\-]|\beng[\.\-]|(?<![\u0621-\u064A])(?:[أا]\.\s*د\.|د\.|م\.|(?:ال)?[أا]ستاذ\s+(?:ال)?دكتور\b|(?:ال)?دكتور\b))\s*([a-zA-Z\u0621-\u064A]+(?:\s+[a-zA-Z\u0621-\u064A]+)+)",
         re.IGNORECASE,
     )
 
@@ -384,3 +384,50 @@ def test_anonymize_names_persistent_external_mapping(tmp_path) -> None:
     cleaned2 = anonymize_names([chunk2, chunk3], mapping_path=mapping_file)
     assert "P2" in cleaned2[0].text
     assert "P1" in cleaned2[1].text
+
+
+def test_anonymize_normalized_titles_and_no_verb_swallowing() -> None:
+    """Cover all normalized Arabic/English title & non-swallowing cases from PR #67/#70 review."""
+    from ml_core.text_normalize import normalize_for_training
+
+    cases = [
+        ("dr. smith explained the cache today", "P1 explained the cache today"),
+        ("dr. ahmed teaches memory hierarchy", "P2 teaches memory hierarchy"),
+        ("د. احمد قال ان الكاش سريع", "P3 قال ان الكاش سريع"),
+        ("ا.د. محمد علي الى المعمل", "P4 الى المعمل"),
+        ("الدكتور احمد شرح الذاكرة", "P3 شرح الذاكرة"),
+        ("دكتور احمد قال ان المنهج طويل", "P3 قال ان المنهج طويل"),
+        ("استاذ دكتور محمد شرح الجدولة", "P5 شرح الجدولة"),
+    ]
+    name_map: dict[str, str] = {}
+    for idx, (raw, expected_out) in enumerate(cases):
+        norm = normalize_for_training(raw)
+        cleaned = anonymize_names([Chunk(f"t{idx}", 1, 10, norm)], name_map=name_map)
+        assert cleaned[0].text == expected_out
+    assert name_map == {
+        "smith": "P1",
+        "ahmed": "P2",
+        "احمد": "P3",
+        "محمد علي": "P4",
+        "محمد": "P5",
+    }
+
+
+def test_anonymize_names_fails_loudly_on_corrupt_mapping(tmp_path) -> None:
+    """Unreadable or corrupt mapping JSON must raise instead of restarting P-id numbering."""
+    import json
+
+    bad_file = tmp_path / "corrupt_map.json"
+    bad_file.write_text("{not valid json", encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        anonymize_names([Chunk("c1", 1, 10, "Dr. Ahmed Hassan.")], mapping_path=bad_file)
+
+
+def test_clean_chunks_does_not_write_mapping_file_by_default(tmp_path, monkeypatch) -> None:
+    """Worker calls without professor_mapping_path must stay strictly in-memory."""
+    monkeypatch.chdir(tmp_path)
+    chunks = [Chunk("c1", 1, 10, "Welcome to algorithms presented by Dr. Ahmed Hassan today.")]
+    cleaned = clean_chunks(chunks, {"min_words": 3})
+    assert len(cleaned) == 1
+    assert "P1" in cleaned[0].text
+    assert not (tmp_path / "ml" / "topics" / ".professor_mapping.json").exists()

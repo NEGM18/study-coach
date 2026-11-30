@@ -4,11 +4,11 @@
 | --- | --- |
 | **Model / Version** | `topics_model_v1` (registered in `ml_core.registry` as `"v1"` via `TOPICS_MODEL_VERSION=v1`) |
 | **Owner(s)** | Omar Mustafa, Mariam |
-| **Architecture** | Topic-ID-agnostic pairwise ranker: `Pipeline([StandardScaler(), LogisticRegression(C=1.0, class_weight="balanced", max_iter=1000)])` with optional within-lecture neighbor smoothing (`smoothing_alpha=0.50`, `neighbor_weight=0.70`) |
+| **Architecture** | Topic-ID-agnostic pairwise ranker: `Pipeline([StandardScaler(), LogisticRegression(C=5.0, class_weight="balanced", max_iter=1000)])` with within-lecture neighbor smoothing (`smoothing_alpha=0.50`, `neighbor_weight=0.70`) |
 | **Feature Pipeline** | `ml_core.topics.features.TopicPairwiseFeaturizer` (`59` leak-free pairwise features fitted strictly on `train` texts + static curriculum descriptions/keywords, combining TF-IDF/SVD/lexical signals with frozen `intfloat/multilingual-e5-small` cosine + title + relative signals using `"passage: "` / `"query: "` prefixes, `batch_size=32`, and `@functools.cache`) |
-| **Artifact Location** | `ml/data/models/topics_model_v1/model.joblib` (`12.3 MB`, compact without embedded PyTorch weights; tracked via DVC, gitignored) |
+| **Artifact Location** | `ml/data/models/topics_model_v1/` (`model.joblib` ~12.3 MB + bundled offline `e5_encoder/` ~488 MB, tracked via DVC, gitignored) |
 | **Dataset Used** | `ml/data/processed/topics/topics_processed_v2.parquet` (`1,413` active chunks: `989` train / `210` val / `214` test across courses `2` `os`, `4` `embedded_systems`, `5` `software`) |
-| **Inference Latency** | **1.5834s** warm CPU per 40-chunk lecture on held-out test (`1.2076s` on val; budget `< 5.0s`, E5 encoder + static topic query vectors cached via `@functools.cache`) |
+| **Inference Latency** | **1.4187s** warm CPU per 40-chunk lecture on held-out test (`1.0890s` on val; budget `< 5.0s`, E5 encoder loaded strictly from bundled `e5_encoder/` with `local_files_only=True` + `@functools.cache`) |
 
 ---
 
@@ -18,29 +18,30 @@ All 4 candidate classifiers shared the exact same `59`-feature `TopicPairwiseFea
 
 | Model Candidate | Best Params (`GroupKFold` CV) | `other` Thr | `alpha` | Train Acc | Train F1 | Val Acc | Val Macro-F1 | Gap (F1) | OS Val Acc / F1 | 40c CPU (s) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| `random_forest` | `n_estimators=300, max_depth=null` | 0.45 | 0.50 | 0.9666 | 0.9515 | 0.7190 | 0.4328 | 0.5187 *(warn)* | 0.6429 / 0.3566 | 1.7748 |
-| **`logistic_regression` (*)** | `C=1.0, balanced` | **0.75** | **0.50** | 0.7846 | 0.6139 | **0.8095** | **0.5805** | **0.0334** | **0.7500** / 0.3336 | 1.2076 |
-| `linear_svc_calibrated` | `C=1.0, sigmoid, balanced` | 0.50 | 0.50 | 0.6775 | 0.5989 | 0.6286 | 0.5705 | 0.0284 | 0.6190 / 0.4150 | **1.1986** |
-| `mlp_classifier` | `hidden=(96,48), alpha=0.1` | 0.50 | 0.50 | 0.8584 | 0.8458 | 0.4952 | 0.4335 | 0.4122 *(warn)* | 0.4762 / **0.4206** | 1.2425 |
+| `random_forest` | `n_estimators=150, max_depth=null` | 0.50 | 0.50 | 0.9636 | 0.9409 | 0.6714 | 0.4086 | 0.5322 *(warn)* | 0.5595 / 0.3180 | 1.4591 |
+| **`logistic_regression` (*)** | `C=5.0, balanced` | **0.75** | **0.50** | 0.7806 | 0.6117 | **0.7952** | **0.5756** | **0.0361** | **0.7500** / 0.3336 | 1.0890 |
+| `linear_svc_calibrated` | `C=2.0, sigmoid, balanced` | 0.50 | 0.50 | 0.6775 | 0.5938 | 0.6238 | 0.5683 | 0.0255 | 0.6190 / **0.4150** | **1.0482** |
+| `mlp_classifier` | `hidden=(96,48), alpha=0.001` | 0.55 | 0.50 | 0.8655 | 0.8498 | 0.4524 | 0.3872 | 0.4626 *(warn)* | 0.4643 / 0.4047 | 1.1294 |
 
-* **Selection Criterion:** Highest validation Macro-F1 (`0.5805`), highest validation Accuracy (`0.8095`), and minimal Train–Val gap (`0.0334 < 0.15`).
-* **`topics_config.yaml` Update:** Selected optimal `v1.threshold: 0.75`, `v1.smoothing_alpha: 0.50`, `v1.neighbor_weight: 0.70` persisted in `ml/topics/configs/topics_config.yaml`.
+* **Selection Criterion:** Highest validation Macro-F1 (`0.5756`), highest validation Accuracy (`0.7952`), and minimal Train–Val gap (`0.0361 < 0.15`).
+* **`topics_config.yaml` Settings:** `v1.threshold: 0.75`, `v1.smoothing_alpha: 0.50`, `v1.neighbor_weight: 0.70`.
 
 ---
 
 ## 2. Held-Out Test Set Evaluation (`evaluate.py` — Run Once on `n=214`)
 
-Evaluated strictly once on the untouched `test` partition (`214` chunks across 5 held-out lectures), comparing the Stub (`TOPICS_MODEL_VERSION=stub`), the previous TF-IDF-only `v1` baseline (`linear_svc_calibrated`, 45 features), and the new E5-enabled `v1` (`logistic_regression`, 59 features):
+Evaluated strictly once on the untouched `test` partition (`214` chunks across 5 held-out lectures), comparing `TOPICS_MODEL_VERSION=stub` vs `TOPICS_MODEL_VERSION=v1` routed via `ml_core/registry.py`.
 
-| Evaluation Slice | N | Stub Acc / F1 | Prev TF-IDF `v1` Acc / F1 | New E5 `v1` Acc / F1 | E5 `v1` vs Stub | E5 `v1` vs TF-IDF `v1` |
-| --- | ---: | --- | --- | --- | --- | --- |
-| **Overall Active Courses (`2, 4, 5`)** | **214** | 0.4813 / 0.1529 | 0.5467 / 0.1945 | **0.6776 / 0.3661** | **+19.63 Acc / +21.32 F1** | **+13.09 Acc / +17.16 F1** |
-| **Human-Verified OS (`course_id=2` only)** | **100** | 0.5700 / 0.1703 | 0.5500 / 0.1365 | **0.6900 / 0.3580** | **+12.00 Acc / +18.77 F1** | **+14.00 Acc / +22.15 F1** |
-| `os` (`2` — `human_verified`) | 100 | 0.5700 / 0.1703 | 0.5500 / 0.1365 | **0.6900 / 0.3580** | +12.00 Acc / +18.77 F1 | +14.00 Acc / +22.15 F1 |
-| `embedded_systems` (`4` — draft review) | 17 | 0.8235 / 0.4516 | 0.8824 / 0.7167 | 0.8235 / 0.4516 | 0.00 / 0.00 | -5.89 / -26.51 |
-| `software` (`5` — draft review) | 97 | 0.3299 / 0.0915 | 0.4845 / 0.1576 | **0.6392 / 0.3400** | **+30.93 Acc / +24.85 F1** | **+15.47 Acc / +18.24 F1** |
+Because `114` of the `214` test chunks (`courses 4 & 5`) currently have `draft_pending_review` labels rather than adjudicated `human_verified` labels, **the human-verified OS slice (`n=100`) is reported as the headline verified test result**:
 
-*(Fallback guarantee: if `sentence-transformers` or HuggingFace weights are unavailable in a minimal CI environment, `classify_chunks_v1` logs a warning and gracefully falls back to `_classify_chunks_stub` while preserving the exact contract and empty-topics `ValueError`.)*
+| Evaluation Slice | N | Label Status | Stub Acc / Macro-F1 | E5 `v1` Acc / Macro-F1 | `v1` vs Stub |
+| --- | ---: | --- | --- | --- | --- |
+| **Headline: OS (`course_id=2`)** | **100** | **`human_verified`** | 0.5700 / 0.1703 | **0.6800 / 0.3547** | **+11.00 Acc / +18.44 F1** |
+| *Overall Active Courses (`2, 4, 5`)* | *214* | *100 verified + 114 draft* | *0.4813 / 0.1529* | ***0.6729 / 0.3643*** | *+19.16 Acc / +21.14 F1* |
+| `embedded_systems` (`course_id=4`) | 17 | `draft_pending_review` | 0.8235 / 0.4516 | 0.8235 / 0.4516 | 0.00 / 0.00 |
+| `software` (`course_id=5`) | 97 | `draft_pending_review` | 0.3299 / 0.0915 | **0.6392 / 0.3391** | **+30.93 Acc / +24.76 F1** |
+
+*(Runtime guarantee: `sentence-transformers>=3.0` is declared in the `topics` runtime extra in `pyproject.toml`, and `e5_encoder/` is bundled in `ml/data/models/topics_model_v1/` via DVC so inference runs offline without Hugging Face downloads. If `TOPICS_MODEL_VERSION=v1` is configured and weights, config, or dependencies are missing or broken, `classify_chunks_v1` fails loudly instead of silently degrading to the stub.)*
 
 ---
 
@@ -57,6 +58,6 @@ Evaluated strictly once on the untouched `test` partition (`214` chunks across 5
 
 ## 4. Known Limitations & Data-Backed Next Steps (Model C v2)
 
-1. **Aggressive `other_threshold` Post-Smoothing on Zero-Shot Topics:** Top held-out test confusions after enabling E5 + neighbor smoothing (`alpha=0.50`) were false fallbacks to `"other"` on unseen lecture topics (`19x` `508` Software Docs -> `513 other`; `11x` `509` QA & Common Bugs -> `513 other`; `7x` `208 -> 213`; `5x` `209 -> 213`; `10x` `209 -> 208`). Blending candidate probabilities shrinks peak probability below `other_threshold=0.75`. In future v2 (`val`-tuned), either separate the `"other"` gate before smoothing or calibrate probability temperature rather than tuning raw threshold high on blended scores.
-2. **Human Label Adjudication:** Review & promote the `887` `draft_pending_review` chunks in `ml/topics/new_courses_label_review.json` to `human_verified` with team sign-off.
+1. **Aggressive `other_threshold` Post-Smoothing on Zero-Shot Topics:** Top held-out test confusions after enabling E5 + neighbor smoothing (`alpha=0.50`) were false fallbacks to `"other"` on unseen lecture topics (`19x` `508` Software Docs -> `513 other`; `12x` `509` QA & Common Bugs -> `513 other`; `9x` `209 -> 208`; `7x` `209 -> 213`; `6x` `208 -> 213`). Blending candidate probabilities shrinks peak probability below `other_threshold=0.75`. In future v2 (`val`-tuned), either separate the `"other"` gate before smoothing or calibrate probability temperature rather than tuning raw threshold high on blended scores.
+2. **Human Label Adjudication:** Review & promote the `887` `draft_pending_review` chunks (including the `114` test chunks in courses `4` & `5`) in `ml/topics/new_courses_label_review.json` to `human_verified` with team sign-off.
 3. **Additional Arabic/Mixed Lecture Diversity:** Include multi-deck courses containing native Arabic slides alongside code/English decks to utilize `multilingual-e5-small` cross-lingual representations further.

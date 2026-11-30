@@ -21,7 +21,7 @@ Reproduced from `ml/topics/cleaning_log.csv` via `ml_core.cleaning_log.CleaningL
 | `remove_metadata` | 1559 | 1559 | 0 | Drop standalone page numbers, URLs, emails, copyright notices |
 | `remove_ocr_garbage` | 1559 | 1559 | 0 | Drop OCR noise lines with <50% valid letters |
 | `normalize_for_training` | 1559 | 1559 | 0 | Apply shared Arabic diacritic/tatweel stripping & Latin normalization |
-| `anonymize_names` | 1559 | 1559 | 0 | Detect instructor names following academic titles (`Dr.`, `Dr-`, `Prof.`, `Eng.`, `د.`, `أ.د.`, `م.`) and replace with `P1`, `P2`... |
+| `anonymize_names` | 1559 | 1559 | 0 | Detect instructor names following academic titles (`Dr.`, `Dr-`, `Prof.`, `Eng.`, `د.`, `أ.د.`, `ا.د.`, `م.`, `(ال)دكتور`, `(ال)أستاذ دكتور`) and replace with `P1`, `P2`... |
 | `filter_short_chunks` | 1559 | 1419 | -140 | Drop title, agenda, and transition slide chunks with fewer than 5 words |
 | `deduplicate_chunks` | 1419 | 1413 | -6 | Remove exact duplicates and near-duplicates (>=90% MinHash similarity) |
 | `tag_language` | 1413 | 1413 | 0 | Tag language as `ar`, `en`, or `mixed` (`1411` `en`, `2` `mixed`) |
@@ -38,21 +38,21 @@ Reproduced from `ml/topics/cleaning_log.csv` via `ml_core.cleaning_log.CleaningL
   - Discordant pairs: 12 / 200 (fully adjudicated and documented in `docs/labeling_guide.md` §7).
   - **Cohen's Kappa ($\kappa$)**: **0.9338** (computed via `ml/topics/scripts/compute_kappa.py`, target $\ge 0.80$).
 - **Classifier Stub Baseline Metrics (Issue #23 & Issue #51 — Active `v2` Corpus)**:
-  - Function: `ml_core.topics.predict.classify_chunks` (`TOPICS_MODEL_VERSION=stub`)
+  - Function: `ml_core.topics.predict.classify_chunks_stub` (`TOPICS_MODEL_VERSION=stub`, routed via `ml_core.registry`)
   - Matching: Normalized TF-IDF similarity against enriched syllabus topic representations with fallback to `"other"`.
   - External config: `ml/topics/configs/topics_config.yaml` (`stub.threshold: 0.05`).
   - Circularity guard: Strict `ValueError` raised if gold labels match stub predictions identically across full splits; draft labels for courses `4` and `5` (`ml/topics/new_courses_label_review.json`) are independently slide-audited (`label_source="draft_pending_review"`).
 
   | Split | Slice / Course | Chunks | Accuracy | Macro-F1 |
   | --- | --- | --- | --- | --- |
-  | **Validation** | **Overall (Active Courses `2, 4, 5`)** | **210** | **0.6286** | **0.1932** |
+  | **Validation** | **Overall (Active Courses `2, 4, 5`)** | **210** | **0.6238** | **0.2035** |
   | Validation | `os` (Course 2 — `human_verified` only) | 84 | 0.4643 | 0.1112 |
-  | Validation | `embedded_systems` (Course 4 — draft review) | 20 | 0.9500 | 0.6190 |
-  | Validation | `software` (Course 5 — draft review) | 106 | 0.6981 | 0.1557 |
-  | **Test (Held-Out)** | **Overall (Active Courses `2, 4, 5`)** | **214** | **0.4393** | **0.1303** |
-  | Test | `os` (Course 2 — `human_verified` only) | 100 | 0.4700 | 0.1143 |
-  | Test | `embedded_systems` (Course 4 — draft review) | 17 | 0.8235 | 0.4516 |
-  | Test | `software` (Course 5 — draft review) | 97 | 0.3402 | 0.0933 |
+  | Validation | `embedded_systems` (Course 4 — `draft_pending_review`) | 20 | 0.9500 | 0.6190 |
+  | Validation | `software` (Course 5 — `draft_pending_review`) | 106 | 0.6887 | 0.1779 |
+  | **Test (Headline Verified)** | **`os` (Course 2 — `human_verified` only)** | **100** | **0.5700** | **0.1703** |
+  | Test (Overall incl. draft) | All Active Courses (`2, 4, 5`) | 214 | 0.4813 | 0.1529 |
+  | Test | `embedded_systems` (Course 4 — `draft_pending_review`) | 17 | 0.8235 | 0.4516 |
+  | Test | `software` (Course 5 — `draft_pending_review`) | 97 | 0.3299 | 0.0915 |
 
 ---
 

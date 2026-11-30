@@ -19,7 +19,7 @@ from sklearn.metrics import accuracy_score, f1_score
 
 from ml_core.schemas import Chunk, Topic
 from ml_core.topics.clean import assert_zero_cross_split_duplicates, assert_zero_lecture_overlap
-from ml_core.topics.predict import classify_chunks
+from ml_core.topics.predict import classify_chunks_stub
 
 LOGGER = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ def evaluate_stub_accuracy(
             "pending_count": len(pending),
             "total_count": len(chunks),
         }
-    preds = classify_chunks(verified, topics, config=config)
+    preds = classify_chunks_stub(verified, topics, config=config)
     y_true = [int(c.topic_id) for c in verified if c.topic_id is not None]
     y_pred = [p.topic_id for p in preds]
     course_ids = [c.course_id for c in verified]
@@ -219,34 +219,58 @@ def build_and_save_dataset(
     return df
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build processed Model C topic dataset.")
-    parser.add_argument(
-        "--config",
-        type=str,
-        default="ml/topics/configs/topics_config.yaml",
-        help="Path to YAML config.",
-    )
-    parser.add_argument(
-        "--output",
-        type=str,
-        default=None,
-        help="Optional override path to output parquet file.",
-    )
-    parser.add_argument(
-        "--annotator1",
-        type=str,
-        default=None,
-        help="Optional path to first annotator JSON export for kappa calculation.",
-    )
-    parser.add_argument(
-        "--annotator2",
-        type=str,
-        default=None,
-        help="Optional path to second annotator JSON export for kappa calculation.",
-    )
-    args = parser.parse_args()
+def _load_seed_topics_and_courses(seed_topics_path: Path) -> tuple[list[Topic], dict[int, str]]:
+    """Load syllabus topics and course code map dynamically from course_topics_seed.json."""
+    with seed_topics_path.open("r", encoding="utf-8") as f:
+        topics_json = json.load(f)
+    course_names = {int(c["course_id"]): str(c["code"]) for c in topics_json.get("courses", [])}
+    raw_topics = topics_json.get("topics", topics_json if isinstance(topics_json, list) else [])
+    topics = [
+        Topic(
+            topic_id=int(t["topic_id"]),
+            course_id=int(t["course_id"]),
+            name=str(t["name"]),
+            description=str(t.get("description", "")),
+        )
+        for t in raw_topics
+    ]
+    return topics, course_names
 
+
+def report_split(
+    split_name: str,
+    chunks: list[Chunk],
+    topics: list[Topic],
+    course_names: dict[int, str],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Evaluate stub baseline on one split and print overall + per-course summary."""
+    metrics = evaluate_stub_accuracy(chunks, topics, config=config, check_circularity=True)
+    print(
+        f"\nSplit '{split_name}' ({metrics['verified_count']} chunks):"
+        f"\n  Accuracy : {metrics['accuracy']:.4f}"
+        f"\n  Macro-F1 : {metrics['macro_f1']:.4f}"
+    )
+    for cid, stats in sorted(metrics["per_course"].items()):
+        cname = course_names.get(cid, str(cid))
+        print(
+            f"    Course {cid} ({cname}, n={stats['count']}): "
+            f"Acc = {stats['accuracy']:.4f}, Macro-F1 = {stats['macro_f1']:.4f}"
+        )
+    return metrics
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build processed Model C topic dataset.")
+    parser.add_argument("--config", type=str, default="ml/topics/configs/topics_config.yaml")
+    parser.add_argument("--output", type=str, default=None)
+    parser.add_argument("--annotator1", type=str, default=None)
+    parser.add_argument("--annotator2", type=str, default=None)
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = _parse_args()
     with Path(args.config).open("r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
@@ -259,66 +283,40 @@ def main() -> None:
         or config.get("processed_output_path", "ml/data/processed/topics/topics_processed_v2.parquet")
     )
 
-    with seed_topics_path.open("r", encoding="utf-8") as f:
-        topics_json = json.load(f)
-    raw_topics = topics_json.get("topics", topics_json if isinstance(topics_json, list) else [])
-    topics = [
-        Topic(
-            topic_id=int(t["topic_id"]),
-            course_id=int(t["course_id"]),
-            name=str(t["name"]),
-            description=str(t.get("description", "")),
-        )
-        for t in raw_topics
-    ]
-
+    topics, course_names = _load_seed_topics_and_courses(seed_topics_path)
     chunks = load_verified_chunks(verified_path)
     print(f"Loaded {len(chunks)} chunks from {verified_path}.")
 
     if args.annotator1 and args.annotator2:
         from ml.topics.scripts.compute_kappa import compute_cohen_kappa
 
-        kappa = compute_cohen_kappa(args.annotator1, args.annotator2)
-        print(f"Cohen's Kappa Agreement: {kappa:.4f}")
+        print(f"Cohen's Kappa Agreement: {compute_cohen_kappa(args.annotator1, args.annotator2):.4f}")
 
     split_map = split_grouped_by_lecture(chunks, seed=seed)
     df = build_and_save_dataset(chunks, split_map, out_parquet, sim_threshold=sim_threshold)
-
     print(f"\nSaved processed dataset to {out_parquet} ({len(df)} rows).")
     print("Split counts:\n", df["split"].value_counts())
-    print("Course x Split counts:\n", pd.crosstab(df["course_id"], df["split"], margins=True))
-    print("Language distribution:\n", df["lang"].value_counts())
 
-    course_names = {1: "ds", 2: "os", 3: "ai", 4: "embedded_systems", 5: "software"}
-    print("\n" + "=" * 60)
-    print("HONEST CLASSIFIER STUB BASELINE METRICS (Overall Active Courses)")
-    print("=" * 60)
-    for split_name in ["val", "test"]:
-        split_chunks = [c for c in chunks if split_map[c.lecture_id] == split_name]
-        metrics = evaluate_stub_accuracy(split_chunks, topics, config=config, check_circularity=True)
-        print(
-            f"\nSplit '{split_name}' ({metrics['verified_count']} chunks):"
-            f"\n  Accuracy : {metrics['accuracy']:.4f}"
-            f"\n  Macro-F1 : {metrics['macro_f1']:.4f}"
+    print("\n" + "=" * 60 + "\nHONEST CLASSIFIER STUB BASELINE METRICS (Active Courses)\n" + "=" * 60)
+    for split_name in ("val", "test"):
+        report_split(
+            split_name,
+            [c for c in chunks if split_map[c.lecture_id] == split_name],
+            topics,
+            course_names,
+            config,
         )
-        for cid, stats in sorted(metrics["per_course"].items()):
-            cname = course_names.get(cid, str(cid))
-            print(
-                f"    Course {cid} ({cname}, n={stats['count']}): "
-                f"Acc = {stats['accuracy']:.4f}, Macro-F1 = {stats['macro_f1']:.4f}"
-            )
 
     human_only = load_verified_chunks(verified_path, allowed_sources={"human_verified"})
-    os_human_chunks = [c for c in human_only if c.topic_id is not None and c.course_id == 2]
-    print("\n" + "=" * 60)
-    print("HUMAN-VERIFIED OS ONLY STUB BASELINE METRICS (course_id=2)")
-    print("=" * 60)
-    for split_name in ["val", "test"]:
-        os_split = [c for c in os_human_chunks if split_map[c.lecture_id] == split_name]
-        os_metrics = evaluate_stub_accuracy(os_split, topics, config=config, check_circularity=True)
-        print(
-            f"  Split '{split_name}' (n={os_metrics['verified_count']}): "
-            f"Acc = {os_metrics['accuracy']:.4f}, Macro-F1 = {os_metrics['macro_f1']:.4f}"
+    os_human = [c for c in human_only if c.topic_id is not None and c.course_id == 2]
+    print("\n" + "=" * 60 + "\nHUMAN-VERIFIED OS ONLY STUB BASELINE METRICS (course_id=2)\n" + "=" * 60)
+    for split_name in ("val", "test"):
+        report_split(
+            split_name,
+            [c for c in os_human if split_map[c.lecture_id] == split_name],
+            topics,
+            course_names,
+            config,
         )
 
 

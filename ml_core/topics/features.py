@@ -10,6 +10,7 @@ import logging
 import math
 import re
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -150,17 +151,18 @@ def _append_relative_features(
 
 
 @cache
-def _get_cached_e5_encoder(model_name: str) -> Any:
+def _get_cached_e5_encoder(model_name_or_path: str) -> Any:
     """Cache the frozen pretrained SentenceTransformer in worker/script memory."""
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(model_name)
+    is_local_dir = Path(model_name_or_path).is_dir()
+    return SentenceTransformer(model_name_or_path, local_files_only=is_local_dir)
 
 
 @cache
-def _encode_cached_topic_queries(model_name: str, queries: tuple[str, ...]) -> np.ndarray:
+def _encode_cached_topic_queries(model_name_or_path: str, queries: tuple[str, ...]) -> np.ndarray:
     """Cache normalized 'query: ...' embeddings for static syllabus topics."""
-    encoder = _get_cached_e5_encoder(model_name)
+    encoder = _get_cached_e5_encoder(model_name_or_path)
     prefixed = [f"query: {text}" for text in queries]
     return np.asarray(
         encoder.encode(prefixed, batch_size=32, show_progress_bar=False, normalize_embeddings=True),
@@ -230,18 +232,14 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         ]
         return base + rel
 
-    def _maybe_load_e5(self, strict_if_fitted: bool = False) -> Any:
+    def _load_e5_encoder(self) -> Any:
         if not self.use_e5_embeddings:
             return None
         if self._e5_encoder is None:
             try:
                 self._e5_encoder = _get_cached_e5_encoder(self.e5_model_name)
-            except (ImportError, OSError, RuntimeError) as exc:
-                if strict_if_fitted and self._word_vec is not None:
-                    raise RuntimeError(f"E5 encoder {self.e5_model_name!r} unavailable: {exc}") from exc
-                LOGGER.warning("E5 encoder unavailable (%s); falling back to TF-IDF+SVD.", exc)
-                self.use_e5_embeddings = False
-                return None
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                raise RuntimeError(f"E5 encoder {self.e5_model_name!r} unavailable: {exc}") from exc
         return self._e5_encoder
 
     def fit(self, chunks: list[Chunk], topics: list[Topic]) -> "TopicPairwiseFeaturizer":
@@ -273,9 +271,47 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         word_mat = self._word_vec.transform(corpus)
         max_comp = max(1, min(self.svd_components, word_mat.shape[0] - 1, word_mat.shape[1] - 1))
         self._svd = TruncatedSVD(n_components=max_comp, random_state=self.seed).fit(word_mat)
-        self._maybe_load_e5()
+        self._load_e5_encoder()
         self.feature_names_ = self._build_feature_names()
         return self
+
+    def _collect_pairs(
+        self,
+        chunks: list[Chunk],
+        topics_by_course: dict[int, list[Topic]],
+        fallback_topics: list[Topic],
+    ) -> tuple[list[tuple[Chunk, Topic]], list[tuple[int, int]], dict[int, Topic]]:
+        pairs: list[tuple[Chunk, Topic]] = []
+        group_slices: list[tuple[int, int]] = []
+        unique_topics: dict[int, Topic] = {}
+        for c in chunks:
+            cands = topics_by_course.get(c.course_id) or fallback_topics
+            start = len(pairs)
+            for t in cands:
+                pairs.append((c, t))
+                unique_topics[t.topic_id] = t
+            group_slices.append((start, len(pairs)))
+        return pairs, group_slices, unique_topics
+
+    def _compute_tfidf_svd_sims(
+        self, chunk_norms: list[str], t_norms: list[str], t_titles: list[str]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        assert self._word_vec is not None and self._char_vec is not None
+        assert self._title_vec is not None and self._svd is not None
+        c_word = self._word_vec.transform(chunk_norms)
+        t_word = self._word_vec.transform(t_norms)
+        c_char = self._char_vec.transform(chunk_norms)
+        t_char = self._char_vec.transform(t_norms)
+        c_title = self._title_vec.transform(chunk_norms)
+        t_title = self._title_vec.transform(t_titles)
+        c_svd = l2_normalize(self._svd.transform(c_word))
+        t_svd = l2_normalize(self._svd.transform(t_word))
+        return (
+            (c_word @ t_word.T).toarray(),
+            (c_char @ t_char.T).toarray(),
+            (c_title @ t_title.T).toarray(),
+            c_svd @ t_svd.T,
+        )
 
     def transform_pairs(
         self,
@@ -286,19 +322,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         """Build leak-free feature matrix X, candidate chunk group offsets, and (chunk, topic) pairs."""
         if self._word_vec is None or self._char_vec is None or self._title_vec is None or self._svd is None:
             raise RuntimeError("TopicPairwiseFeaturizer must be fitted before calling transform_pairs.")
-
-        pairs: list[tuple[Chunk, Topic]] = []
-        group_slices: list[tuple[int, int]] = []
-        unique_topics: dict[int, Topic] = {}
-
-        for c in chunks:
-            cands = topics_by_course.get(c.course_id) or fallback_topics
-            start = len(pairs)
-            for t in cands:
-                pairs.append((c, t))
-                unique_topics[t.topic_id] = t
-            group_slices.append((start, len(pairs)))
-
+        pairs, group_slices, unique_topics = self._collect_pairs(chunks, topics_by_course, fallback_topics)
         if not pairs:
             return np.zeros((0, len(self.feature_names_)), dtype=np.float64), np.zeros(0), []
 
@@ -308,20 +332,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         t_norms = [build_topic_document(t, self.keywords_map) for t in topic_list]
         t_titles = [normalize_for_training(t.name) for t in topic_list]
 
-        c_word = self._word_vec.transform(chunk_norms)
-        t_word = self._word_vec.transform(t_norms)
-        c_char = self._char_vec.transform(chunk_norms)
-        t_char = self._char_vec.transform(t_norms)
-        c_title = self._title_vec.transform(chunk_norms)
-        t_title = self._title_vec.transform(t_titles)
-        c_svd = l2_normalize(self._svd.transform(c_word))
-        t_svd = l2_normalize(self._svd.transform(t_word))
-
-        w_sim = (c_word @ t_word.T).toarray()
-        ch_sim = (c_char @ t_char.T).toarray()
-        ti_sim = (c_title @ t_title.T).toarray()
-        sv_sim = c_svd @ t_svd.T
-
+        w_sim, ch_sim, ti_sim, sv_sim = self._compute_tfidf_svd_sims(chunk_norms, t_norms, t_titles)
         e5_sims = self._encode_e5_sims(chunk_norms, t_norms, t_titles)
         rows = self._assemble_rows(
             chunks,
@@ -342,7 +353,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
     def _encode_e5_sims(
         self, chunk_norms: list[str], t_norms: list[str], t_titles: list[str]
     ) -> tuple[np.ndarray, np.ndarray] | None:
-        encoder = self._maybe_load_e5(strict_if_fitted=True)
+        encoder = self._load_e5_encoder()
         if encoder is None:
             return None
         batch_sz = int(getattr(self, "e5_batch_size", 32))
@@ -387,49 +398,19 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
                 ]
             )
 
-    def _append_e5_fields(
-        self,
-        raw_group: list[list[float]],
-        cands: list[Topic],
-        t_idx: dict[int, int],
-        ci: int,
-        e5_sims: tuple[np.ndarray, np.ndarray],
-    ) -> None:
-        e5_doc_sim, e5_title_sim = e5_sims
-        dom_e5 = [
-            float(e5_doc_sim[ci, t_idx[t.topic_id]]) for t in cands if t.name.strip().lower() != "other"
-        ]
-        dmax_e5 = max(dom_e5, default=0.0)
-        low_e5 = max(0.0, 0.85 - dmax_e5)
-        for row, t in zip(raw_group, cands, strict=True):
-            j = t_idx[t.topic_id]
-            is_other = row[10]
-            row.extend(
-                [
-                    float(e5_doc_sim[ci, j]),
-                    float(e5_title_sim[ci, j]),
-                    dmax_e5,
-                    is_other * low_e5,
-                ]
-            )
-
-    def _build_chunk_group_rows(
+    def _score_base_rows(
         self,
         ci: int,
-        chunk: Chunk,
         c_norm: str,
-        topics_by_course: dict[int, list[Topic]],
-        fallback_topics: list[Topic],
+        cands: list[Topic],
         t_idx: dict[int, int],
         t_norms: list[str],
         sims: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray] | None],
-    ) -> list[list[float]]:
-        w_sim, ch_sim, ti_sim, sv_sim, e5_sims = sims
+    ) -> tuple[list[list[float]], float, float]:
+        w_sim, ch_sim, ti_sim, sv_sim, _ = sims
         c_tok_list = _tokenize_content(c_norm)
         c_toks, c_bgs = set(c_tok_list), _bigrams(c_tok_list)
         log_words = math.log1p(len(c_norm.split()))
-        cands = topics_by_course.get(chunk.course_id) or fallback_topics
-
         raw_group: list[list[float]] = []
         domain_w: list[float] = []
         domain_kw: list[float] = []
@@ -463,11 +444,25 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
                     0.0,
                 ]
             )
+        return raw_group, max(domain_w, default=0.0), max(domain_kw, default=0.0)
 
-        dmax_w, dmax_kw = max(domain_w, default=0.0), max(domain_kw, default=0.0)
+    def _build_chunk_group_rows(
+        self,
+        ci: int,
+        chunk: Chunk,
+        c_norm: str,
+        topics_by_course: dict[int, list[Topic]],
+        fallback_topics: list[Topic],
+        t_idx: dict[int, int],
+        t_norms: list[str],
+        sims: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray] | None],
+    ) -> list[list[float]]:
+        cands = topics_by_course.get(chunk.course_id) or fallback_topics
+        raw_group, dmax_w, dmax_kw = self._score_base_rows(ci, c_norm, cands, t_idx, t_norms, sims)
         for row in raw_group:
             row[12], row[13] = dmax_w, dmax_kw
             row[14] = row[10] * (1.0 - min(1.0, dmax_w * 5.0))
+        e5_sims = sims[4]
         if e5_sims is not None:
             self._append_e5_fields(raw_group, cands, t_idx, ci, e5_sims)
         sig_indices = [0, 1, 2, 3, 4, 5] + ([15, 16] if e5_sims is not None else [])

@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -222,58 +223,38 @@ def _tune_val_postprocessing(
     return best_thresh, best_alpha, best_tuple
 
 
-def _benchmark_one_model(
-    model_name: str,
-    model_cfg: dict[str, Any],
+def _measure_candidate_latency(
     featurizer: TopicPairwiseFeaturizer,
-    arrays_tr: tuple[np.ndarray, np.ndarray, list[tuple[Chunk, Topic]], np.ndarray, np.ndarray],
-    arrays_va: tuple[np.ndarray, np.ndarray, list[tuple[Chunk, Topic]], np.ndarray, np.ndarray],
-    train_chunks: list[Chunk],
+    est: Any,
     val_chunks: list[Chunk],
     topics_by_course: dict[int, list[Topic]],
     fallback_topics: list[Topic],
-    threshold_grid: list[float],
-    smoothing_grid: list[float],
+    other_threshold: float,
+    smoothing_alpha: float,
     neighbor_weight: float,
-    group_folds: int,
-    seed: int,
-) -> tuple[dict[str, Any], Any]:
-    x_tr, g_tr, pairs_tr, y_tr, lec_tr = arrays_tr
-    x_va, g_va, pairs_va, _, _ = arrays_va
-    n_splits = max(2, min(group_folds, len(set(lec_tr.tolist()))))
-    splits = list(GroupKFold(n_splits=n_splits).split(x_tr, y_tr, lec_tr))
-
-    best_params: dict[str, Any] = {}
-    best_cv = -1.0
-    for cand_params in _expand_param_grid(model_cfg):
-        cv_score = _cv_macro_f1_for_params(model_name, cand_params, arrays_tr, train_chunks, splits, seed)
-        if cv_score > best_cv:
-            best_cv = cv_score
-            best_params = cand_params
-
-    est = build_candidate_estimator(model_name, best_params, seed, cv_splits=splits)
-    est.fit(x_tr, y_tr)
-    va_probs = est.predict_proba(x_va)[:, 1]
-    tr_probs = est.predict_proba(x_tr)[:, 1]
-
-    best_thresh, best_alpha, best_val_tuple = _tune_val_postprocessing(
-        val_chunks, g_va, pairs_va, va_probs, threshold_grid, smoothing_grid, neighbor_weight
-    )
-    tr_acc, tr_f1, _, _ = score_predictions(
-        train_chunks, g_tr, pairs_tr, tr_probs, best_thresh, best_alpha, neighbor_weight
-    )
-
+) -> float:
     sample_chunks = val_chunks[: min(40, len(val_chunks))]
     t0 = time.perf_counter()
     sx, sg, sp = featurizer.transform_pairs(sample_chunks, topics_by_course, fallback_topics)
     sprobs = est.predict_proba(sx)[:, 1]
     select_predictions_from_pair_scores(
-        sample_chunks, sg, sp, sprobs, best_thresh, best_alpha, neighbor_weight
+        sample_chunks, sg, sp, sprobs, other_threshold, smoothing_alpha, neighbor_weight
     )
-    raw_elapsed = time.perf_counter() - t0
-    latency_40 = raw_elapsed * (40.0 / max(1, len(sample_chunks)))
+    return (time.perf_counter() - t0) * (40.0 / max(1, len(sample_chunks)))
 
-    metrics = {
+
+def _format_candidate_metrics(
+    model_name: str,
+    best_params: dict[str, Any],
+    best_cv: float,
+    best_thresh: float,
+    best_alpha: float,
+    tr_scores: tuple[float, float],
+    val_scores: tuple[float, float, float, float],
+    latency_40: float,
+) -> dict[str, Any]:
+    tr_acc, tr_f1 = tr_scores
+    return {
         "model": model_name,
         "best_params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in best_params.items()},
         "cv_macro_f1": round(best_cv, 4),
@@ -281,15 +262,74 @@ def _benchmark_one_model(
         "smoothing_alpha": round(best_alpha, 4),
         "train_accuracy": round(tr_acc, 4),
         "train_macro_f1": round(tr_f1, 4),
-        "val_accuracy": round(best_val_tuple[0], 4),
-        "val_macro_f1": round(best_val_tuple[1], 4),
-        "os_val_accuracy": round(best_val_tuple[2], 4),
-        "os_val_macro_f1": round(best_val_tuple[3], 4),
-        "overfitting_gap_f1": round(tr_f1 - best_val_tuple[1], 4),
-        "overfitting_gap_acc": round(tr_acc - best_val_tuple[0], 4),
+        "val_accuracy": round(val_scores[0], 4),
+        "val_macro_f1": round(val_scores[1], 4),
+        "os_val_accuracy": round(val_scores[2], 4),
+        "os_val_macro_f1": round(val_scores[3], 4),
+        "overfitting_gap_f1": round(tr_f1 - val_scores[1], 4),
+        "overfitting_gap_acc": round(tr_acc - val_scores[0], 4),
         "latency_40_chunks_s": round(latency_40, 4),
     }
-    return metrics, est
+
+
+@dataclass(frozen=True)
+class _TrainContext:
+    featurizer: TopicPairwiseFeaturizer
+    arrays_tr: tuple[np.ndarray, np.ndarray, list[tuple[Chunk, Topic]], np.ndarray, np.ndarray]
+    arrays_va: tuple[np.ndarray, np.ndarray, list[tuple[Chunk, Topic]], np.ndarray, np.ndarray]
+    train_chunks: list[Chunk]
+    val_chunks: list[Chunk]
+    topics_by_course: dict[int, list[Topic]]
+    fallback_topics: list[Topic]
+    threshold_grid: list[float]
+    smoothing_grid: list[float]
+    neighbor_weight: float
+    group_folds: int
+    seed: int
+
+
+def _benchmark_one_model(
+    model_name: str,
+    model_cfg: dict[str, Any],
+    ctx: _TrainContext,
+) -> tuple[dict[str, Any], Any]:
+    x_tr, g_tr, pairs_tr, y_tr, lec_tr = ctx.arrays_tr
+    x_va, g_va, pairs_va, _, _ = ctx.arrays_va
+    n_splits = max(2, min(ctx.group_folds, len(set(lec_tr.tolist()))))
+    splits = list(GroupKFold(n_splits=n_splits).split(x_tr, y_tr, lec_tr))
+    best_params, best_cv = {}, -1.0
+    for cand_params in _expand_param_grid(model_cfg):
+        cv_score = _cv_macro_f1_for_params(
+            model_name, cand_params, ctx.arrays_tr, ctx.train_chunks, splits, ctx.seed
+        )
+        if cv_score > best_cv:
+            best_cv, best_params = cv_score, cand_params
+
+    est = build_candidate_estimator(model_name, best_params, ctx.seed, cv_splits=splits)
+    est.fit(x_tr, y_tr)
+    va_probs, tr_probs = est.predict_proba(x_va)[:, 1], est.predict_proba(x_tr)[:, 1]
+    best_thresh, best_alpha, best_val = _tune_val_postprocessing(
+        ctx.val_chunks, g_va, pairs_va, va_probs, ctx.threshold_grid, ctx.smoothing_grid, ctx.neighbor_weight
+    )
+    tr_acc, tr_f1, _, _ = score_predictions(
+        ctx.train_chunks, g_tr, pairs_tr, tr_probs, best_thresh, best_alpha, ctx.neighbor_weight
+    )
+    latency_40 = _measure_candidate_latency(
+        ctx.featurizer,
+        est,
+        ctx.val_chunks,
+        ctx.topics_by_course,
+        ctx.fallback_topics,
+        best_thresh,
+        best_alpha,
+        ctx.neighbor_weight,
+    )
+    return (
+        _format_candidate_metrics(
+            model_name, best_params, best_cv, best_thresh, best_alpha, (tr_acc, tr_f1), best_val, latency_40
+        ),
+        est,
+    )
 
 
 def _update_topics_v1_settings(topics_config_path: Path, threshold: float, smoothing_alpha: float) -> None:
@@ -307,19 +347,11 @@ def _update_topics_v1_settings(topics_config_path: Path, threshold: float, smoot
     topics_config_path.write_text(text, encoding="utf-8")
 
 
-def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> dict[str, Any]:
-    """Execute full leak-free training & 4-model benchmark from loaded configuration dicts."""
-    seed = int(train_cfg.get("seed", 42))
-    sim_threshold = float(train_cfg.get("similarity_threshold", 0.90))
-    group_folds = int(train_cfg.get("group_cv_folds", 5))
-    max_gap = float(train_cfg.get("max_train_eval_gap", 0.15))
-
-    train_chunks, val_chunks = load_train_val_splits(Path(train_cfg["dataset_path"]), sim_threshold)
-    active_courses = {c.course_id for c in train_chunks} | {c.course_id for c in val_chunks}
-    topics, topics_by_course = load_topics_from_seed(Path(train_cfg["seed_topics_path"]), active_courses)
-
+def _build_featurizer(
+    train_cfg: dict[str, Any], topics_cfg: dict[str, Any], seed: int
+) -> TopicPairwiseFeaturizer:
     fcfg = train_cfg.get("features", {})
-    featurizer = TopicPairwiseFeaturizer(
+    return TopicPairwiseFeaturizer(
         svd_components=int(fcfg.get("svd_components", 64)),
         word_ngram_max=int(fcfg.get("word_ngram_max", 2)),
         char_ngram_min=int(fcfg.get("char_ngram_min", 3)),
@@ -331,63 +363,46 @@ def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> 
         seed=seed,
         keywords_map=extract_keywords_map(topics_cfg),
     )
-    featurizer.fit(train_chunks, topics)
 
-    arrays_tr = build_pairwise_arrays(featurizer, train_chunks, topics_by_course, topics)
-    arrays_va = build_pairwise_arrays(featurizer, val_chunks, topics_by_course, topics)
-    threshold_grid = [float(t) for t in train_cfg.get("other_threshold_grid", [0.35, 0.50])]
-    smoothing_grid = [float(a) for a in train_cfg.get("smoothing_alpha_grid", [0.0])]
-    neighbor_weight = float(train_cfg.get("neighbor_weight", 0.70))
 
-    results: list[dict[str, Any]] = []
-    estimators: dict[str, Any] = {}
-    for model_name, model_cfg in train_cfg["models"].items():
-        metrics, est = _benchmark_one_model(
-            model_name=model_name,
-            model_cfg=model_cfg,
-            featurizer=featurizer,
-            arrays_tr=arrays_tr,
-            arrays_va=arrays_va,
-            train_chunks=train_chunks,
-            val_chunks=val_chunks,
-            topics_by_course=topics_by_course,
-            fallback_topics=topics,
-            threshold_grid=threshold_grid,
-            smoothing_grid=smoothing_grid,
-            neighbor_weight=neighbor_weight,
-            group_folds=group_folds,
-            seed=seed,
-        )
-        metrics["overfit_warning"] = metrics["overfitting_gap_f1"] > max_gap
-        results.append(metrics)
-        estimators[model_name] = est
-
-    winner = min(
-        results,
-        key=lambda m: (-m["val_macro_f1"], -m["val_accuracy"], abs(m["overfitting_gap_f1"])),
-    )
+def _save_trained_artifacts(
+    train_cfg: dict[str, Any],
+    featurizer: TopicPairwiseFeaturizer,
+    winner: dict[str, Any],
+    estimator: Any,
+    results: list[dict[str, Any]],
+    counts: tuple[int, int],
+    seed: int,
+    neighbor_weight: float,
+) -> dict[str, Any]:
     out_dir = Path(train_cfg["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     model_path = out_dir / str(train_cfg.get("model_filename", "model.joblib"))
     meta_path = out_dir / str(train_cfg.get("metadata_filename", "metadata.json"))
 
-    bundle = {
+    bundle: dict[str, Any] = {
         "version": "v1",
         "model_name": winner["model"],
         "featurizer": featurizer,
-        "estimator": estimators[winner["model"]],
+        "estimator": estimator,
         "other_threshold": winner["other_threshold"],
         "smoothing_alpha": winner["smoothing_alpha"],
         "neighbor_weight": neighbor_weight,
         "seed": seed,
     }
+    if featurizer.use_e5_embeddings:
+        e5_dir = out_dir / "e5_encoder"
+        encoder = featurizer._load_e5_encoder()
+        if encoder is not None and hasattr(encoder, "save"):
+            encoder.save(str(e5_dir))
+            bundle["e5_dir"] = "e5_encoder"
     joblib.dump(bundle, model_path, compress=3)
 
     summary = {
         "version": "v1",
         "seed": seed,
-        "train_chunks": len(train_chunks),
-        "val_chunks": len(val_chunks),
+        "train_chunks": counts[0],
+        "val_chunks": counts[1],
         "feature_count": len(featurizer.feature_names_),
         "use_e5_embeddings": featurizer.use_e5_embeddings,
         "neighbor_weight": neighbor_weight,
@@ -396,6 +411,53 @@ def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> 
     }
     meta_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
+
+
+def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Execute full leak-free training & 4-model benchmark from loaded configuration dicts."""
+    seed = int(train_cfg.get("seed", 42))
+    sim_threshold = float(train_cfg.get("similarity_threshold", 0.90))
+    max_gap = float(train_cfg.get("max_train_eval_gap", 0.15))
+
+    train_chunks, val_chunks = load_train_val_splits(Path(train_cfg["dataset_path"]), sim_threshold)
+    active_courses = {c.course_id for c in train_chunks} | {c.course_id for c in val_chunks}
+    topics, topics_by_course = load_topics_from_seed(Path(train_cfg["seed_topics_path"]), active_courses)
+    featurizer = _build_featurizer(train_cfg, topics_cfg, seed).fit(train_chunks, topics)
+
+    ctx = _TrainContext(
+        featurizer=featurizer,
+        arrays_tr=build_pairwise_arrays(featurizer, train_chunks, topics_by_course, topics),
+        arrays_va=build_pairwise_arrays(featurizer, val_chunks, topics_by_course, topics),
+        train_chunks=train_chunks,
+        val_chunks=val_chunks,
+        topics_by_course=topics_by_course,
+        fallback_topics=topics,
+        threshold_grid=[float(t) for t in train_cfg.get("other_threshold_grid", [0.35, 0.50])],
+        smoothing_grid=[float(a) for a in train_cfg.get("smoothing_alpha_grid", [0.0])],
+        neighbor_weight=float(train_cfg.get("neighbor_weight", 0.70)),
+        group_folds=int(train_cfg.get("group_cv_folds", 5)),
+        seed=seed,
+    )
+    results, estimators = [], {}
+    for model_name, model_cfg in train_cfg["models"].items():
+        metrics, est = _benchmark_one_model(model_name, model_cfg, ctx)
+        metrics["overfit_warning"] = metrics["overfitting_gap_f1"] > max_gap
+        results.append(metrics)
+        estimators[model_name] = est
+
+    winner = min(
+        results, key=lambda m: (-m["val_macro_f1"], -m["val_accuracy"], abs(m["overfitting_gap_f1"]))
+    )
+    return _save_trained_artifacts(
+        train_cfg,
+        featurizer,
+        winner,
+        estimators[winner["model"]],
+        results,
+        (len(train_chunks), len(val_chunks)),
+        seed,
+        ctx.neighbor_weight,
+    )
 
 
 def main() -> None:

@@ -5253,6 +5253,7 @@ topics = [
     { name = "pymupdf" },
     { name = "pytesseract" },
     { name = "python-pptx" },
+    { name = "sentence-transformers" },
 ]
 topics-train = [
     { name = "sentence-transformers" },
@@ -5278,6 +5279,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "scikit-learn", specifier = ">=1.4" },
+    { name = "sentence-transformers", marker = "extra == 'topics'", specifier = ">=3.0" },
     { name = "sentence-transformers", marker = "extra == 'topics-train'", specifier = ">=3.0" },
     { name = "silero-vad", marker = "extra == 'speech'", specifier = ">=5" },
     { name = "soundfile", marker = "extra == 'speech'", specifier = ">=0.12" },

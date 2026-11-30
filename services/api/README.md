@@ -6,13 +6,16 @@ The API verifies a Supabase access token on each `/api/v1` request except
 `db/migrations/0004_api_writes.sql` after any earlier migrations, and create a
 private Storage bucket matching `SUPABASE_LECTURE_BUCKET`.
 
-From the repository root, the draft can be run and tested with temporary
-dependencies while the project's `api` extra is pending review.
+From the repository root, use the `api` extra to start the server. Add the
+`dev` extra for pytest.
 
 ```sh
-uv run --no-project --python 3.12 --with fastapi --with httpx --with uvicorn uvicorn services.api.main:app
-uv run --no-project --python 3.12 --with fastapi --with httpx --with pytest python -m pytest services/api/tests
+uv run --locked --python 3.12 --extra api uvicorn services.api.main:app
+uv run --locked --python 3.12 --extra api --extra dev python -m pytest services/api/tests
 ```
+
+If you keep the dev settings in a local `.env` file, add `--env-file .env`
+before `uvicorn` in the server command.
 
 Open `/docs` for the OpenAPI UI. To upload a lecture, send the file as the raw
 request body to `POST /api/v1/lectures`. Set its MIME type as `Content-Type` and

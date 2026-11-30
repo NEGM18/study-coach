@@ -62,6 +62,16 @@ def test_broken_version_falls_back_to_stub(caplog: pytest.LogCaptureFixture) -> 
     assert "failed to load" in caplog.text
 
 
+def test_broken_knowledge_v1_import_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "v1")
+    registry.register("knowledge", "v1", "ml_core.knowledge.does_not_exist:predict_mastery")
+
+    with pytest.raises(RuntimeError, match="Knowledge v1 predictor failed to import") as error:
+        registry.get_predictor("knowledge")
+
+    assert isinstance(error.value.__cause__, ModuleNotFoundError)
+
+
 def test_unknown_model_raises() -> None:
     with pytest.raises(ValueError, match="Unknown model"):
         registry.get_predictor("vision")

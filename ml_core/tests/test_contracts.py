@@ -10,11 +10,13 @@ from statistics import median
 from time import perf_counter_ns
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
 from sklearn.ensemble import HistGradientBoostingClassifier
 
+from ml_core.knowledge import v1
 from ml_core.knowledge.features import PRIOR_MEAN, build_features
 from ml_core.knowledge.predict import predict_mastery, predict_mastery_stub
 from ml_core.schemas import Attempt, Chunk, Segment, Topic, TopicPrediction
@@ -107,31 +109,115 @@ def test_predict_mastery_handles_empty_history(
     assert predict_mastery([], topic_id=7) == PRIOR_MEAN
 
 
-@pytest.mark.parametrize(
-    "failure", ["unknown_version", "missing_config", "missing_weights", "corrupt_weights"]
-)
-def test_predict_mastery_falls_back_to_stub(
-    failure: str,
+def test_unknown_knowledge_version_falls_back_to_stub(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    knowledge_history: list[Attempt],
+) -> None:
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "unavailable")
+    monkeypatch.delenv("KNOWLEDGE_MODEL_CONFIG", raising=False)
+
+    assert predict_mastery(knowledge_history, topic_id=7) == predict_mastery_stub(
+        knowledge_history, topic_id=7
+    )
+    assert "unknown version" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("failure", "cause"),
+    [
+        ("missing_config", FileNotFoundError),
+        ("corrupt_config", yaml.YAMLError),
+        ("missing_weights", FileNotFoundError),
+        ("corrupt_weights", pickle.UnpicklingError),
+    ],
+)
+def test_broken_knowledge_v1_bundle_raises(
+    failure: str,
+    cause: type[Exception],
+    monkeypatch: pytest.MonkeyPatch,
     knowledge_bundle: tuple[Path, HistGradientBoostingClassifier],
     knowledge_history: list[Attempt],
 ) -> None:
     config, _ = knowledge_bundle
-    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "unavailable" if failure == "unknown_version" else "v1")
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "v1")
     monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", str(config))
     model_file = config.parent / "artifact" / "model.pkl"
     if failure == "missing_config":
         config.unlink()
+    elif failure == "corrupt_config":
+        config.write_text("model_path: [", encoding="utf-8")
     elif failure == "missing_weights":
         model_file.unlink()
     elif failure == "corrupt_weights":
         model_file.write_bytes(b"not a pickle")
 
-    assert predict_mastery(knowledge_history, topic_id=7) == predict_mastery_stub(
-        knowledge_history, topic_id=7
-    )
-    assert caplog.records
+    assert predict_mastery([], topic_id=7) == PRIOR_MEAN
+    with pytest.raises(RuntimeError, match="Could not load knowledge v1 from") as error:
+        predict_mastery(knowledge_history, topic_id=7)
+
+    assert str(config) in str(error.value)
+    assert isinstance(error.value.__cause__, cause)
+
+
+@pytest.mark.usefixtures("knowledge_v1")
+@pytest.mark.parametrize("probability", [float("nan"), -0.1, 1.1], ids=["nan", "negative", "above-one"])
+def test_knowledge_v1_rejects_invalid_probability(
+    probability: float, knowledge_history: list[Attempt]
+) -> None:
+    with (
+        patch.object(
+            HistGradientBoostingClassifier, "predict_proba", return_value=np.array([[0.0, probability]])
+        ),
+        pytest.raises(RuntimeError, match="Knowledge v1 scoring failed") as error,
+    ):
+        predict_mastery(knowledge_history, topic_id=7)
+
+    assert isinstance(error.value.__cause__, ValueError)
+
+
+@pytest.mark.usefixtures("knowledge_v1")
+def test_knowledge_v1_surfaces_estimator_errors(knowledge_history: list[Attempt]) -> None:
+    original_error = ValueError("Estimator could not score this row")
+    with (
+        patch.object(HistGradientBoostingClassifier, "predict_proba", side_effect=original_error),
+        pytest.raises(RuntimeError, match="Knowledge v1 scoring failed") as error,
+    ):
+        predict_mastery(knowledge_history, topic_id=7)
+
+    assert error.value.__cause__ is original_error
+
+
+@pytest.mark.parametrize("config_override", [None, ""], ids=["unset", "empty"])
+def test_knowledge_v1_default_config_is_independent_of_working_directory(
+    config_override: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    knowledge_bundle: tuple[Path, HistGradientBoostingClassifier],
+    knowledge_history: list[Attempt],
+) -> None:
+    default_config = Path(__file__).resolve().parents[2] / "ml/knowledge/configs/predict.yaml"
+    assert v1.DEFAULT_CONFIG == default_config
+    assert default_config.is_file()
+    config, estimator = knowledge_bundle
+    expected = _estimator_probability(estimator, knowledge_history, topic_id=7)
+    bundle = v1._read_bundle(config)
+    alternate_cwd = tmp_path / "different-working-directory"
+    alternate_cwd.mkdir()
+    monkeypatch.chdir(alternate_cwd)
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "v1")
+    if config_override is None:
+        monkeypatch.delenv("KNOWLEDGE_MODEL_CONFIG", raising=False)
+    else:
+        monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", config_override)
+
+    v1._load_bundle.cache_clear()
+    try:
+        with patch.object(v1, "_read_bundle", return_value=bundle) as read:
+            assert predict_mastery(knowledge_history, topic_id=7) == pytest.approx(expected)
+        read.assert_called_once_with(default_config)
+    finally:
+        v1._load_bundle.cache_clear()
 
 
 def test_knowledge_v1_loads_weights_once(

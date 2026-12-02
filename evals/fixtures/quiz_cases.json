@@ -1,0 +1,29 @@
+{
+  "en_binary_search_precondition": {
+    "topic_id": 101,
+    "excerpt": "Binary search compares the target with the middle value and discards half of the remaining values. To know which half to discard, the algorithm relies on the input being sorted.",
+    "prompt": "Write a multiple-choice question about the property the input must have before applying binary search.",
+    "accepted_answers": [
+      "It must be sorted.",
+      "The input must be sorted."
+    ]
+  },
+  "ar_linked_list_next_pointer": {
+    "topic_id": 102,
+    "excerpt": "في القائمة المرتبطة أحاديًا، تحتوي كل عقدة على قيمة ومرجع اسمه next. عند اجتياز القائمة، نستخدم هذا المرجع للانتقال إلى العقدة التالية.",
+    "prompt": "اكتب سؤال اختيار من متعدد عن وظيفة المرجع next أثناء اجتياز القائمة المرتبطة أحاديًا.",
+    "accepted_answers": [
+      "الانتقال إلى العقدة التالية",
+      "الوصول إلى العقدة التالية"
+    ]
+  },
+  "ar_sql_primary_key_role": {
+    "topic_id": 103,
+    "excerpt": "في جدول قاعدة البيانات، يميّز المفتاح الأساسي كل صف عن بقية الصفوف. يجب ألا تتكرر قيمة المفتاح الأساسي بين الصفوف، ولا يجوز أن تكون فارغة.",
+    "prompt": "اكتب سؤال اختيار من متعدد عن الغرض من المفتاح الأساسي في جدول قاعدة البيانات.",
+    "accepted_answers": [
+      "تمييز كل صف عن بقية الصفوف",
+      "تحديد كل صف بشكل فريد"
+    ]
+  }
+}

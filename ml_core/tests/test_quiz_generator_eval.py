@@ -32,6 +32,22 @@ def test_accepts_indexed_answer_after_arabic_and_latin_normalization(cases: dict
     assert evaluate_quiz_output(cases, {CASE_ID: QUESTION}) == {}
 
 
+@pytest.mark.parametrize(
+    ("expected", "variant"),
+    [
+        ("It must be sorted.", "It must be sorted"),
+        ("تمييز كل صف عن بقية الصفوف", "تمييز كل صف عن بقية الصفوف."),
+        ("الانتقال إلى العقدة التالية", "الانتقال الى العقده التاليه"),
+    ],
+    ids=["english-punctuation", "arabic-punctuation", "arabic-letter-variants"],
+)
+def test_accepts_scoring_variants(cases: dict[str, QuizCase], expected: str, variant: str) -> None:
+    cases[CASE_ID]["accepted_answers"] = [expected]
+    question = QUESTION | {"choices": ["رسم الصور", variant]}
+
+    assert evaluate_quiz_output(cases, {CASE_ID: question}) == {}
+
+
 def test_rejects_two_choices_that_are_accepted_answer_aliases(cases: dict[str, QuizCase]) -> None:
     cases[CASE_ID]["accepted_answers"].append("تنظيم البيانات")
     question = QUESTION | {"choices": ["تنظيم البيانات", "إدارة البيانات SQL", "رسم الصور"]}
@@ -39,6 +55,16 @@ def test_rejects_two_choices_that_are_accepted_answer_aliases(cases: dict[str, Q
     problems = evaluate_quiz_output(cases, {CASE_ID: question})
 
     assert "choices must contain exactly one accepted answer" in problems[CASE_ID]
+
+
+def test_rejects_two_choices_with_same_normalized_answer(cases: dict[str, QuizCase]) -> None:
+    expected = "الانتقال إلى العقدة التالية"
+    cases[CASE_ID]["accepted_answers"] = [expected]
+    question = QUESTION | {"choices": ["رسم الصور", expected, "الانتقال الى العقده التاليه."]}
+
+    assert evaluate_quiz_output(cases, {CASE_ID: question}) == {
+        CASE_ID: ["choices must contain exactly one accepted answer"]
+    }
 
 
 @pytest.mark.parametrize(

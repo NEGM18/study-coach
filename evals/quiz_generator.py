@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict
 
-from ml_core.text_normalize import normalize_for_training
+from ml_core.text_normalize import normalize_for_eval, normalize_for_training
 
 CASES_PATH = Path(__file__).with_name("fixtures") / "quiz_cases.json"
 
@@ -39,13 +39,14 @@ def _question_problems(case: QuizCase, question: object) -> list[str]:
     if len(set(normalized)) != len(normalized):
         problems.append("choices must be distinct")
 
-    accepted = {normalize_for_training(answer) for answer in case["accepted_answers"]}
+    accepted = {normalize_for_eval(answer) for answer in case["accepted_answers"]}
+    scored_choices = [normalize_for_eval(choice) for choice in choices]
     answer_index = question.get("answer_index")
     if type(answer_index) is not int or not 0 <= answer_index < len(choices):
         problems.append("answer_index must be a valid zero-based integer")
-    elif normalized[answer_index] not in accepted:
+    elif scored_choices[answer_index] not in accepted:
         problems.append("Indexed answer does not match the expected answer")
-    elif sum(choice in accepted for choice in normalized) != 1:
+    elif sum(choice in accepted for choice in scored_choices) != 1:
         problems.append("choices must contain exactly one accepted answer")
     return problems
 

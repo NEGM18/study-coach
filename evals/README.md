@@ -16,5 +16,6 @@ Save one quiz question per case ID in a JSON object. Match the shape of
 command with your output file. The evaluator reports which cases failed and exits
 with a nonzero status if any case failed.
 
-The accepted answers check the selected choice on these excerpts. Read the stem
-and distractors against the excerpt when reviewing question quality.
+Answer matching uses the shared evaluation normalizer to ignore punctuation
+and common Arabic spelling variants. Read the stem and distractors against the
+excerpt when reviewing question quality.

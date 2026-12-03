@@ -3,10 +3,10 @@
 | Field | Value |
 | --- | --- |
 | **Owner(s)** | Omar Mustafa, Mariam |
-| **Sources (link, license, download date)** | Active Model C corpus (3 courses, 31 lecture decks): Operating Systems (`os`, `course_id=2`, 12 decks — CPSC 457 / Silberschatz, Galvin & Gagne 8th Ed.), Embedded Systems (`embedded_systems`, `course_id=4`, 8 decks — Mansoura Univ. Embedded Systems & AVR ATmega32 lectures), Software Engineering (`software`, `course_id=5`, 11 decks — SDLC, Agile/Scrum, SRS, Business Models, Project Mgmt, UML, UI Design, Docs, QA/Bugs, Testing, GoF Patterns, Architecture & ORM). Legacy `ds` (`1`) and `ai` (`3`) taxonomy entries remain in `db/seed/course_topics_seed.json` for DB/API compatibility. |
+| **Sources (link, license, download date)** | Active Model C corpus (3 courses, 40 lecture decks): Operating Systems (`os`, `course_id=2`, 12 decks — CPSC 457 / Silberschatz, Galvin & Gagne 8th Ed.), Embedded Systems (`embedded_systems`, `course_id=4`, 8 decks — Mansoura Univ. Embedded Systems & AVR ATmega32 lectures), Software Engineering (`software`, `course_id=5`, 20 decks — 11 original + 9 Sommerville/SE decks across SDLC, Agile/Scrum, SRS, Business Models, Project Mgmt, UML, UI Design, Docs, QA/Bugs, Testing, GoF Patterns, Architecture & ORM). Legacy `ds` (`1`) and `ai` (`3`) taxonomy entries remain in `db/seed/course_topics_seed.json` for DB/API compatibility. |
 | **Final dataset file(s)** | `ml/data/processed/topics/topics_processed_v2.parquet` |
-| **Rows / hours / chunks** | 1,559 raw slide extractions -> 1,413 cleaned, app-shaped chunks (`526` `os` `human_verified`; `887` `embedded_systems`+`software` `draft_pending_review`) |
-| **Splits (train / validation / test)** | Train: 989 chunks (70.0%) \| Validation: 210 chunks (14.9%) \| Test: 214 chunks (15.1%) |
+| **Rows / hours / chunks** | 2,011 raw slide extractions -> 1,832 cleaned, app-shaped chunks (`526` `os` `human_verified`; `1,306` `embedded_systems`+`software` `draft_pending_review`) |
+| **Splits (train / validation / test)** | Train: 1,281 chunks (69.9%) \| Validation: 277 chunks (15.1%) \| Test: 274 chunks (15.0%) |
 | **Split rule** | Deterministic group split strictly by `lecture_id` (`seed=42`, stratified per course). Zero lecture overlap and zero cross-split duplicates (`< 0.90` MinHash similarity). |
 
 ---
@@ -17,14 +17,14 @@ Reproduced from `ml/topics/cleaning_log.csv` via `ml_core.cleaning_log.CleaningL
 
 | Step | Rows Before | Rows After | Delta | Reason |
 | --- | --- | --- | --- | --- |
-| `remove_repeating_headers` | 1559 | 1559 | 0 | Drop lines repeating on >50% of a lecture's slides |
-| `remove_metadata` | 1559 | 1559 | 0 | Drop standalone page numbers, URLs, emails, copyright notices |
-| `remove_ocr_garbage` | 1559 | 1559 | 0 | Drop OCR noise lines with <50% valid letters |
-| `normalize_for_training` | 1559 | 1559 | 0 | Apply shared Arabic diacritic/tatweel stripping & Latin normalization |
-| `anonymize_names` | 1559 | 1559 | 0 | Detect instructor names following academic titles (`Dr.`, `Dr-`, `Prof.`, `Eng.`, `د.`, `أ.د.`, `ا.د.`, `م.`, `(ال)دكتور`, `(ال)أستاذ دكتور`) and replace with `P1`, `P2`... |
-| `filter_short_chunks` | 1559 | 1419 | -140 | Drop title, agenda, and transition slide chunks with fewer than 5 words |
-| `deduplicate_chunks` | 1419 | 1413 | -6 | Remove exact duplicates and near-duplicates (>=90% MinHash similarity) |
-| `tag_language` | 1413 | 1413 | 0 | Tag language as `ar`, `en`, or `mixed` (`1411` `en`, `2` `mixed`) |
+| `remove_repeating_headers` | 2011 | 2011 | 0 | Drop lines repeating on >50% of a lecture's slides |
+| `remove_metadata` | 2011 | 2011 | 0 | Drop standalone page numbers, URLs, emails, copyright notices |
+| `remove_ocr_garbage` | 2011 | 2011 | 0 | Drop OCR noise lines with <50% valid letters |
+| `normalize_for_training` | 2011 | 2011 | 0 | Apply shared Arabic diacritic/tatweel stripping & Latin normalization |
+| `anonymize_names` | 2011 | 2011 | 0 | Detect instructor names following academic titles (`Dr.`, `Dr-`, `Prof.`, `Eng.`, `د.`, `أ.د.`, `ا.د.`, `م.`, `(ال)دكتور`, `(ال)أستاذ دكتور`) and replace with `P1`, `P2`... |
+| `filter_short_chunks` | 2011 | 1841 | -170 | Drop title, agenda, and transition slide chunks with fewer than 5 words |
+| `deduplicate_chunks` | 1841 | 1832 | -9 | Remove exact duplicates and near-duplicates (>=90% MinHash similarity) |
+| `tag_language` | 1832 | 1832 | 0 | Tag language as `ar`, `en`, or `mixed` (`1830` `en`, `2` `mixed`) |
 
 ---
 
@@ -45,14 +45,14 @@ Reproduced from `ml/topics/cleaning_log.csv` via `ml_core.cleaning_log.CleaningL
 
   | Split | Slice / Course | Chunks | Accuracy | Macro-F1 |
   | --- | --- | --- | --- | --- |
-  | **Validation** | **Overall (Active Courses `2, 4, 5`)** | **210** | **0.6238** | **0.2035** |
-  | Validation | `os` (Course 2 — `human_verified` only) | 84 | 0.4643 | 0.1112 |
-  | Validation | `embedded_systems` (Course 4 — `draft_pending_review`) | 20 | 0.9500 | 0.6190 |
-  | Validation | `software` (Course 5 — `draft_pending_review`) | 106 | 0.6887 | 0.1779 |
-  | **Test (Headline Verified)** | **`os` (Course 2 — `human_verified` only)** | **100** | **0.5700** | **0.1703** |
-  | Test (Overall incl. draft) | All Active Courses (`2, 4, 5`) | 214 | 0.4813 | 0.1529 |
-  | Test | `embedded_systems` (Course 4 — `draft_pending_review`) | 17 | 0.8235 | 0.4516 |
-  | Test | `software` (Course 5 — `draft_pending_review`) | 97 | 0.3299 | 0.0915 |
+  | **Validation** | **Overall (Active Courses `2, 4, 5`)** | **277** | **0.4910** | **0.2210** |
+  | Validation | `os` (Course 2 — `human_verified` only) | 94 | 0.4681 | 0.1769 |
+  | Validation | `embedded_systems` (Course 4 — `draft_pending_review`) | 6 | 0.6667 | 0.5833 |
+  | Validation | `software` (Course 5 — `draft_pending_review`) | 177 | 0.4972 | 0.1622 |
+  | **Test (Headline Verified)** | **`os` (Course 2 — `human_verified` only)** | **85** | **0.4000** | **0.1044** |
+  | Test (Overall incl. draft) | All Active Courses (`2, 4, 5`) | 274 | 0.5219 | 0.1521 |
+  | Test | `embedded_systems` (Course 4 — `draft_pending_review`) | 14 | 0.0714 | 0.0256 |
+  | Test | `software` (Course 5 — `draft_pending_review`) | 175 | 0.6171 | 0.2509 |
 
 ---
 

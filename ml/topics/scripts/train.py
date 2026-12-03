@@ -104,6 +104,7 @@ def score_predictions(
     other_threshold: float,
     smoothing_alpha: float = 0.0,
     neighbor_weight: float = 0.70,
+    normalize_domain_probs: bool = False,
 ) -> tuple[float, float, float, float]:
     """Return (acc, macro_f1, human_os_acc, human_os_f1) for pairwise probability scores."""
     preds = select_predictions_from_pair_scores(
@@ -114,6 +115,7 @@ def score_predictions(
         other_threshold,
         smoothing_alpha=smoothing_alpha,
         neighbor_weight=neighbor_weight,
+        normalize_domain_probs=normalize_domain_probs,
     )
     y_true = [int(c.topic_id) for c in chunks if c.topic_id is not None]
     y_pred = [p.topic_id for p in preds]
@@ -167,6 +169,7 @@ def _cv_macro_f1_for_params(
     train_chunks: list[Chunk],
     splits: list[tuple[np.ndarray, np.ndarray]],
     seed: int,
+    normalize_domain_probs: bool = False,
 ) -> float:
     x_tr, g_tr, pairs_tr, y_tr, lec_tr = arrays_tr
     fold_scores: list[float] = []
@@ -187,7 +190,14 @@ def _cv_macro_f1_for_params(
         sub_chunks = [train_chunks[i] for i in uniq_c]
         sub_g = np.array([remap[int(v)] for v in orig_g], dtype=np.int64)
         sub_pairs = [pairs_tr[int(i)] for i in va_idx]
-        _, f1, _, _ = score_predictions(sub_chunks, sub_g, sub_pairs, probs, other_threshold=0.5)
+        _, f1, _, _ = score_predictions(
+            sub_chunks,
+            sub_g,
+            sub_pairs,
+            probs,
+            other_threshold=0.0,
+            normalize_domain_probs=normalize_domain_probs,
+        )
         fold_scores.append(f1)
     return float(np.mean(fold_scores))
 
@@ -200,12 +210,22 @@ def _tune_val_postprocessing(
     threshold_grid: list[float],
     smoothing_grid: list[float],
     neighbor_weight: float,
+    normalize_domain_probs: bool = False,
 ) -> tuple[float, float, tuple[float, float, float, float]]:
     """Tune (other_threshold, smoothing_alpha) on val; keep alpha=0.0 unless Macro-F1 improves."""
     best_thresh_zero = float(threshold_grid[0])
     best_zero = (-1.0, -1.0, 0.0, 0.0)
     for thr in threshold_grid:
-        vacc, vf1, os_vacc, os_vf1 = score_predictions(val_chunks, g_va, pairs_va, va_probs, float(thr), 0.0)
+        vacc, vf1, os_vacc, os_vf1 = score_predictions(
+            val_chunks,
+            g_va,
+            pairs_va,
+            va_probs,
+            float(thr),
+            0.0,
+            neighbor_weight,
+            normalize_domain_probs=normalize_domain_probs,
+        )
         if (vf1, vacc) > (best_zero[1], best_zero[0]):
             best_zero = (vacc, vf1, os_vacc, os_vf1)
             best_thresh_zero = float(thr)
@@ -216,7 +236,14 @@ def _tune_val_postprocessing(
             continue
         for thr in threshold_grid:
             vacc, vf1, os_vacc, os_vf1 = score_predictions(
-                val_chunks, g_va, pairs_va, va_probs, float(thr), float(alpha), neighbor_weight
+                val_chunks,
+                g_va,
+                pairs_va,
+                va_probs,
+                float(thr),
+                float(alpha),
+                neighbor_weight,
+                normalize_domain_probs=normalize_domain_probs,
             )
             if vf1 > best_zero[1] and (vf1, vacc) > (best_tuple[1], best_tuple[0]):
                 best_thresh, best_alpha, best_tuple = float(thr), float(alpha), (vacc, vf1, os_vacc, os_vf1)
@@ -232,13 +259,21 @@ def _measure_candidate_latency(
     other_threshold: float,
     smoothing_alpha: float,
     neighbor_weight: float,
+    normalize_domain_probs: bool = False,
 ) -> float:
     sample_chunks = val_chunks[: min(40, len(val_chunks))]
     t0 = time.perf_counter()
     sx, sg, sp = featurizer.transform_pairs(sample_chunks, topics_by_course, fallback_topics)
     sprobs = est.predict_proba(sx)[:, 1]
     select_predictions_from_pair_scores(
-        sample_chunks, sg, sp, sprobs, other_threshold, smoothing_alpha, neighbor_weight
+        sample_chunks,
+        sg,
+        sp,
+        sprobs,
+        other_threshold,
+        smoothing_alpha,
+        neighbor_weight,
+        normalize_domain_probs=normalize_domain_probs,
     )
     return (time.perf_counter() - t0) * (40.0 / max(1, len(sample_chunks)))
 
@@ -284,6 +319,7 @@ class _TrainContext:
     threshold_grid: list[float]
     smoothing_grid: list[float]
     neighbor_weight: float
+    normalize_domain_probs: bool
     group_folds: int
     seed: int
 
@@ -300,7 +336,13 @@ def _benchmark_one_model(
     best_params, best_cv = {}, -1.0
     for cand_params in _expand_param_grid(model_cfg):
         cv_score = _cv_macro_f1_for_params(
-            model_name, cand_params, ctx.arrays_tr, ctx.train_chunks, splits, ctx.seed
+            model_name,
+            cand_params,
+            ctx.arrays_tr,
+            ctx.train_chunks,
+            splits,
+            ctx.seed,
+            normalize_domain_probs=ctx.normalize_domain_probs,
         )
         if cv_score > best_cv:
             best_cv, best_params = cv_score, cand_params
@@ -309,10 +351,24 @@ def _benchmark_one_model(
     est.fit(x_tr, y_tr)
     va_probs, tr_probs = est.predict_proba(x_va)[:, 1], est.predict_proba(x_tr)[:, 1]
     best_thresh, best_alpha, best_val = _tune_val_postprocessing(
-        ctx.val_chunks, g_va, pairs_va, va_probs, ctx.threshold_grid, ctx.smoothing_grid, ctx.neighbor_weight
+        ctx.val_chunks,
+        g_va,
+        pairs_va,
+        va_probs,
+        ctx.threshold_grid,
+        ctx.smoothing_grid,
+        ctx.neighbor_weight,
+        normalize_domain_probs=ctx.normalize_domain_probs,
     )
     tr_acc, tr_f1, _, _ = score_predictions(
-        ctx.train_chunks, g_tr, pairs_tr, tr_probs, best_thresh, best_alpha, ctx.neighbor_weight
+        ctx.train_chunks,
+        g_tr,
+        pairs_tr,
+        tr_probs,
+        best_thresh,
+        best_alpha,
+        ctx.neighbor_weight,
+        normalize_domain_probs=ctx.normalize_domain_probs,
     )
     latency_40 = _measure_candidate_latency(
         ctx.featurizer,
@@ -323,6 +379,7 @@ def _benchmark_one_model(
         best_thresh,
         best_alpha,
         ctx.neighbor_weight,
+        normalize_domain_probs=ctx.normalize_domain_probs,
     )
     return (
         _format_candidate_metrics(
@@ -332,8 +389,13 @@ def _benchmark_one_model(
     )
 
 
-def _update_topics_v1_settings(topics_config_path: Path, threshold: float, smoothing_alpha: float) -> None:
-    """Update v1.threshold and v1.smoothing_alpha in topics_config.yaml while preserving comments."""
+def _update_topics_v1_settings(
+    topics_config_path: Path,
+    threshold: float,
+    smoothing_alpha: float,
+    normalize_domain_probs: bool = False,
+) -> None:
+    """Update v1 settings in topics_config.yaml while preserving comments."""
     if not topics_config_path.is_file():
         return
     text = topics_config_path.read_text(encoding="utf-8")
@@ -344,6 +406,11 @@ def _update_topics_v1_settings(topics_config_path: Path, threshold: float, smoot
         re.MULTILINE,
     )
     text, _ = p_alp.subn(rf"\g<1>{smoothing_alpha:.2f}", text, count=1)
+    p_norm = re.compile(
+        r"(^v1:(?:\r?\n[ \t]+[^\r\n]*)*?\r?\n[ \t]*normalize_domain_probs:[ \t]*)(true|false)",
+        re.MULTILINE,
+    )
+    text, _ = p_norm.subn(rf"\g<1>{str(normalize_domain_probs).lower()}", text, count=1)
     topics_config_path.write_text(text, encoding="utf-8")
 
 
@@ -374,6 +441,7 @@ def _save_trained_artifacts(
     counts: tuple[int, int],
     seed: int,
     neighbor_weight: float,
+    normalize_domain_probs: bool = False,
 ) -> dict[str, Any]:
     out_dir = Path(train_cfg["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -388,6 +456,7 @@ def _save_trained_artifacts(
         "other_threshold": winner["other_threshold"],
         "smoothing_alpha": winner["smoothing_alpha"],
         "neighbor_weight": neighbor_weight,
+        "normalize_domain_probs": normalize_domain_probs,
         "seed": seed,
     }
     if featurizer.use_e5_embeddings:
@@ -406,6 +475,7 @@ def _save_trained_artifacts(
         "feature_count": len(featurizer.feature_names_),
         "use_e5_embeddings": featurizer.use_e5_embeddings,
         "neighbor_weight": neighbor_weight,
+        "normalize_domain_probs": normalize_domain_probs,
         "winner": winner,
         "benchmark": results,
     }
@@ -435,6 +505,7 @@ def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> 
         threshold_grid=[float(t) for t in train_cfg.get("other_threshold_grid", [0.35, 0.50])],
         smoothing_grid=[float(a) for a in train_cfg.get("smoothing_alpha_grid", [0.0])],
         neighbor_weight=float(train_cfg.get("neighbor_weight", 0.70)),
+        normalize_domain_probs=bool(train_cfg.get("normalize_domain_probs", False)),
         group_folds=int(train_cfg.get("group_cv_folds", 5)),
         seed=seed,
     )
@@ -446,7 +517,13 @@ def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> 
         estimators[model_name] = est
 
     winner = min(
-        results, key=lambda m: (-m["val_macro_f1"], -m["val_accuracy"], abs(m["overfitting_gap_f1"]))
+        results,
+        key=lambda m: (
+            bool(m["overfit_warning"]),
+            -m["val_macro_f1"],
+            -m["val_accuracy"],
+            abs(m["overfitting_gap_f1"]),
+        ),
     )
     return _save_trained_artifacts(
         train_cfg,
@@ -457,6 +534,7 @@ def train_from_config(train_cfg: dict[str, Any], topics_cfg: dict[str, Any]) -> 
         (len(train_chunks), len(val_chunks)),
         seed,
         ctx.neighbor_weight,
+        normalize_domain_probs=ctx.normalize_domain_probs,
     )
 
 
@@ -473,6 +551,7 @@ def main() -> None:
         topics_cfg_path,
         float(summary["winner"]["other_threshold"]),
         float(summary["winner"]["smoothing_alpha"]),
+        normalize_domain_probs=bool(summary.get("normalize_domain_probs", False)),
     )
 
     print("\n" + "=" * 98)

@@ -1,6 +1,6 @@
 outs:
-- md5: fdfd022712392b44bf2e51d2e6261fee.dir
-  size: 500575161
+- md5: d6484a8df6a91223847c2546a071237f.dir
+  size: 504254563
   nfiles: 14
   hash: md5
   path: topics_model_v1

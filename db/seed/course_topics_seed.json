@@ -20,6 +20,20 @@
       "name": "Artificial Intelligence & Machine Learning",
       "name_ar": "الذكاء الاصطناعي وتعلم الآلة",
       "description": "State space search, game playing, constraint satisfaction, logical inference, and foundational machine learning."
+    },
+    {
+      "course_id": 4,
+      "code": "embedded_systems",
+      "name": "Embedded Systems & Microcontrollers",
+      "name_ar": "الأنظمة المدمجة والمتحكمات الدقيقة",
+      "description": "Embedded system architectures, RISC vs CISC, AVR ATmega32 memory and GPIO, and serial protocols (USART, SPI)."
+    },
+    {
+      "course_id": 5,
+      "code": "software",
+      "name": "Software Engineering",
+      "name_ar": "هندسة البرمجيات",
+      "description": "SDLC process models, Agile/Scrum, requirements engineering, business models, project management, UML, UI design, testing, design patterns, and architecture."
     }
   ],
   "topics": [
@@ -168,14 +182,14 @@
       "course_id": 2,
       "course_code": "os",
       "name": "Main Memory Management and Paging",
-      "description": "Contiguous memory allocation, fragmentation (internal/external), paging architecture, page table entries, and TLB caching."
+      "description": "Base and limit address binding, contiguous allocation, first-fit and best-fit partitioning, internal and external fragmentation, segmentation, physical frame allocation, basic paging address translation, multi-level and inverted page tables, and hardware TLB lookup."
     },
     {
       "topic_id": 209,
       "course_id": 2,
       "course_code": "os",
       "name": "Virtual Memory and Page Replacement",
-      "description": "Demand paging, page faults, Belady's anomaly, FIFO, Optimal, LRU, Second-chance page replacement, and thrashing."
+      "description": "Virtual memory decoupling logical address space from physical RAM, demand paging, valid-invalid bit, page fault trap handling, copy-on-write, frame allocation, Belady's anomaly, page replacement algorithms (FIFO, Optimal, LRU, Second-chance clock), working set model, and thrashing."
     },
     {
       "topic_id": 210,
@@ -295,6 +309,174 @@
       "course_code": "ai",
       "name": "other",
       "description": "Non-content slides: instructor contacts, academic honesty policy, grading scheme, term project logistics, and title slides."
+    },
+    {
+      "topic_id": 401,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "Embedded Systems Fundamentals and Classification",
+      "description": "Definitions of embedded systems, IoT applications, design constraints (power, size, cost, real-time), and embedded system classifications."
+    },
+    {
+      "topic_id": 402,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "Programmable Embedded HW/SW Architecture",
+      "description": "Unified HW/SW architecture, toolchain (compiler, assembler, linker, bootloader), sensors, actuators, ADC/DAC, PCB, and basic circuit elements."
+    },
+    {
+      "topic_id": 403,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "Processor Instruction Sets and Memory Models",
+      "description": "Fetch-decode-execute cycle, RISC vs CISC architectures, Von Neumann vs Harvard memory models, microprocessor vs microcontroller comparison, x86/ARM."
+    },
+    {
+      "topic_id": 404,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "AVR Microcontroller Architecture and Families",
+      "description": "8-bit AVR RISC architecture, tinyAVR/megaAVR/XMEGA families, internal blocks, status register (SREG), and power-saving sleep modes."
+    },
+    {
+      "topic_id": 405,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "ATmega32 Memory Organization",
+      "description": "ATmega32 Harvard memory spaces: Flash program memory, SRAM data memory map (GPRs, I/O registers, extended I/O), and non-volatile EEPROM."
+    },
+    {
+      "topic_id": 406,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "ATmega32 Pinout, GPIO Ports, and Digital I/O",
+      "description": "Microcontroller pins (VCC, GND, RESET, XTAL, PWM, ADC), GPIO ports A/B/C/D, DDRx/PORTx/PINx registers, and AVR C LED control examples."
+    },
+    {
+      "topic_id": 407,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "Serial Communication Fundamentals",
+      "description": "Serial vs parallel transmission, synchronous vs asynchronous protocols, baud rate, frame structure, duplex modes, and bus protocol factors."
+    },
+    {
+      "topic_id": 408,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "USART and UART Communication in AVR",
+      "description": "AVR USART/UART framing (start, stop, parity bits), UDR0 data register, UCSR0A/B/C status and control registers, UBRR baud rate, and TX/RX C code."
+    },
+    {
+      "topic_id": 409,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "SPI Hardware Configuration and Data Transfer",
+      "description": "Serial Peripheral Interface master-slave topology (MOSI, MISO, SCK, SS/CS), CPOL/CPHA modes, shift registers, multi-slave select, and daisy chaining."
+    },
+    {
+      "topic_id": 410,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "ATmega32 SPI Registers and Programming",
+      "description": "AVR SPI control/status/data registers (SPCR, SPSR, SPDR), SPIF polling, clock prescalers (SPR0/1), master/slave C code, and SPI tradeoffs."
+    },
+    {
+      "topic_id": 411,
+      "course_id": 4,
+      "course_code": "embedded_systems",
+      "name": "other",
+      "description": "Non-content slides: lecture titles, outlines, agenda slides, thank-you transition slides, and course administration."
+    },
+    {
+      "topic_id": 501,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Software Process Models (SDLC)",
+      "description": "Software engineering definitions, SDLC phases, Code-and-Fix, classical Waterfall model, risk-driven Spiral model, and process tradeoffs."
+    },
+    {
+      "topic_id": 502,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Agile Methodology and Scrum",
+      "description": "Agile Manifesto values and 12 principles, Extreme Programming (XP) practices, Scrum roles (Product Owner, Scrum Master, Dev Team), sprints, and backlogs."
+    },
+    {
+      "topic_id": 503,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Requirements Engineering and SRS",
+      "description": "Functional vs non-functional requirements, IEEE SRS quality attributes (verifiable, consistent, traceable), elicitation, user stories, MoSCoW, SWOT, and competitive analysis."
+    },
+    {
+      "topic_id": 504,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Business Models and Startup Financing",
+      "description": "Business Model Canvas 9 building blocks, market segmentation, revenue streams, breakeven, unbundling/long-tail/multi-sided patterns, angel investors, crowdfunding, VC, and incubators."
+    },
+    {
+      "topic_id": 505,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Software Project Management and Scheduling",
+      "description": "Project estimation (KLOC, cost), Work Breakdown Structure (WBS), responsibility matrices, Gantt charts, PERT networks, resource histograms, risk plans, and Critical Path Method (CPM)."
+    },
+    {
+      "topic_id": 506,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Unified Modeling Language (UML)",
+      "description": "UML 2.5 behavioral and structural modeling notation: Use Case (actors, extend/include), Activity (fork/join, swimlanes), State Machine (transitions, guards), Sequence (lifelines, messages), Interaction Overview, Class (inheritance, aggregation, composition), Object, Package, Component, and Deployment diagrams."
+    },
+    {
+      "topic_id": 507,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "UI Design and Interaction Patterns",
+      "description": "User interface navigation models (hub-and-spoke, pyramid, breadcrumbs, fat menus), page layout hierarchy (accordion, titled sections, grid), forms, tables, and list patterns."
+    },
+    {
+      "topic_id": 508,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Software Documentation and Specifications",
+      "description": "Technical software documentation artifacts: executive summary, product requirements document (PRD), scope boundaries and change control, functional and non-functional specification tables, high-level and low-level system design documents, database schema docs, REST API contracts, deployment pipeline plans, and plain-language engineering writing."
+    },
+    {
+      "topic_id": 509,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Software Quality Assurance and Common Bugs",
+      "description": "Software quality assurance (SQA), Capability Maturity Model (CMM levels 1-5), process maturity, software metrics (LOC, KLOC, function points, defect removal efficiency DRE), and common coding defects: buffer overflow, SQL injection, OS command injection, integer overflow, array out-of-bounds, unbounded resource allocation, infinite loops, infinite recursion, null pointer dereference, and uninitialized variables."
+    },
+    {
+      "topic_id": 510,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Software Testing and Test Automation",
+      "description": "Static vs dynamic software verification, test visibility levels (black-box, gray-box, white-box), unit/integration/system/smoke/acceptance testing, top-down stubs and bottom-up drivers, equivalence partitioning, boundary value analysis, statement/decision/branch/condition coverage, flow graphs, test case templates, TDD (Red-Green-Refactor), AAA pattern, xUnit, and NUnit."
+    },
+    {
+      "topic_id": 511,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Object-Oriented Design Patterns (GoF)",
+      "description": "Gang of Four design patterns (problem, intent, UML, consequences) focusing on Creational patterns: Singleton, Factory Method, Abstract Factory, Builder, and Prototype."
+    },
+    {
+      "topic_id": 512,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "Software Architecture Patterns and ORM",
+      "description": "Software architecture patterns (Layered, Shared-Data repository, MVC, MVP, MVVM with two-way data binding, Client-Server, Peer-to-Peer), Dependency Injection (DI), DRY principle, Object-Relational Mapping (ORM impedance mismatch, single/class/concrete table inheritance), Entity Framework (DbContext, Code First, DbSet, fluent API), and Java Persistence API (JPA @Entity, @OneToMany, @ManyToMany)."
+    },
+    {
+      "topic_id": 513,
+      "course_id": 5,
+      "course_code": "software",
+      "name": "other",
+      "description": "Non-content slides: title covers, copyright/webinar notices, standalone agendas, reference lists, and Q&A thank-you slides."
     }
   ]
 }

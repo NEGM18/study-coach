@@ -1,0 +1,196 @@
+"""Worker (issue #38): jobs end done or failed with rows written; a failing job does not stop the worker."""
+
+from pathlib import Path
+
+import pytest
+
+from ml_core.schemas import Attempt, Segment, Topic, TopicPrediction
+from ml_core.speech.chunking import segments_to_chunks, text_lang
+from ml_core.topics.extract import Page
+from services.worker import main, pipelines
+
+SETTINGS = {
+    "poll_seconds": 0,
+    "max_tries": 2,
+    "error_chars": 40,
+    "questions_per_lecture": 2,
+    "topics": {"min_words": 3, "professor_mapping_path": "never/read.json"},
+    "chunking": {"max_words": 6, "max_seconds": 90},
+}
+TOPICS = [Topic(1, 7, "Scheduling"), Topic(2, 7, "Memory")]
+
+
+class FakeDB:
+    def __init__(self, jobs: list[dict]) -> None:
+        self.jobs = jobs
+        self.finished: list[tuple[int, str, str | None]] = []
+        self.lecture_status: list[tuple[int, str]] = []
+        self.chunks: dict[int, list[dict]] = {}
+        self.questions: list[dict] = []
+        self.mastery: dict[tuple[str, int], float] = {}
+
+    def claim_job(self) -> dict | None:
+        return self.jobs.pop(0) if self.jobs else None
+
+    def finish_job(self, job_id: int, status: str, error: str | None = None) -> None:
+        self.finished.append((job_id, status, error))
+
+    def lecture(self, lecture_id: int) -> dict:
+        kind = "audio" if lecture_id == 20 else "slides"
+        return {
+            "lecture_id": lecture_id,
+            "course_id": 7,
+            "source_type": kind,
+            "storage_path": f"7/{lecture_id}.pdf",
+        }
+
+    def set_lecture_status(self, lecture_id: int, status: str) -> None:
+        self.lecture_status.append((lecture_id, status))
+
+    def download(self, storage_path: str) -> bytes:
+        return b"%PDF fake"
+
+    def course_topics(self, course_id: int) -> list[Topic]:
+        return TOPICS
+
+    def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int:
+        self.chunks[lecture_id] = rows
+        return len(rows)
+
+    def insert_questions(self, rows: list[dict]) -> None:
+        self.questions += rows
+
+    def attempts(self, user_id: str) -> list[Attempt]:
+        return [Attempt(user_id, 1, 5, i, i % 2 == 0) for i in range(1, 5)]
+
+    def upsert_mastery(self, user_id: str, topic_id: int, mastery: float) -> None:
+        self.mastery[(user_id, topic_id)] = mastery
+
+
+def fake_classify(chunks: list, topics: list[Topic]) -> list[TopicPrediction]:
+    return [TopicPrediction(c.chunk_id, topics[i % 2].topic_id, 0.9 - i / 10) for i, c in enumerate(chunks)]
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    for var in ("KNOWLEDGE_MODEL_VERSION", "SPEECH_MODEL_VERSION", "TOPICS_MODEL_VERSION"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(pipelines, "classify_chunks", fake_classify)
+    pages = [
+        Page(1, "Process scheduling with round robin and time quantum", False, False),
+        Page(2, "Virtual memory uses page tables and the TLB cache", False, False),
+        Page(3, "   ", False, True),
+    ]
+    monkeypatch.setattr(pipelines, "extract_file", lambda path, settings: pages)
+
+
+def test_slide_job_writes_tagged_chunks_and_ends_done() -> None:
+    db = FakeDB([{"job_id": 1, "job_type": "lecture_slides", "lecture_id": 10, "tries": 1}])
+    assert main.run_once(db, SETTINGS) is True
+    assert db.finished == [(1, "done", None)]
+    rows = db.chunks[10]
+    assert [r["chunk_id"] for r in rows] == ["l10_s001", "l10_s002"]
+    assert [r["topic_id"] for r in rows] == [1, 2]
+    assert rows[0]["slide_no"] == 1 and rows[0]["start_s"] is None
+    assert db.lecture_status == [(10, "processing")]  # 'done' is set by worker_save_lecture_chunks
+    assert db.questions == []  # no GEMINI_API_KEY: no drafts
+
+
+def test_audio_job_keeps_content_segments_in_timed_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    segments = [
+        Segment(0.0, 4.0, "النهارده هنتكلم عن ال scheduler"),
+        Segment(4.0, 8.0, "ال round robin بيدي كل process وقت"),
+        Segment(8.0, 9.0, ""),
+    ]
+    real = pipelines.get_predictor
+    monkeypatch.setattr(
+        pipelines,
+        "get_predictor",
+        lambda model: (lambda path: segments) if model == "speech" else real(model),
+    )
+    db = FakeDB([{"job_id": 2, "job_type": "lecture_audio", "lecture_id": 20, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(2, "done", None)]
+    rows = db.chunks[20]
+    assert [(r["start_s"], r["end_s"], r["lang"]) for r in rows] == [(0.0, 4.0, "mixed"), (4.0, 8.0, "mixed")]
+
+
+def test_quiz_attempt_job_updates_mastery() -> None:
+    db = FakeDB(
+        [
+            {
+                "job_id": 3,
+                "job_type": "quiz_attempt",
+                "created_by": "u1",
+                "payload": {"topic_id": 1},
+                "tries": 1,
+            }
+        ]
+    )
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(3, "done", None)]
+    assert 0.0 <= db.mastery[("u1", 1)] <= 1.0
+
+
+def test_failing_job_is_retried_then_failed_and_the_worker_keeps_going(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pipelines, "extract_file", lambda path, settings: [])
+    jobs = [
+        {"job_id": 4, "job_type": "lecture_slides", "lecture_id": 11, "tries": 1},
+        {"job_id": 4, "job_type": "lecture_slides", "lecture_id": 11, "tries": 2},
+        {"job_id": 5, "job_type": "quiz_attempt", "created_by": "u2", "payload": {"topic_id": 2}, "tries": 1},
+    ]
+    db = FakeDB(jobs)
+    while main.run_once(db, SETTINGS):
+        pass
+    assert db.finished[0] == (4, "pending", "ValueError: no lecture text found in the")
+    assert db.finished[1][:2] == (4, "failed")
+    assert db.finished[2] == (5, "done", None)
+    assert (11, "failed") in db.lecture_status
+
+
+def test_unknown_job_type_fails() -> None:
+    db = FakeDB([{"job_id": 6, "job_type": "video", "lecture_id": None, "tries": 9}])
+    main.run_once(db, SETTINGS)
+    assert db.finished[0][:2] == (6, "failed")
+
+
+def test_quiz_drafts_take_the_best_chunk_per_topic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    drafted = []
+
+    def fake_question(chunk):  # noqa: ANN001, ANN202
+        drafted.append(chunk.chunk_id)
+        return {"topic_id": chunk.topic_id, "stem": "?", "choices": ["a", "b"], "answer_index": 0}
+
+    monkeypatch.setattr(pipelines, "generate_quiz_question", fake_question)
+    db = FakeDB([{"job_id": 7, "job_type": "lecture_slides", "lecture_id": 12, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert drafted == ["l12_s001", "l12_s002"]
+    assert [q["lecture_id"] for q in db.questions] == [12, 12]
+
+
+def test_segments_to_chunks_respects_word_and_time_limits() -> None:
+    segments = [Segment(0, 2, "a b c"), Segment(2, 4, "d e f"), Segment(4, 6, "g"), Segment(100, 101, "h i")]
+    chunks = segments_to_chunks(segments, 7, 3, {"max_words": 6, "max_seconds": 90})
+    assert [c.chunk.text for c in chunks] == ["a b c d e f", "g", "h i"]
+    assert [c.chunk.chunk_id for c in chunks] == ["l3_a0001", "l3_a0002", "l3_a0003"]
+    assert (chunks[1].start_s, chunks[1].end_s) == (4, 6)
+
+
+@pytest.mark.parametrize(("text", "lang"), [("ال cache", "mixed"), ("cache hit", "en"), ("الذاكرة", "ar")])
+def test_text_lang(text: str, lang: str) -> None:
+    assert text_lang(text) == lang
+
+
+def test_load_settings_reads_the_named_configs(tmp_path: Path) -> None:
+    (tmp_path / "t.yaml").write_text("min_words: 5\n", encoding="utf-8")
+    (tmp_path / "c.yaml").write_text("max_words: 9\n", encoding="utf-8")
+    config = tmp_path / "w.yaml"
+    config.write_text(
+        f"max_tries: 3\ntopics_config: {tmp_path / 't.yaml'}\nchunking_config: {tmp_path / 'c.yaml'}\n"
+    )
+    settings = main.load_settings(config)
+    assert settings["topics"] == {"min_words": 5} and settings["chunking"] == {"max_words": 9}

@@ -1,0 +1,7 @@
+# Worker settings (issue #38). Keys and the Supabase URL come from env vars, never from this file.
+poll_seconds: 5  # wait between empty polls
+max_tries: 3  # a failed job goes back to pending until it has been tried this many times
+error_chars: 500  # longest error message stored on a failed job
+questions_per_lecture: 5  # draft quiz questions per processed lecture (needs GEMINI_API_KEY; skipped without)
+topics_config: ml/topics/configs/topics_config.yaml  # cleaning thresholds for slide text
+chunking_config: ml/speech/configs/chunking.yaml  # how lecture speech becomes chunks

@@ -1,0 +1,32 @@
+# knowledge_model_v2: adds the student's overall ability and recent form (W3).
+# Run: python -m ml.knowledge.scripts.train --config ml/knowledge/configs/train_v2.yaml
+# Hyperparameters were picked on the validation split only (val AUC 0.7383); see ml/knowledge/model_card.md.
+seed: 42
+dataset_path: ml/data/processed/knowledge/kt_processed_v1.parquet
+output_dir: ml/data/models/knowledge_model_v2
+
+models:
+  logistic_regression:
+    features: &v2_features
+      - prior_correct
+      - prior_wrong
+      - answers_since_last_on_topic
+      - topic_correct_rate
+      - student_attempts
+      - student_correct_rate
+      - recent5_rate
+      - recent10_rate
+      - recent20_rate
+      - last_on_topic
+      - topic_recent3_rate
+    params:
+      max_iter: 1000
+  hist_gradient_boosting:
+    features: *v2_features
+    params:
+      learning_rate: 0.05
+      max_iter: 300
+      max_leaf_nodes: 15
+      min_samples_leaf: 200
+      l2_regularization: 1.0
+      early_stopping: false

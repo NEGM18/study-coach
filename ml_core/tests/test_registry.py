@@ -45,7 +45,7 @@ def test_registered_version_is_used() -> None:
     registry.register("knowledge", "v1", "ml_core.knowledge.features:build_features")
     predictor = registry.get_predictor("knowledge", env={"KNOWLEDGE_MODEL_VERSION": "v1"})
     assert predictor.__name__ == "build_features"
-    assert registry.available_versions("knowledge") == ["stub", "v1"]
+    assert registry.available_versions("knowledge") == ["stub", "v1", "v2"]
 
 
 def test_explicit_version_argument_beats_env() -> None:

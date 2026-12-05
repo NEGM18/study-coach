@@ -1,0 +1,22 @@
+# Model A evaluation config (W2-09, issue #43)
+# Run: python -m ml.knowledge.scripts.evaluate --config ml/knowledge/configs/evaluate.yaml
+seed: 42
+
+# The first dataset decides the release gate (README 5.4).
+datasets:
+  - title: ASSISTments (kt_processed_v1)
+    path: ml/data/processed/knowledge/kt_processed_v1.parquet
+    note: v1 and v2 were trained on this dataset's train split.
+  - title: EdNet KT1 sample (kt_ednet_processed_v1)
+    path: ml/data/processed/knowledge/kt_ednet_processed_v1.parquet
+    note: >-
+      v1 and v2 are frozen (trained on ASSISTments only), so their rows are the topic-agnostic
+      transfer check; stub and PFA are fit on EdNet's own train split.
+
+# Trained DVC bundles (features.json beside model.pkl), by version.
+# Leave the mapping empty ({}) to compare only the stub and PFA.
+models:
+  v1: ml/data/models/knowledge_model_v1/model.pkl
+  v2: ml/data/models/knowledge_model_v2/model.pkl
+
+output_md: ml/knowledge/eval_v1.md

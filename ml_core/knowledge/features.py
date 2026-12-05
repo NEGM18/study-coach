@@ -14,14 +14,30 @@ FEATURES = [
     "answers_since_last_on_topic",
     "topic_correct_rate",
     "question_correct_rate",
+    # v2: the student's overall ability and recent form, plus recent answers on this topic.
+    "student_attempts",
+    "student_correct_rate",
+    "recent5_rate",
+    "recent10_rate",
+    "recent20_rate",
+    "last_on_topic",
+    "topic_recent3_rate",
 ]
 PRIOR_MEAN = 0.5  # rate assumed before any evidence
 PRIOR_STRENGTH = 2.0  # pseudo-answers behind PRIOR_MEAN
+RECENT_WINDOWS = (5, 10, 20)  # last-k answers on any topic -> recent<k>_rate
+TOPIC_RECENT_WINDOW = 3  # last-k answers on this topic -> topic_recent3_rate
 
 
 def smoothed_rate[T: (float, pd.Series)](n_correct: T, n_total: T) -> T:
     """Correct rate pulled toward PRIOR_MEAN when there are few answers."""
     return (n_correct + PRIOR_STRENGTH * PRIOR_MEAN) / (n_total + PRIOR_STRENGTH)
+
+
+def _recent_rate(answers: list[Attempt], window: int) -> float:
+    """Smoothed correct rate over the last `window` answers."""
+    recent = answers[-window:]
+    return smoothed_rate(float(sum(a.is_correct for a in recent)), float(len(recent)))
 
 
 def build_features(history: list[Attempt], topic_id: int, question_id: int | None = None) -> dict[str, float]:
@@ -34,7 +50,7 @@ def build_features(history: list[Attempt], topic_id: int, question_id: int | Non
     last_index = max((i for i, a in enumerate(ordered) if a.topic_id == topic_id), default=None)
     since_last = float(len(ordered)) if last_index is None else float(len(ordered) - 1 - last_index)
 
-    return {
+    features = {
         "prior_correct": prior_correct,
         "prior_wrong": float(len(on_topic)) - prior_correct,
         "answers_since_last_on_topic": since_last,
@@ -42,7 +58,24 @@ def build_features(history: list[Attempt], topic_id: int, question_id: int | Non
         "question_correct_rate": smoothed_rate(
             float(sum(a.is_correct for a in on_question)), float(len(on_question))
         ),
+        "student_attempts": float(len(ordered)),
+        "student_correct_rate": _recent_rate(ordered, len(ordered)),
+        "last_on_topic": float(on_topic[-1].is_correct) if on_topic else PRIOR_MEAN,
+        "topic_recent3_rate": _recent_rate(on_topic, TOPIC_RECENT_WINDOW),
     }
+    for window in RECENT_WINDOWS:
+        features[f"recent{window}_rate"] = _recent_rate(ordered, window)
+    return {name: features[name] for name in FEATURES}
+
+
+def _windowed_rate(correct: pd.Series, keys: list[pd.Series], window: int | None) -> pd.Series:
+    """Smoothed rate over each row's previous `window` rows in its group (None = all of them)."""
+    seen = correct.groupby(keys).cumcount().astype(float)
+    before = (correct.groupby(keys).cumsum() - correct).astype(float)
+    if window is None:
+        return smoothed_rate(before, seen)
+    dropped = before.groupby(keys).shift(window).fillna(0.0)
+    return smoothed_rate(before - dropped, seen.clip(upper=window))
 
 
 def build_feature_frame(attempts: pd.DataFrame) -> pd.DataFrame:
@@ -68,4 +101,12 @@ def build_feature_frame(attempts: pd.DataFrame) -> pd.DataFrame:
     position = correct.groupby(df["user_id"]).cumcount().astype(float)
     last_position = position.groupby(topic_keys).shift(1)
     df["answers_since_last_on_topic"] = (position - 1 - last_position).fillna(position)
+
+    student_keys = [df["user_id"]]
+    df["student_attempts"] = position
+    df["student_correct_rate"] = _windowed_rate(correct, student_keys, None)
+    for window in RECENT_WINDOWS:
+        df[f"recent{window}_rate"] = _windowed_rate(correct, student_keys, window)
+    df["last_on_topic"] = correct.groupby(topic_keys).shift(1).astype(float).fillna(PRIOR_MEAN)
+    df["topic_recent3_rate"] = _windowed_rate(correct, topic_keys, TOPIC_RECENT_WINDOW)
     return df

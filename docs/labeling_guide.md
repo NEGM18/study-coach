@@ -144,7 +144,7 @@ The `"other"` category exists to isolate administrative and non-examinable pedag
 
 - **Definition**: Non-technical course orientation, administrative slides, grading sheets, exam dates, textbook links, and slide headers.
 - **Example 1 (English)**:
-  > CS201 Data Structures — Fall 2026. Instructor: Dr. Ahmed. Midterm Exam: Week 7 (30%), Final Exam (40%), Lab Assignments (30%).
+  > CS201 Data Structures — Fall 2026. Instructor: Dr. P1. Midterm Exam: Week 7 (30%), Final Exam (40%), Lab Assignments (30%).
 - **Example 2 (Mixed Egyptian Arabic/English)**:
   > مواعيد تسليم الشيتات: كل يوم ثلاثاء قبل الساعة 12 بالليل على المودل. أي تسليم متأخر هيتخصم منه 10% لكل يوم تأخير.
 
@@ -252,7 +252,7 @@ The `"other"` category exists to isolate administrative and non-examinable pedag
 
 - **Definition**: Non-examinable slides: course outline, syllabus, instructor office hours, lab tool tutorials (e.g., Linux bash setup), grading distribution, and title cards.
 - **Example 1 (English)**:
-  > Operating Systems Course Syllabus — Dr. Tarek. Midterm: 25%, Labs & Assignments: 25%, Final Examination: 50%. Required Text: Silberschatz, Operating System Concepts 10th Ed.
+  > Operating Systems Course Syllabus — Dr. P2. Midterm: 25%, Labs & Assignments: 25%, Final Examination: 50%. Required Text: Silberschatz, Operating System Concepts 10th Ed.
 - **Example 2 (Mixed Egyptian Arabic/English)**:
   > مواعيد المعمل: السكشن يوم الأحد الساعة 10 صباحاً في معمل 3. برجاء تسطيب أوبونتو أو VirtualBox قبل ميعاد السكشن القادم.
 

@@ -2,8 +2,8 @@
 
 The version comes from an env var (`KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION`,
 `TOPICS_MODEL_VERSION`), never from code. Values are `stub`, `v1`, `v2`, ...; unset means `stub`.
-An unknown version, or one whose code fails to import, logs an error and falls back to the stub,
-so a bad env var or a broken model never stops the worker.
+Unknown versions fall back to the stub. A registered model that fails to import usually falls
+back too. Configured knowledge v1 raises so the worker can detect a broken deployment.
 
 A trained model adds itself with `register()`: its version maps to an import target
 ("package.module:function") that keeps the same signature as the stub. Its weights path is read
@@ -29,7 +29,10 @@ MODEL_ENV_VARS: dict[str, str] = {
 }
 
 _TARGETS: dict[str, dict[str, str]] = {
-    "knowledge": {STUB_VERSION: "ml_core.knowledge.predict:predict_mastery"},
+    "knowledge": {
+        STUB_VERSION: "ml_core.knowledge.predict:predict_mastery_stub",
+        "v1": "ml_core.knowledge.v1:predict_mastery",
+    },
     "speech": {STUB_VERSION: "ml_core.speech.predict:transcribe"},
     "topics": {STUB_VERSION: "ml_core.topics.predict:classify_chunks"},
 }
@@ -91,10 +94,12 @@ def get_predictor(
         return _load(_TARGETS[model][STUB_VERSION])
     try:
         predictor = _load(target)
-    except (ImportError, AttributeError, TypeError):
+    except (ImportError, AttributeError, TypeError) as exc:
         if wanted == STUB_VERSION:
             raise
+        if (model, wanted) == ("knowledge", "v1"):
+            raise RuntimeError(f"Knowledge v1 predictor failed to import: {exc}") from exc
         LOGGER.exception("%s: version %r failed to load; using %s", model, wanted, STUB_VERSION)
         return _load(_TARGETS[model][STUB_VERSION])
-    LOGGER.info("%s: using version %r", model, wanted)
+    LOGGER.debug("%s: using version %r", model, wanted)
     return predictor

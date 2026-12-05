@@ -133,8 +133,9 @@ def smooth_lecture_pair_scores(
     probs: np.ndarray,
     smoothing_alpha: float = 0.0,
     neighbor_weight: float = 0.70,
+    normalize_domain_probs: bool = False,
 ) -> np.ndarray:
-    """Blend chunk probabilities with neighbors & lecture mean within each lecture_id."""
+    """Blend domain-topic chunk probabilities with neighbors & lecture mean within each lecture_id."""
     if smoothing_alpha <= 0.0 or len(chunks) <= 1:
         return probs
 
@@ -157,15 +158,31 @@ def smooth_lecture_pair_scores(
         t_ids = [[pairs[pi][1].topic_id for pi in chunk_pair_indices[ci]] for ci in ordered]
         if any(ids != t_ids[0] for ids in t_ids):
             continue
-        mat = np.array([[probs[pi] for pi in chunk_pair_indices[ci]] for ci in ordered], dtype=np.float64)
-        lec_mean = mat.mean(axis=0)
+
+        first_topics = [pairs[pi][1] for pi in chunk_pair_indices[ordered[0]]]
+        is_domain = np.array([t.name.strip().lower() != "other" for t in first_topics], dtype=bool)
+        if not is_domain.any():
+            continue
+
+        work_mat = np.array(
+            [[probs[pi] for pi in chunk_pair_indices[ci]] for ci in ordered],
+            dtype=np.float64,
+        )
+        if normalize_domain_probs:
+            dom_sums = work_mat[:, is_domain].sum(axis=1, keepdims=True)
+            safe_sums = np.where(dom_sums > 0.0, dom_sums, 1.0)
+            work_mat[:, is_domain] = work_mat[:, is_domain] / safe_sums
+
+        lec_mean = work_mat.mean(axis=0)
         for pos, ci in enumerate(ordered):
-            nbrs = [mat[j] for j in (pos - 1, pos + 1) if 0 <= j < len(ordered)]
-            nbr_mean = np.mean(nbrs, axis=0) if nbrs else mat[pos]
+            nbrs = [work_mat[j] for j in (pos - 1, pos + 1) if 0 <= j < len(ordered)]
+            nbr_mean = np.mean(nbrs, axis=0) if nbrs else work_mat[pos]
             ctx = neighbor_weight * nbr_mean + (1.0 - neighbor_weight) * lec_mean
-            blended = (1.0 - smoothing_alpha) * mat[pos] + smoothing_alpha * ctx
+            blended = (1.0 - smoothing_alpha) * work_mat[pos] + smoothing_alpha * ctx
             for col_idx, pi in enumerate(chunk_pair_indices[ci]):
-                smoothed[pi] = blended[col_idx]
+                # Keep "other" probability local to each slide so neighbor topic context does not smear it.
+                if is_domain[col_idx]:
+                    smoothed[pi] = blended[col_idx]
     return smoothed
 
 
@@ -177,27 +194,47 @@ def select_predictions_from_pair_scores(
     other_threshold: float,
     smoothing_alpha: float = 0.0,
     neighbor_weight: float = 0.70,
+    normalize_domain_probs: bool = False,
 ) -> list[TopicPrediction]:
     """Select one winning TopicPrediction per chunk from pairwise match probabilities."""
     final_probs = smooth_lecture_pair_scores(
-        chunks, chunk_group_ids, pairs, probs, smoothing_alpha, neighbor_weight
+        chunks,
+        chunk_group_ids,
+        pairs,
+        probs,
+        smoothing_alpha,
+        neighbor_weight,
+        normalize_domain_probs=normalize_domain_probs,
     )
     grouped: list[list[tuple[Topic, float]]] = [[] for _ in chunks]
+    raw_dom_max: list[float] = [0.0 for _ in chunks]
+    has_raw_dom: list[bool] = [False for _ in chunks]
     for idx, (_chunk, topic) in enumerate(pairs):
-        grouped[int(chunk_group_ids[idx])].append((topic, float(final_probs[idx])))
+        ci = int(chunk_group_ids[idx])
+        grouped[ci].append((topic, float(final_probs[idx])))
+        if topic.name.strip().lower() != "other":
+            raw_p = float(probs[idx])
+            if not has_raw_dom[ci] or raw_p > raw_dom_max[ci]:
+                raw_dom_max[ci] = raw_p
+                has_raw_dom[ci] = True
 
     predictions: list[TopicPrediction] = []
-    for chunk, cand_scores in zip(chunks, grouped, strict=True):
+    for ci, (chunk, cand_scores) in enumerate(zip(chunks, grouped, strict=True)):
         domain_scores = [(t, p) for t, p in cand_scores if t.name.strip().lower() != "other"]
         other_entry = next(((t, p) for t, p in cand_scores if t.name.strip().lower() == "other"), None)
         if not domain_scores:
             chosen_topic, raw_conf = max(cand_scores, key=lambda item: item[1])
         else:
             best_dom_topic, best_dom_p = max(domain_scores, key=lambda item: item[1])
-            if other_entry is not None and (best_dom_p < other_threshold or other_entry[1] > best_dom_p):
+            dom_gate_score = max(best_dom_p, raw_dom_max[ci]) if has_raw_dom[ci] else best_dom_p
+            if other_entry is not None and (
+                dom_gate_score < other_threshold or other_entry[1] > dom_gate_score
+            ):
                 chosen_topic = other_entry[0]
                 raw_conf = (
-                    other_entry[1] if best_dom_p >= other_threshold else max(other_entry[1], 1.0 - best_dom_p)
+                    other_entry[1]
+                    if dom_gate_score >= other_threshold
+                    else max(other_entry[1], 1.0 - dom_gate_score)
                 )
             else:
                 chosen_topic, raw_conf = best_dom_topic, best_dom_p
@@ -320,6 +357,9 @@ def classify_chunks_v1(
     threshold = float(v1_section.get("threshold", bundle.get("other_threshold", 0.5)))
     smoothing_alpha = float(v1_section.get("smoothing_alpha", bundle.get("smoothing_alpha", 0.0)))
     neighbor_weight = float(v1_section.get("neighbor_weight", bundle.get("neighbor_weight", 0.70)))
+    normalize_domain_probs = bool(
+        v1_section.get("normalize_domain_probs", bundle.get("normalize_domain_probs", False))
+    )
     return select_predictions_from_pair_scores(
         chunks,
         chunk_group_ids,
@@ -328,6 +368,7 @@ def classify_chunks_v1(
         threshold,
         smoothing_alpha=smoothing_alpha,
         neighbor_weight=neighbor_weight,
+        normalize_domain_probs=normalize_domain_probs,
     )
 
 

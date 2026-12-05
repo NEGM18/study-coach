@@ -6,29 +6,29 @@ Verifies 8-step cleaning + anonymization across active courses.
 
 | Step | Rows Before | Rows After | Delta | Reason |
 | --- | --- | --- | --- | --- |
-| `remove_repeating_headers` | 1559 | 1559 | -0 | drop lines repeating >50% |
-| `remove_metadata` | 1559 | 1559 | -0 | drop page numbers, URLs, emails, and copyright |
-| `remove_ocr_garbage` | 1559 | 1559 | -0 | drop lines with <50% valid letters |
-| `normalize_for_training` | 1559 | 1559 | -0 | apply shared Arabic/Latin normalization |
-| `anonymize_names` | 1559 | 1559 | -0 | anonymize instructor names with P1, P2... |
-| `filter_short_chunks` | 1559 | 1419 | -140 | drop chunks with <5 words |
-| `deduplicate_chunks` | 1419 | 1413 | -6 | drop duplicates with >=90% similarity |
-| `tag_language` | 1413 | 1413 | -0 | tag language as ar, en, or mixed |
+| `remove_repeating_headers` | 2011 | 2011 | -0 | drop lines repeating >50% |
+| `remove_metadata` | 2011 | 2011 | -0 | drop page numbers, URLs, emails, and copyright |
+| `remove_ocr_garbage` | 2011 | 2011 | -0 | drop lines with <50% valid letters |
+| `normalize_for_training` | 2011 | 2011 | -0 | apply shared Arabic/Latin normalization |
+| `anonymize_names` | 2011 | 2011 | -0 | anonymize instructor names with P1, P2... |
+| `filter_short_chunks` | 2011 | 1841 | -170 | drop chunks with <5 words |
+| `deduplicate_chunks` | 1841 | 1832 | -9 | drop duplicates with >=90% similarity |
+| `tag_language` | 1832 | 1832 | -0 | tag language as ar, en, or mixed |
 
 ## Spot-Check Sample (30 Chunks, Seed 42)
 
-### Chunk 1: `c_software_l505_s94` (Course 5, Lec: `505`, Lang: `en`)
+### Chunk 1: `c_software_l518_s13` (Course 5, Lec: `518`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-When to Use? • Work on devices of different sizes should use this pat-tern, • especially if they contain text-based content and forms.
+13 ©Ian Sommerville 2004 Software Engineering 7th edition Chapter 22 Slide The debugging process Locate error Design error repair Repair error Retest program Test results Specification Test cases
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-when to use? • work on devices of different sizes should use this pat-tern, • especially if they contain text-based content and forms.
+the debugging process locate error design error repair repair error retest program test results specification test cases
 ```
 
 ### Chunk 2: `c_os_l206_s39` (Course 2, Lec: `206`, Lang: `en`)
@@ -59,7 +59,21 @@ solution to dining philosophers (cont) void test (int i) { (state[i] == hungry) 
 example of system calls system call sequence to copy the contents of one file to another file
 ```
 
-### Chunk 4: `c_embedded_systems_l403_s08` (Course 4, Lec: `403`, Lang: `en`)
+### Chunk 4: `c_software_l521_s28` (Course 5, Lec: `521`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Unstructured P2P • Unstructured P2P organizes the overlay network as a random graph. • Each node knows about a subset of nodes, its “neighbors”. • Neighbors are chosen in different ways: physically close nodes, nodes that joined at about the same time, etc. - • Data items are randomly mapped to some node in the system & lookup is random, unlike the structured lookup in Chord.
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+unstructured p2p • unstructured p2p organizes the overlay network as a random graph. • each node knows about a subset of nodes, its “neighbors”. • neighbors are chosen in different ways: physically close nodes, nodes that joined at about the same time, etc. - • data items are randomly mapped to some node in the system & lookup is random, unlike the structured lookup in chord.
+```
+
+### Chunk 5: `c_embedded_systems_l403_s08` (Course 4, Lec: `403`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -73,7 +87,7 @@ example of system calls system call sequence to copy the contents of one file to
 cisc vs risc feature risc cisc instruction set smaller and simpler instruction set with a focus on basic operations. instructions are typically uniform in length and complexity. larger and more diverse instruction set with complex instructions capable of performing multiple operations in a single instruction. instructions vary in length and complexity. instruction format fixed-length instruction format, often with simple encoding. variable-length instruction format, allowing for complex instructions with varying lengths. instruction execution instructions typically execute in a single clock cycle (fast execution time). some instructions may require multiple clock cycles to execute, depending on their complexity (longer execution time). pipeline complexity simple pipeline structure with few stages. complex pipeline structure with multiple stages, including instruction decoding, execution, and completion. memory access separate load/store instructions for accessing memory. memory access instructions may be part of complex instructions, allowing operations to be performed directly on memory.
 ```
 
-### Chunk 5: `c_os_l212_s23` (Course 2, Lec: `212`, Lang: `en`)
+### Chunk 6: `c_os_l212_s23` (Course 2, Lec: `212`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -87,7 +101,7 @@ cisc vs risc feature risc cisc instruction set smaller and simpler instruction s
 disk management low-level formatting, or physical formatting — dividing a disk into sectors that the disk controller can read and write. to use a disk to hold files, the operating system still needs to record its own data structures on the disk. z partition the disk into one or more groups of cylinders. z logical formatting or “making a file system”. boot block initializes system. z the bootstrap is stored in rom. z bootstrap loader program. methods such as sector sparing used to handle bad blocks.
 ```
 
-### Chunk 6: `c_os_l211_s25` (Course 2, Lec: `211`, Lang: `en`)
+### Chunk 7: `c_os_l211_s25` (Course 2, Lec: `211`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -101,7 +115,7 @@ disk management low-level formatting, or physical formatting — dividing a disk
 indexed allocation – mapping (cont.) two-level index (maximum file size is 5123) q1 r1 q1 = displacement into outer-index r1 is used as follows: q2 r2 q2 = displacement into block of index table r2 displacement into block of file:
 ```
 
-### Chunk 7: `c_os_l207_s30` (Course 2, Lec: `207`, Lang: `en`)
+### Chunk 8: `c_os_l207_s30` (Course 2, Lec: `207`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -115,7 +129,21 @@ indexed allocation – mapping (cont.) two-level index (maximum file size is 512
 example of banker’s algorithm 5 processes p0 through p4; 3 resource types: a (10 instances), b (5instances), and c (7 instances) snapshot at time t0: allocation max available a b c a b c a b c p0 p1 p2 p3 p4
 ```
 
-### Chunk 8: `c_os_l206_s19` (Course 2, Lec: `206`, Lang: `en`)
+### Chunk 9: `c_software_l521_s18` (Course 5, Lec: `521`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Multitiered Architectures (3 Tier Architecture) Figure 2-6. An example of a server acting as client.
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+multitiered architectures (3 tier architecture) figure 2-6. an example of a server acting as client.
+```
+
+### Chunk 10: `c_os_l206_s19` (Course 2, Lec: `206`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -129,35 +157,63 @@ example of banker’s algorithm 5 processes p0 through p4; 3 resource types: a (
 semaphore as general synchronization tool counting semaphore – integer value can range over an unrestricted domain binary semaphore – integer value can range only between 0 and 1; can be simpler to implement z also known as mutex locks can implement a counting semaphore s as a binary semaphore provides mutual exclusion semaphore mutex; // initialized to 1 do { wait (mutex); // critical section signal (mutex); // remainder section } while (true);
 ```
 
-### Chunk 9: `c_software_l509_s27` (Course 5, Lec: `509`, Lang: `en`)
+### Chunk 11: `c_software_l502_s08` (Course 5, Lec: `502`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-Example (continue)-code • The attacker abuses this script by manipulating the GET request with the following payload (input) : • The shell_exec function executes the following OS command: ping -n 3 8.8.8.8&dir. • The & symbol in Windows separates OS commands.
+What is a functional requirement? A functional requirement describes a function/service that the software is to execute/provide. Sometimes known as capability or feature.
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-example (continue)-code • the attacker abuses this script by manipulating the get request with the following payload (input) : • the shell_exec function executes the following os command: ping -n 3 8.8.8.8&dir. • the & symbol in windows separates os commands.
+what is a functional requirement? a functional requirement describes a function/service that the software is to execute/provide. sometimes known as capability or feature.
 ```
 
-### Chunk 10: `c_software_l503_s16` (Course 5, Lec: `503`, Lang: `en`)
+### Chunk 12: `c_software_l521_s26` (Course 5, Lec: `521`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-5. Revenue Streams (R$) – Your revenue sources • Asset sale • Usage fee • Subscription fees • Lending / Renting / Leasing • Licensing • Brokerage fees • Advertising Canvas 5- Revenue Streams (R$)
+Characteristics of DHT • Scalable – to thousands, even millions of network nodes • Search time increases more slowly than size; usually Ο(log(N)) • Fault tolerant – able to re-organize itself when nodes fail
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-5. revenue streams (r$) – your revenue sources asset sale usage fee subscription fees lending / renting / leasing licensing brokerage fees advertising canvas 5- revenue streams (r$)
+characteristics of dht • scalable – to thousands, even millions of network nodes • search time increases more slowly than size; usually Ο(log(n)) • fault tolerant – able to re-organize itself when nodes fail
 ```
 
-### Chunk 11: `c_os_l205_s33` (Course 2, Lec: `205`, Lang: `en`)
+### Chunk 13: `c_software_l509_s50` (Course 5, Lec: `509`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+12. Javascript == and === signs • In this example: 0 == ‘0’ • the == operator considers the string to be integer, because it will make the two values the same type prior to comparing. • This can lead to all sorts of problems that are difficult to track down. • https://www.dummies.com/web-design-developm ent/javascript/10-common-javascript-bugs-and-ho w-to-avoid-them/
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+12. javascript == and === signs • in this example: • the == operator considers the string to be integer, because it will make the two values the same type prior to comparing. • this can lead to all sorts of problems that are difficult to track down. ent/javascript/10-common-javascript-bugs-and-ho w-to-avoid-them/
+```
+
+### Chunk 14: `c_software_l514_s28` (Course 5, Lec: `514`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Sprint Review Meeting  Team presents what it accomplished during the sprint  Typically takes the form of a demo of new features or underlying architecture  Informal  2-hour prep time rule  Participants  Customers  Management  Product Owner  Other engineers
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+sprint review meeting team presents what it accomplished during the sprint typically takes the form of a demo of new features or underlying architecture informal 2-hour prep time rule participants customers management product owner other engineers
+```
+
+### Chunk 15: `c_os_l205_s33` (Course 2, Lec: `205`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -171,21 +227,21 @@ example (continue)-code • the attacker abuses this script by manipulating the 
 numa and cpu scheduling (figure 5.9)
 ```
 
-### Chunk 12: `c_software_l504_s54` (Course 5, Lec: `504`, Lang: `en`)
+### Chunk 16: `c_software_l515_s85` (Course 5, Lec: `515`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-STRUCTURAL Diagram 10 of 10 10. UML Deployment Diagram: Concept & Scope Bridging logical software architecture to physical cloud, VM, and hardware topology Definition & Physical Reality Core Node Types & Links The Deployment Diagram models the run-time architecture of physical and virtual ٠ Device Node (<>): Physical hardware machines (bare-metal rack servers, Cisco hardware systems. It maps logical software components and compiled binaries load balancers, edge loT sensors). (Artifacts) directly to processing nodes, containers, and network communication ٠ Execution Environment (<>): Software platform harnesses running inside nodes paths. (JVM, NodeJS, Kubernetes worker nodes, Docker daemons). Sparx Systems EU specifies: “With the deployment diagram, we build a bridge ٠ Communication Paths: Network connections labeled with protocols, ports, and between abstract components and their physical distribution. The artifact is used as encryption (TLS 1.3 / 443). the link: the physical manifestation of logical components." UML Reference Masterclass ٠ Sparx Systems EU Curriculum slide 54 of 50
+Key points Requirements for a software system set out what the system should do and define constraints on its operation and implementation. Functional requirements are statements of the services that the system must provide or are descriptions of how some computations must be carried out. Non-functional requirements often constrain the system being developed and the development process being used. They often relate to the emergent properties of the system and therefore apply to the system as a whole. Chapter 4 Requirements Engineering 85 30/10/2014
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-structural diagram 10 of 10 10. uml deployment diagram: concept & scope bridging logical software architecture to physical cloud, vm, and hardware topology definition & physical reality core node types & links the deployment diagram models the run-time architecture of physical and virtual 0 device node (<>): physical hardware machines (bare-metal rack servers, cisco hardware systems. it maps logical software components and compiled binaries load balancers, edge lot sensors). (artifacts) directly to processing nodes, containers, and network communication 0 execution environment (<>): software platform harnesses running inside nodes paths. (jvm, nodejs, kubernetes worker nodes, docker daemons). sparx systems eu specifies: “with the deployment diagram, we build a bridge 0 communication paths: network connections labeled with protocols, ports, and between abstract components and their physical distribution. the artifact is used as encryption (tls 1.3 / 443). the link: the physical manifestation of logical components." uml reference masterclass 0 sparx systems eu curriculum slide 54 of 50
+key points requirements for a software system set out what the system should do and define constraints on its operation and implementation. functional requirements are statements of the services that the system must provide or are descriptions of how some computations must be carried out. non-functional requirements often constrain the system being developed and the development process being used. they often relate to the emergent properties of the system and therefore apply to the system as a whole.
 ```
 
-### Chunk 13: `c_software_l510_s85` (Course 5, Lec: `510`, Lang: `en`)
+### Chunk 17: `c_software_l510_s85` (Course 5, Lec: `510`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -199,7 +255,7 @@ Unit Testing - 85 Unit testing frameworks 3. JUnit: It is an open-source framewo
 unit testing - 85 unit testing frameworks junit: it is an open-source framework for testing java-based applications and is compatible with almost all ides. it supports test-driven development, “first testing, then coding”. key features: it implements test-driven development. allows easy integration with build tools like gradle, maven, and more. compatible with all popular ides. has a simple framework for writing automated tests and self-verifying tests. testng: it is an nunit and junit-inspired testing framework but comes with some new functionalities. it was designed to overcome junit’s limitations and is more reliable and robust. it covers all categories of testing—functional, end-to-end, etc. key features: easy to understand annotations and grouping of test cases. supports data-driven testing and generates detailed html reports. supported by various tools like maven, eclipse, and more. allows developers to set priorities for unit tests and run parallel tests.
 ```
 
-### Chunk 14: `c_os_l202_s29` (Course 2, Lec: `202`, Lang: `en`)
+### Chunk 18: `c_os_l202_s29` (Course 2, Lec: `202`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -213,7 +269,7 @@ unit testing - 85 unit testing frameworks junit: it is an open-source framework 
 simple structure ms-dos – written to provide the most functionality in the least space z not divided into modules z although ms-dos has some structure, its interfaces and levels of functionality are not well separated
 ```
 
-### Chunk 15: `c_os_l202_s25` (Course 2, Lec: `202`, Lang: `en`)
+### Chunk 19: `c_os_l202_s25` (Course 2, Lec: `202`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -227,7 +283,7 @@ simple structure ms-dos – written to provide the most functionality in the lea
 system programs provide a convenient environment for program development and execution z some of them are simply user interfaces to system calls; others are considerably more complex file management - create, delete, copy, rename, print, dump, list, and generally manipulate files and directories status information z some ask the system for info - date, time, amount of available memory, disk space, number of users z others provide detailed performance, logging, and debugging information z typically, these programs format and print the output to the terminal or other output devices z some systems implement a registry - used to store and retrieve configuration information
 ```
 
-### Chunk 16: `c_os_l206_s01` (Course 2, Lec: `206`, Lang: `en`)
+### Chunk 20: `c_os_l206_s01` (Course 2, Lec: `206`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -241,7 +297,7 @@ Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition,
 operating system concepts – 8th edition, chapter 6: process synchronization
 ```
 
-### Chunk 17: `c_os_l211_s12` (Course 2, Lec: `211`, Lang: `en`)
+### Chunk 21: `c_os_l211_s12` (Course 2, Lec: `211`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -255,7 +311,7 @@ operating system concepts – 8th edition, chapter 6: process synchronization
 allocation methods an allocation method refers to how disk blocks are allocated for files: contiguous allocation linked allocation indexed allocation
 ```
 
-### Chunk 18: `c_os_l211_s45` (Course 2, Lec: `211`, Lang: `en`)
+### Chunk 22: `c_os_l211_s45` (Course 2, Lec: `211`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -269,7 +325,7 @@ allocation methods an allocation method refers to how disk blocks are allocated 
 nfs mount protocol establishes initial logical connection between server and client mount operation includes name of remote directory to be mounted and name of server machine storing it z mount request is mapped to corresponding rpc and forwarded to mount server running on server machine z export list – specifies local file systems that server exports for mounting, along with names of machines that are permitted to mount them following a mount request that conforms to its export list, the server returns a file handle—a key for further accesses file handle – a file-system identifier, and an inode number to identify the mounted directory within the exported file system the mount operation changes only the user’s view and does not affect the server side
 ```
 
-### Chunk 19: `c_software_l512_s98` (Course 5, Lec: `512`, Lang: `en`)
+### Chunk 23: `c_software_l512_s98` (Course 5, Lec: `512`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -283,21 +339,21 @@ Putting it all together Order Product Invoice Salesman ccn salary User uid pass 
 putting it all together order product invoice salesman ccn salary user uid pass name oid placed _on iid paid _on qty pid price customer update invoice #1234 to paid
 ```
 
-### Chunk 20: `c_software_l505_s17` (Course 5, Lec: `505`, Lang: `en`)
+### Chunk 24: `c_software_l516_s22` (Course 5, Lec: `516`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-Modal Pane 1- Show only one page, with no other navigation options, until the user finishes the current task Description 1- the application reached a state which it shouldn’t or can’t proceed without input from the user When to Use? - Forces User to take action and can’t ignore it - When that’s done, he gets sent back to where he was before. Why to Use?
+Sequence diagram for Transfer Data Chapter 5 System Modeling 22 P: PatientInfo login ( ) D: Mentcare-DB AS: Authorization authorization [sendInfo] [sendSummary] Medical Receptionist PRS ok updateInfo( ) updatePRS (UID ) update (PID) update OK Message (OK) summarize (UID ) authorize (TF, UID) authorization authorize (TF, UID) :summary update (PID) UpdateSummary( ) logout () alt update OK Message (OK) 30/10/2014
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-modal pane 1- show only one page, with no other navigation options, until the user finishes the current task description 1- the application reached a state which it shouldn’t or can’t proceed without input from the user when to use? - forces user to take action and can’t ignore it - when that’s done, he gets sent back to where he was before. why to use?
+sequence diagram for transfer data p: patientinfo login ( ) d: mentcare-db as: authorization authorization [sendinfo] [sendsummary] medical receptionist prs ok updateinfo( ) updateprs (uid ) update (pid) update ok message (ok) summarize (uid ) authorize (tf, uid) authorization authorize (tf, uid) :summary update (pid) updatesummary( ) logout () alt update ok message (ok)
 ```
 
-### Chunk 21: `c_os_l202_s16` (Course 2, Lec: `202`, Lang: `en`)
+### Chunk 25: `c_os_l202_s16` (Course 2, Lec: `202`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -311,21 +367,21 @@ modal pane 1- show only one page, with no other navigation options, until the us
 api – system call – os relationship
 ```
 
-### Chunk 22: `c_software_l503_s52` (Course 5, Lec: `503`, Lang: `en`)
+### Chunk 26: `c_software_l515_s18` (Course 5, Lec: `515`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-5- Bait and Hoot 💧Bait and Hoot another form of free business model 💧 Customers start as Free user and then encourage to make purchases 💧Gillette sold razor handles at steep discount or even for free, to create demand on disposable blades
+Requirements completeness and consistency In principle, requirements should be both complete and consistent. Complete They should include descriptions of all facilities required. Consistent There should be no conflicts or contradictions in the descriptions of the system facilities. In practice, because of system and environmental complexity, it is impossible to produce a complete and consistent requirements document. Chapter 4 Requirements Engineering 18 30/10/2014
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-5- bait and hoot 💧bait and hoot another form of free business model customers start as free user and then encourage to make purchases 💧gillette sold razor handles at steep discount or even for free, to create demand on disposable blades
+requirements completeness and consistency in principle, requirements should be both complete and consistent. complete they should include descriptions of all facilities required. consistent there should be no conflicts or contradictions in the descriptions of the system facilities. in practice, because of system and environmental complexity, it is impossible to produce a complete and consistent requirements document.
 ```
 
-### Chunk 23: `c_os_l210_s08` (Course 2, Lec: `210`, Lang: `en`)
+### Chunk 27: `c_os_l210_s08` (Course 2, Lec: `210`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
@@ -339,100 +395,44 @@ api – system call – os relationship
 open files several pieces of data are needed to manage open files: z file pointer: pointer to last read/write location, per process that has the file open z file-open count: counter of number of times a file is open – to allow removal of data from open-file table when last processes closes it z disk location of the file: cache of data access information z access rights: per-process access mode information
 ```
 
-### Chunk 24: `c_software_l508_s15` (Course 5, Lec: `508`, Lang: `en`)
+### Chunk 28: `c_software_l520_s27` (Course 5, Lec: `520`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-The "Quality" Requirements While functional requirements explain what the system does, Non-Functional Requirements specify how well it performs. An app can have every requested button, but if it takes 30 seconds to load a page or crashes when 100 people visit at once, the software is useless. The Four Core Pillars • Speed & Responsiveness: How many milliseconds can an action take before the user feels delayed? • Reliability & Uptime: What percentage of the year must the service remain available without crashing? • Data Security: How is private personal and health information shielded from unauthorized access? • Scalability: Can the application handle sudden spikes in patient volume smoothly? Non-Functional Requirements
+27 ©Ian Sommerville 2004 Software Engineering 7th edition Chapter 11 Slide Sub-systems and modules l A sub-system is a system in its own right whose operation is independent of the services provided by other sub-systems. l A module is a system component that provides services to other components but would not normally be considered as a separate system.
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-the "quality" requirements while functional requirements explain what the system does, non-functional requirements specify how well it performs. an app can have every requested button, but if it takes 30 seconds to load a page or crashes when 100 people visit at once, the software is useless. the four core pillars • speed & responsiveness: how many milliseconds can an action take before the user feels delayed? • reliability & uptime: what percentage of the year must the service remain available without crashing? • data security: how is private personal and health information shielded from unauthorized access? • scalability: can the application handle sudden spikes in patient volume smoothly? non-functional requirements
+sub-systems and modules a sub-system is a system in its own right whose operation is independent of the services provided by other sub-systems. a module is a system component that provides services to other components but would not normally be considered as a separate system.
 ```
 
-### Chunk 25: `c_software_l510_s79` (Course 5, Lec: `510`, Lang: `en`)
+### Chunk 29: `c_software_l518_s34` (Course 5, Lec: `518`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-Case Study: Online Courses Learning Website (Test Cases) Passed/Fail ed Actual Output Expected Result Scenario Description ID <<based on application run>> <<based on application run>> Course Found “Math- By [x]” • Register a Teacher X • “X” creates new course “Math” • search for course named “Math” 1 <<based on application run>> <<based on application run>> NOT FOUND • Register a Teacher X • “X” creates new course “Math” • search for course named “OS” 2 <<based on application run>> <<based on application run>> -Not Allowed Access - Redirect to “Payment Page” • Register a Teacher X •Register a student “Y” • “X” creates new course “Math” – Paid Course with 10$ cost. • student “Y” searched for course “Math” •Student “Y” tries to view course videos (without paying for it) 3
+34 ©Ian Sommerville 2004 Software Engineering 7th edition Chapter 22 Slide Arguments against formal methods l Require specialised notations that cannot be understood by domain experts. l Very expensive to develop a specification and even more expensive to show that a program meets that specification. l It may be possible to reach the same level of confidence in a program more cheaply using other V & V techniques.
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-case study: online courses learning website (test cases) passed/fail ed actual output expected result scenario description id <<based on application run>> <<based on application run>> course found “math- by [x]” • register a teacher x • “x” creates new course “math” • search for course named “math” <<based on application run>> <<based on application run>> not found • register a teacher x • “x” creates new course “math” • search for course named “os” <<based on application run>> <<based on application run>> -not allowed access - redirect to “payment page” • register a teacher x •register a student “y” • “x” creates new course “math” – paid course with 10$ cost. • student “y” searched for course “math” •student “y” tries to view course videos (without paying for it)
+arguments against formal methods require specialised notations that cannot be understood by domain experts. very expensive to develop a specification and even more expensive to show that a program meets that specification. it may be possible to reach the same level of confidence in a program more cheaply using other v & v techniques.
 ```
 
-### Chunk 26: `c_os_l211_s16` (Course 2, Lec: `211`, Lang: `en`)
+### Chunk 30: `c_software_l502_s59` (Course 5, Lec: `502`, Lang: `en`)
 
 - **Original Slide Text (Anonymized)**:
 
 ```text
-11.16 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Extent-Based Systems  Many newer file systems (I.e. Veritas File System) use a modified contiguous allocation scheme  Extent-based file systems allocate disk blocks in extents  An extent is a contiguous block of disks z Extents are allocated for file allocation z A file consists of one or more extents.
+How to do a competitive analysis 5. Use a SWOT analysis Competitive intelligence will make up a significant part of your competitor analysis framework, but once you’ve gathered your information, you can turn the focus back to your company. A SWOT analysis helps you identify your company’s strengths and weaknesses. It also helps turn weaknesses into opportunities and assess threats you face based on your competition. During a SWOT analysis, ask yourself: ● What do we do well? ● What could we improve? ● Are there market gaps in our services? ● What new market trends are on the horizon? Tip: Your research from the previous steps in the competitive analysis will help you answer these questions and fill in your SWOT analysis. You can visually present your findings in a SWOT matrix, which is a four-box chart divided by category. https://asana.com/resources/competitive-analysis-example
 ```
 
 - **Cleaned & Normalized Chunk**:
 
 ```text
-extent-based systems many newer file systems (i.e. veritas file system) use a modified contiguous allocation scheme extent-based file systems allocate disk blocks in extents an extent is a contiguous block of disks z extents are allocated for file allocation z a file consists of one or more extents.
-```
-
-### Chunk 27: `c_software_l511_s26` (Course 5, Lec: `511`, Lang: `en`)
-
-- **Original Slide Text (Anonymized)**:
-
-```text
-Builder Example 1- Fast Food — p2 “FOUNDATION Customer Cashier Restaurant crew client director builder Order kid's meal Build Build Build Build (Set meal
-```
-
-- **Cleaned & Normalized Chunk**:
-
-```text
-builder example 1- fast food — p2 “foundation customer cashier restaurant crew client director builder order kid's meal build build build build (set meal
-```
-
-### Chunk 28: `c_software_l504_s51` (Course 5, Lec: `504`, Lang: `en`)
-
-- **Original Slide Text (Anonymized)**:
-
-```text
-Best Practices x] Confusing Components with Physical Nodes Labeling a component box as “Linux Server” or “AWS Cloud”. Hardware servers are Nodes in Deployment diagrams; components are logical software units. x] Ignoring Ports on Complex Boundaries Attaching 20 interface lollipops haphazardly across a component border rather than grouping related contracts onto designated boundary Ports. slide 51 of 50 ANTI-PATTERNS Component: Common Mistakes & Pitfalls Treating components as classes, direct coupling, and missing interface contracts ‎Direct Component-to-Component Coupling‏ زف ‎Connecting two component boxes with a raw solid association line without an interface. ‎Components must strictly interact through explicit Provided/Required interfaces! ‎Treating Small Classes as Components‏ زف ‎Creating a component for every small utility class (e.g., DateFormatterComponent).‏ ‎Components are coarse-grained, independently deployable units.‏ ‎UML Reference Masterclass ٠ Sparx Systems EU Curriculum
-```
-
-- **Cleaned & Normalized Chunk**:
-
-```text
-best practices x] confusing components with physical nodes labeling a component box as “linux server” or “aws cloud”. hardware servers are nodes in deployment diagrams; components are logical software units. x] ignoring ports on complex boundaries attaching 20 interface lollipops haphazardly across a component border rather than grouping related contracts onto designated boundary ports. slide 51 of 50 anti-patterns component: common mistakes & pitfalls treating components as classes, direct coupling, and missing interface contracts ‎direct component-to-component coupling‏ زف ‎connecting two component boxes with a raw solid association line without an interface. ‎components must strictly interact through explicit provided/required interfaces! ‎treating small classes as components‏ زف ‎creating a component for every small utility class (e.g., dateformattercomponent).‏ ‎components are coarse-grained, independently deployable units.‏ ‎uml reference masterclass 0 sparx systems eu curriculum
-```
-
-### Chunk 29: `c_embedded_systems_l403_s14` (Course 4, Lec: `403`, Lang: `en`)
-
-- **Original Slide Text (Anonymized)**:
-
-```text
-14 Microprocessor vs Microcontroller 1. Integrated Components – Microprocessors:  They are standalone processing units that require external components such as memory, input/output peripherals, and additional support chips to function as a complete system. – Microcontrollers: • They integrate the CPU, memory (RAM and ROM/Flash), input/output ports, timers, and other peripherals into a single chip. • They are designed as self-contained systems, requiring minimal external components. 2. Functionality: – Microprocessors: • They are general-purpose computing devices used for a wide range of applications, from personal computers and servers to embedded systems. • They are highly flexible and capable of running various software applications. – Microcontrollers: • They are specialized for specific tasks and embedded applications. • They are typically used in embedded systems where real-time processing, low power consumption, and cost-effectiveness are critical factors.
-```
-
-- **Cleaned & Normalized Chunk**:
-
-```text
-microprocessor vs microcontroller 1. integrated components – microprocessors: they are standalone processing units that require external components such as memory, input/output peripherals, and additional support chips to function as a complete system. – microcontrollers: • they integrate the cpu, memory (ram and rom/flash), input/output ports, timers, and other peripherals into a single chip. • they are designed as self-contained systems, requiring minimal external components. 2. functionality: – microprocessors: they are general-purpose computing devices used for a wide range of applications, from personal computers and servers to embedded systems. they are highly flexible and capable of running various software applications. – microcontrollers: they are specialized for specific tasks and embedded applications. they are typically used in embedded systems where real-time processing, low power consumption, and cost-effectiveness are critical factors.
-```
-
-### Chunk 30: `c_os_l201_s15` (Course 2, Lec: `201`, Lang: `en`)
-
-- **Original Slide Text (Anonymized)**:
-
-```text
-1.15 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition I/O Structure  After I/O starts, control returns to user program only upon I/O completion z Wait instruction idles the CPU until the next interrupt z Wait loop (contention for memory access) z At most one I/O request is outstanding at a time, no simultaneous I/O processing  After I/O starts, control returns to user program without waiting for I/O completion z System call – request to the operating system to allow user to wait for I/O completion z Device-status table contains entry for each I/O device indicating its type, address, and state z Operating system indexes into I/O device table to determine device status and to modify table entry to include interrupt
-```
-
-- **Cleaned & Normalized Chunk**:
-
-```text
-i/o structure after i/o starts, control returns to user program only upon i/o completion z wait instruction idles the cpu until the next interrupt z wait loop (contention for memory access) z at most one i/o request is outstanding at a time, no simultaneous i/o processing after i/o starts, control returns to user program without waiting for i/o completion z system call – request to the operating system to allow user to wait for i/o completion z device-status table contains entry for each i/o device indicating its type, address, and state z operating system indexes into i/o device table to determine device status and to modify table entry to include interrupt
+how to do a competitive analysis 5. use a swot analysis competitive intelligence will make up a significant part of your competitor analysis framework, but once you’ve gathered your information, you can turn the focus back to your company. a swot analysis helps you identify your company’s strengths and weaknesses. it also helps turn weaknesses into opportunities and assess threats you face based on your competition. during a swot analysis, ask yourself: what do we do well? what could we improve? are there market gaps in our services? what new market trends are on the horizon? tip: your research from the previous steps in the competitive analysis will help you answer these questions and fill in your swot analysis. you can visually present your findings in a swot matrix, which is a four-box chart divided by category.
 ```

@@ -245,3 +245,41 @@ def test_smooth_lecture_pair_scores_respects_lecture_boundaries() -> None:
     assert out[4] == pytest.approx(0.99)
     assert out[5] == pytest.approx(0.01)
     assert out[0] != pytest.approx(0.9)
+
+
+def test_smoothing_keeps_other_local_and_raw_fallback_guard() -> None:
+    """Smoothing keeps 'other' local to each slide and guards confident raw domain scores."""
+    import numpy as np
+
+    from ml_core.topics.predict import select_predictions_from_pair_scores, smooth_lecture_pair_scores
+
+    d1, d2, d3 = Topic(1, 10, "Topic A"), Topic(2, 10, "Topic B"), Topic(3, 10, "Topic C")
+    other = Topic(4, 10, "other")
+    topics = [d1, d2, d3, other]
+    chunks = [
+        Chunk("c0", 10, 101, "outline slide", slide_no=1),
+        Chunk("c1", 10, 101, "strong domain slide", slide_no=2),
+    ]
+    pairs = [(c, t) for c in chunks for t in topics]
+    g = np.array([0, 0, 0, 0, 1, 1, 1, 1])
+    # c0 is clearly 'other'; c1 has strong raw domain score (0.80) that L1 shrinks < 0.70.
+    probs = np.array([0.15, 0.10, 0.05, 0.90, 0.80, 0.60, 0.50, 0.45])
+
+    smoothed = smooth_lecture_pair_scores(
+        chunks, g, pairs, probs, smoothing_alpha=0.5, neighbor_weight=0.7, normalize_domain_probs=True
+    )
+    assert smoothed[3] == pytest.approx(0.90)
+    assert smoothed[7] == pytest.approx(0.45)
+
+    preds = select_predictions_from_pair_scores(
+        chunks,
+        g,
+        pairs,
+        probs,
+        other_threshold=0.70,
+        smoothing_alpha=0.5,
+        neighbor_weight=0.7,
+        normalize_domain_probs=True,
+    )
+    assert preds[0].topic_id == 4
+    assert preds[1].topic_id == 1

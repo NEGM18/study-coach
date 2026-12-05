@@ -58,6 +58,44 @@ RANK_SIGNAL_NAMES = (
     "token_overlap_ratio",
     "keyword_hit_ratio",
 )
+LIGATURE_TABLE = str.maketrans(
+    {"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl"}
+)
+OTHER_INDICATOR_PHRASES = (
+    "topics covered",
+    "outline",
+    "agenda",
+    "objectives",
+    "references",
+    "thank you",
+    "the end",
+    "end of chapter",
+    "end of lecture",
+    "grading",
+    "syllabus",
+    "office hours",
+    "table of contents",
+    "material sources",
+    "slides material",
+    "any questions",
+    "image sources",
+)
+CHAPTER_TITLE_PATTERN = re.compile(r"^(?:chapter|lecture|module|part)\s+\d+")
+
+
+def _normalize_topic_text(text: str) -> str:
+    """Normalize text for TopicPairwiseFeaturizer while unfolding PDF ligatures."""
+    return normalize_for_training(text.translate(LIGATURE_TABLE))
+
+
+def _compute_other_indicator_scores(chunk_norm: str) -> tuple[float, float]:
+    """Compute bounded structural admin/outline cue score and short-slide flag."""
+    wc = len(chunk_norm.split())
+    phrase_hits = sum(1 for phrase in OTHER_INDICATOR_PHRASES if phrase in chunk_norm)
+    is_chap_title = 1.0 if (wc <= 10 and CHAPTER_TITLE_PATTERN.match(chunk_norm)) else 0.0
+    other_cue = min(1.0, (phrase_hits + is_chap_title) / 2.0)
+    short_flag = 1.0 if wc <= 12 else 0.0
+    return other_cue, short_flag
 
 
 def extract_keywords_map(config: dict[str, Any] | None) -> dict[str, list[str]]:
@@ -74,7 +112,7 @@ def build_topic_document(topic: Topic, keywords_map: dict[str, list[str]] | None
     if keywords_map:
         kw_list = keywords_map.get(topic.name.strip().lower(), [])
     raw = f"{topic.name} {topic.description} {' '.join(kw_list)}"
-    return normalize_for_training(raw)
+    return _normalize_topic_text(raw)
 
 
 def _tokenize_content(norm_text: str) -> list[str]:
@@ -92,6 +130,14 @@ def _row_cosine(a: Any, b: Any) -> np.ndarray:
     return np.sum(a * b, axis=1)
 
 
+def _has_keyword_match(chunk_norm: str, keyword: str) -> bool:
+    """Check word-boundary keyword match (allowing simple plural for >3 char terms)."""
+    escaped = re.escape(keyword)
+    if len(keyword) <= 3:
+        return bool(re.search(rf"(?<!\w){escaped}(?!\w)", chunk_norm))
+    return bool(re.search(rf"(?<!\w){escaped}(?:s|es)?(?!\w)", chunk_norm))
+
+
 def _compute_lexical_metrics(
     chunk_norm: str,
     chunk_tokens: set[str],
@@ -100,24 +146,24 @@ def _compute_lexical_metrics(
     topic_norm: str,
     topic_keywords: list[str],
 ) -> tuple[float, float, float, float, float, float]:
-    """Compute bounded lexical, title, bigram, and keyword hit ratios."""
+    """Compute bounded lexical, title, bigram, and word-boundary keyword hit ratios."""
     t_tokens = set(_tokenize_content(topic_norm))
     overlap = len(chunk_tokens & t_tokens)
     t_recall = overlap / max(1, len(t_tokens))
     c_prec = overlap / max(1, len(chunk_tokens))
 
-    title_tokens = set(_tokenize_content(normalize_for_training(topic.name)))
+    title_tokens = set(_tokenize_content(_normalize_topic_text(topic.name)))
     title_rec = len(chunk_tokens & title_tokens) / max(1, len(title_tokens))
 
     t_bigrams = _bigrams(_tokenize_content(topic_norm))
     bg_rec = len(chunk_bigrams & t_bigrams) / max(1, len(t_bigrams)) if t_bigrams else 0.0
 
-    norm_kws = [normalize_for_training(kw) for kw in topic_keywords if kw.strip()]
-    kw_hits = sum(1 for kw in norm_kws if kw in chunk_norm)
+    norm_kws = [_normalize_topic_text(kw) for kw in topic_keywords if kw.strip()]
+    kw_hits = sum(1 for kw in norm_kws if kw and _has_keyword_match(chunk_norm, kw))
     kw_ratio = kw_hits / max(1, len(norm_kws)) if norm_kws else 0.0
 
-    phrase_terms = [kw for kw in norm_kws if " " in kw] + [normalize_for_training(topic.name)]
-    phrase_hits = sum(1 for p in phrase_terms if p and p != "other" and p in chunk_norm)
+    phrase_terms = [kw for kw in norm_kws if " " in kw] + [_normalize_topic_text(topic.name)]
+    phrase_hits = sum(1 for p in phrase_terms if p and p != "other" and _has_keyword_match(chunk_norm, p))
     phrase_score = min(phrase_hits, 5) / 5.0
     return t_recall, c_prec, title_rec, bg_rec, kw_ratio, phrase_score
 
@@ -220,11 +266,15 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
             "domain_max_word_cos",
             "domain_max_kw_hit",
             "is_other_and_low_domain",
+            "other_cue_score",
+            "is_other_and_cue",
+            "is_other_and_short",
+            "is_domain_and_other_cue",
         ]
         sigs = list(RANK_SIGNAL_NAMES)
         if self.use_e5_embeddings:
-            base.extend(["e5_cos", "e5_title_cos", "domain_max_e5_cos", "is_other_and_low_e5"])
-            sigs.extend(["e5_cos", "e5_title_cos"])
+            base.extend(["e5_cos", "e5_title_cos", "e5_desc_cos", "domain_max_e5_cos", "is_other_and_low_e5"])
+            sigs.extend(["e5_cos", "e5_title_cos", "e5_desc_cos"])
         rel = [
             f"{s}_{sfx}"
             for s in sigs
@@ -244,9 +294,9 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
 
     def fit(self, chunks: list[Chunk], topics: list[Topic]) -> "TopicPairwiseFeaturizer":
         """Fit TF-IDF and SVD ONLY on training chunk texts and static syllabus descriptions."""
-        chunk_docs = [normalize_for_training(c.text) for c in chunks]
+        chunk_docs = [_normalize_topic_text(c.text) for c in chunks]
         topic_docs = [build_topic_document(t, self.keywords_map) for t in topics]
-        title_docs = [normalize_for_training(t.name) for t in topics]
+        title_docs = [_normalize_topic_text(t.name) for t in topics]
         corpus = chunk_docs + topic_docs
 
         self._word_vec = TfidfVectorizer(
@@ -326,14 +376,15 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         if not pairs:
             return np.zeros((0, len(self.feature_names_)), dtype=np.float64), np.zeros(0), []
 
-        chunk_norms = [normalize_for_training(c.text) for c in chunks]
+        chunk_norms = [_normalize_topic_text(c.text) for c in chunks]
         topic_list = list(unique_topics.values())
         t_idx = {t.topic_id: i for i, t in enumerate(topic_list)}
         t_norms = [build_topic_document(t, self.keywords_map) for t in topic_list]
-        t_titles = [normalize_for_training(t.name) for t in topic_list]
+        t_titles = [_normalize_topic_text(t.name) for t in topic_list]
+        t_descs = [_normalize_topic_text(f"{t.name}: {t.description}") for t in topic_list]
 
         w_sim, ch_sim, ti_sim, sv_sim = self._compute_tfidf_svd_sims(chunk_norms, t_norms, t_titles)
-        e5_sims = self._encode_e5_sims(chunk_norms, t_norms, t_titles)
+        e5_sims = self._encode_e5_sims(chunk_norms, t_norms, t_titles, t_descs)
         rows = self._assemble_rows(
             chunks,
             chunk_norms,
@@ -351,8 +402,8 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         return np.asarray(rows, dtype=np.float64), chunk_group_ids, pairs
 
     def _encode_e5_sims(
-        self, chunk_norms: list[str], t_norms: list[str], t_titles: list[str]
-    ) -> tuple[np.ndarray, np.ndarray] | None:
+        self, chunk_norms: list[str], t_norms: list[str], t_titles: list[str], t_descs: list[str]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         encoder = self._load_e5_encoder()
         if encoder is None:
             return None
@@ -368,8 +419,11 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         )
         t_emb = _encode_cached_topic_queries(self.e5_model_name, tuple(t_norms))
         title_emb = _encode_cached_topic_queries(self.e5_model_name, tuple(t_titles))
-        return np.asarray(c_emb @ t_emb.T, dtype=np.float64), np.asarray(
-            c_emb @ title_emb.T, dtype=np.float64
+        desc_emb = _encode_cached_topic_queries(self.e5_model_name, tuple(t_descs))
+        return (
+            np.asarray(c_emb @ t_emb.T, dtype=np.float64),
+            np.asarray(c_emb @ title_emb.T, dtype=np.float64),
+            np.asarray(c_emb @ desc_emb.T, dtype=np.float64),
         )
 
     def _append_e5_fields(
@@ -378,9 +432,9 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         cands: list[Topic],
         t_idx: dict[int, int],
         ci: int,
-        e5_sims: tuple[np.ndarray, np.ndarray],
+        e5_sims: tuple[np.ndarray, np.ndarray, np.ndarray],
     ) -> None:
-        e5_doc_sim, e5_title_sim = e5_sims
+        e5_doc_sim, e5_title_sim, e5_desc_sim = e5_sims
         dom_e5 = [
             float(e5_doc_sim[ci, t_idx[t.topic_id]]) for t in cands if t.name.strip().lower() != "other"
         ]
@@ -393,6 +447,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
                 [
                     float(e5_doc_sim[ci, j]),
                     float(e5_title_sim[ci, j]),
+                    float(e5_desc_sim[ci, j]),
                     dmax_e5,
                     is_other * low_e5,
                 ]
@@ -405,12 +460,13 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         cands: list[Topic],
         t_idx: dict[int, int],
         t_norms: list[str],
-        sims: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray] | None],
+        sims: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, Any],
     ) -> tuple[list[list[float]], float, float]:
         w_sim, ch_sim, ti_sim, sv_sim, _ = sims
         c_tok_list = _tokenize_content(c_norm)
         c_toks, c_bgs = set(c_tok_list), _bigrams(c_tok_list)
         log_words = math.log1p(len(c_norm.split()))
+        other_cue, short_flag = _compute_other_indicator_scores(c_norm)
         raw_group: list[list[float]] = []
         domain_w: list[float] = []
         domain_kw: list[float] = []
@@ -442,6 +498,10 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
                     0.0,
                     0.0,
                     0.0,
+                    other_cue,
+                    is_other * other_cue,
+                    is_other * short_flag,
+                    (1.0 - is_other) * other_cue,
                 ]
             )
         return raw_group, max(domain_w, default=0.0), max(domain_kw, default=0.0)
@@ -455,7 +515,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         fallback_topics: list[Topic],
         t_idx: dict[int, int],
         t_norms: list[str],
-        sims: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray] | None],
+        sims: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, Any],
     ) -> list[list[float]]:
         cands = topics_by_course.get(chunk.course_id) or fallback_topics
         raw_group, dmax_w, dmax_kw = self._score_base_rows(ci, c_norm, cands, t_idx, t_norms, sims)
@@ -465,7 +525,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         e5_sims = sims[4]
         if e5_sims is not None:
             self._append_e5_fields(raw_group, cands, t_idx, ci, e5_sims)
-        sig_indices = [0, 1, 2, 3, 4, 5] + ([15, 16] if e5_sims is not None else [])
+        sig_indices = [0, 1, 2, 3, 4, 5] + ([19, 20, 21] if e5_sims is not None else [])
         return _append_relative_features(raw_group, sig_indices, len(cands))
 
     def _assemble_rows(
@@ -480,7 +540,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         ch_sim: np.ndarray,
         ti_sim: np.ndarray,
         sv_sim: np.ndarray,
-        e5_sims: tuple[np.ndarray, np.ndarray] | None,
+        e5_sims: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
     ) -> list[list[float]]:
         all_rows: list[list[float]] = []
         sims = (w_sim, ch_sim, ti_sim, sv_sim, e5_sims)

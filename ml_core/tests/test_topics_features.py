@@ -110,3 +110,35 @@ def test_e5_prefixes_batching_and_getstate_exclude_encoder(monkeypatch: pytest.M
     assert passage_calls and passage_calls[0][1] == 32 and passage_calls[0][2] is True
     assert query_calls and query_calls[0][2] is True
     features._encode_cached_topic_queries.cache_clear()
+
+
+def test_word_boundary_keywords_and_ligature_unfolding() -> None:
+    """Verify word-boundary keyword matching and PDF ligature unfolding in featurizer."""
+    from ml_core.topics.features import _has_keyword_match, _normalize_topic_text
+
+    assert _has_keyword_match("a clean software solution", "io") is False
+    assert _has_keyword_match("digital io port", "io") is True
+    assert _normalize_topic_text("software speci\ufb01cation and ﬂow") == "software specification and flow"
+
+    topics = [
+        Topic(1, 5, "IO Port", "io"),
+        Topic(2, 5, "Specs", "specification"),
+        Topic(3, 5, "other", "course outline"),
+    ]
+    kw_map = {"io port": ["io"], "specs": ["specification"]}
+    train = [
+        Chunk("t1", 5, 501, "io port register interface"),
+        Chunk("t2", 5, 502, "formal specification document"),
+        Chunk("t3", 5, 503, "syllabus outline"),
+    ]
+    feat = TopicPairwiseFeaturizer(svd_components=4, keywords_map=kw_map).fit(train, topics)
+    kw_idx = feat.feature_names_.index("keyword_hit_ratio")
+
+    probes = [
+        Chunk("p1", 5, 504, "A clean solution architecture"),
+        Chunk("p2", 5, 505, "A formal speci\ufb01cation document"),
+    ]
+    x_mat, _, pairs = feat.transform_pairs(probes, {5: topics}, topics)
+    by_pair = {(c.chunk_id, t.topic_id): float(x_mat[i, kw_idx]) for i, (c, t) in enumerate(pairs)}
+    assert by_pair[("p1", 1)] == pytest.approx(0.0)
+    assert by_pair[("p2", 2)] == pytest.approx(1.0)

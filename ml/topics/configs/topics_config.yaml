@@ -37,7 +37,7 @@ raw_courses:
     course_code: "software"
     course_id: 5
     lecture_regex: "^(\\d+)-"
-    expected_decks: 11
+    expected_decks: 20
 
 # Inter-annotator agreement settings (Issue #28, #52 / W2-18)
 num_blind_samples: 200
@@ -48,9 +48,10 @@ stub:
   threshold: 0.05
 
 v1:
-  threshold: 0.75
-  smoothing_alpha: 0.50
+  threshold: 0.00
+  smoothing_alpha: 0.75
   neighbor_weight: 0.70
+  normalize_domain_probs: true
   model_path: "ml/data/models/topics_model_v1/model.joblib"
 
 # Topic keyword extensions to enrich vocabulary for syllabus matching
@@ -186,6 +187,15 @@ keywords:
     - mutex
     - synchronization
     - lock
+    - mutual exclusion
+    - peterson
+    - busy waiting
+    - spinlock
+    - atomic
+    - test-and-set
+    - compare-and-swap
+    - bounded buffer
+    - producer-consumer
   Semaphores and Monitors:
     - semaphore
     - monitor
@@ -342,6 +352,16 @@ keywords:
     - adc
     - dac
     - pcb
+    - embedded software
+    - firmware
+    - toolchain
+    - cross-compiler
+    - compiler
+    - hardware abstraction
+    - machine code
+    - peripheral
+    - programmable
+    - microcontroller architecture
   Processor Instruction Sets and Memory Models:
     - risc
     - cisc
@@ -408,6 +428,19 @@ keywords:
     - code and fix
     - process model
     - maintenance
+    - software process
+    - process activities
+    - plan-driven
+    - incremental
+    - prototyping
+    - evolutionary
+    - v-model
+    - unified process
+    - rup
+    - reuse-oriented
+    - software evolution
+    - legacy system
+    - boehm
   Agile Methodology and Scrum:
     - agile
     - scrum
@@ -425,6 +458,22 @@ keywords:
     - moscow
     - swot
     - user story
+    - requirements engineering
+    - functional requirement
+    - non-functional requirement
+    - domain requirement
+    - user requirement
+    - system requirement
+    - stakeholder
+    - feasibility study
+    - requirements validation
+    - requirements management
+    - requirements specification
+    - traceability
+    - ethnography
+    - viewpoint
+    - interview
+    - scenario
   Business Models and Startup Financing:
     - business model
     - canvas
@@ -477,6 +526,18 @@ keywords:
     - low-level design
     - deployment pipeline
     - specification document
+    - technical documentation
+    - system documentation
+    - user documentation
+    - user manual
+    - api documentation
+    - swagger
+    - openapi
+    - high-level design
+    - architecture decision
+    - runbook
+    - release notes
+    - changelog
   Software Quality Assurance and Common Bugs:
     - cmm
     - capability maturity
@@ -492,6 +553,20 @@ keywords:
     - infinite recursion
     - array bounds
     - uninitialized
+    - quality assurance
+    - sqa
+    - software quality
+    - cmmi
+    - iso 9001
+    - code review
+    - inspection
+    - walkthrough
+    - software metric
+    - defect
+    - memory leak
+    - dangling pointer
+    - static analysis
+    - reliability
   Software Testing and Test Automation:
     - black box
     - white box
@@ -509,6 +584,26 @@ keywords:
     - xunit
     - tdd
     - assert
+    - software testing
+    - development testing
+    - component testing
+    - system testing
+    - release testing
+    - user testing
+    - regression testing
+    - performance testing
+    - stress testing
+    - test-driven development
+    - test case
+    - test plan
+    - test automation
+    - junit
+    - pytest
+    - selenium
+    - mock
+    - mutation testing
+    - path testing
+    - cyclomatic complexity
   Object-Oriented Design Patterns (GoF):
     - design pattern
     - creational
@@ -531,6 +626,21 @@ keywords:
     - entity framework
     - jpa
     - hibernate
+    - software architecture
+    - architectural design
+    - distributed architecture
+    - repository pattern
+    - pipe and filter
+    - three-tier
+    - n-tier
+    - microservices
+    - broker
+    - middleware
+    - service-oriented
+    - soa
+    - 4+1 view
+    - model-view-controller
+    - remote procedure call
   other:
     - syllabus
     - grading

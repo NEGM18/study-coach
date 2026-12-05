@@ -25,31 +25,32 @@ features:
   e5_batch_size: 32
 
 # Tuned strictly on validation split only
-other_threshold_grid: [0.0, 0.15, 0.25, 0.35, 0.45, 0.50, 0.55, 0.65, 0.75]
-smoothing_alpha_grid: [0.0, 0.10, 0.20, 0.30, 0.40, 0.50]
+other_threshold_grid: [0.0, 0.15, 0.25, 0.35, 0.45, 0.55]
+smoothing_alpha_grid: [0.0, 0.30, 0.50, 0.65, 0.75]
 neighbor_weight: 0.70
+normalize_domain_probs: true
 
 # Four candidate classifiers evaluated with identical fit-on-train-only pipeline
 models:
   random_forest:
     n_estimators: [150, 300]
-    max_depth: [8, 14, null]
-    min_samples_leaf: [1, 3]
+    max_depth: [6, 10]
+    min_samples_leaf: [20, 40]
     class_weight: ["balanced"]
   logistic_regression:
-    C: [0.1, 0.5, 1.0, 2.0, 5.0]
+    C: [0.05, 0.1, 0.25, 0.5, 1.0]
     max_iter: [1000]
-    class_weight: ["balanced"]
+    class_weight: [null, "balanced"]
   linear_svc_calibrated:
-    C: [0.1, 0.25, 0.5, 1.0, 2.0]
+    C: [0.05, 0.1, 0.25, 0.5, 1.0]
     max_iter: [3000]
-    class_weight: ["balanced"]
+    class_weight: [null, "balanced"]
     calibration_method: "sigmoid"
   mlp_classifier:
     hidden_layer_sizes:
+      - [32, 16]
       - [64, 32]
-      - [96, 48]
-    alpha: [0.001, 0.01, 0.1]
+    alpha: [0.5, 1.0]
     learning_rate_init: [0.001]
     max_iter: [300]
     early_stopping: true

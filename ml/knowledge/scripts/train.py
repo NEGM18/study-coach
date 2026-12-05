@@ -99,7 +99,7 @@ def save_artifacts(result: TrainingResult, config_bytes: bytes, dataset: Path, o
     (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     auc_rows = "\n".join(f"| {name} | {auc:.6f} |" for name, auc in result.validation_auc.items())
     model_card = (
-        "# Knowledge model v1\n\n"
+        f"# {output_dir.name}\n\n"
         f"- Training data: `{dataset.as_posix()}` (ASSISTments).\n"
         f"- Selected model: `{result.model_name}`.\n"
         f"- Rows: {result.train_rows:,} train and {result.validation_rows:,} validation.\n"

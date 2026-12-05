@@ -73,7 +73,7 @@ def _estimator_probability(
     return float(estimator.predict_proba(features)[0, 1])
 
 
-@pytest.mark.parametrize("version", ["stub", "v1"])
+@pytest.mark.parametrize("version", ["stub", "v1", "v2"])
 def test_predict_mastery_returns_probability(
     version: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -96,7 +96,7 @@ def test_predict_mastery_returns_probability(
         assert actual != pytest.approx(stub)
 
 
-@pytest.mark.parametrize("version", ["stub", "v1"])
+@pytest.mark.parametrize("version", ["stub", "v1", "v2"])
 def test_predict_mastery_handles_empty_history(
     version: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -153,7 +153,7 @@ def test_broken_knowledge_v1_bundle_raises(
         model_file.write_bytes(b"not a pickle")
 
     assert predict_mastery([], topic_id=7) == PRIOR_MEAN
-    with pytest.raises(RuntimeError, match="Could not load knowledge v1 from") as error:
+    with pytest.raises(RuntimeError, match="Could not load knowledge model from") as error:
         predict_mastery(knowledge_history, topic_id=7)
 
     assert str(config) in str(error.value)
@@ -169,7 +169,7 @@ def test_knowledge_v1_rejects_invalid_probability(
         patch.object(
             HistGradientBoostingClassifier, "predict_proba", return_value=np.array([[0.0, probability]])
         ),
-        pytest.raises(RuntimeError, match="Knowledge v1 scoring failed") as error,
+        pytest.raises(RuntimeError, match="Knowledge model scoring failed") as error,
     ):
         predict_mastery(knowledge_history, topic_id=7)
 
@@ -181,7 +181,7 @@ def test_knowledge_v1_surfaces_estimator_errors(knowledge_history: list[Attempt]
     original_error = ValueError("Estimator could not score this row")
     with (
         patch.object(HistGradientBoostingClassifier, "predict_proba", side_effect=original_error),
-        pytest.raises(RuntimeError, match="Knowledge v1 scoring failed") as error,
+        pytest.raises(RuntimeError, match="Knowledge model scoring failed") as error,
     ):
         predict_mastery(knowledge_history, topic_id=7)
 
@@ -266,3 +266,9 @@ def test_classify_chunks_returns_one_known_topic_per_chunk():
     assert [p.chunk_id for p in preds] == ["c1", "c2"]
     assert all(isinstance(p, TopicPrediction) and p.topic_id in {1, 2} for p in preds)
     assert all(0.0 <= p.confidence <= 1.0 for p in preds)
+
+
+def test_knowledge_v2_default_config_names_the_v2_bundle() -> None:
+    config = yaml.safe_load(v1.DEFAULT_CONFIG_V2.read_text(encoding="utf-8"))
+
+    assert config["model_path"].endswith("knowledge_model_v2/model.pkl")

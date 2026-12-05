@@ -8,6 +8,7 @@ from ml_core.speech.clean import (
     character_error_rate,
     clean_manifest,
     drop_high_cer,
+    repair_mojibake,
     speaker_safe_split,
 )
 
@@ -72,3 +73,19 @@ def test_speaker_safe_split() -> None:
     assert "P1" not in set(out.loc[out["split"] == "train", "speaker_id"])  # public P1 row dropped
     assert set(out.loc[out["source"] == "ours", "split"]) <= {"dev", "test"}
     assert out.groupby("lecture_id")["split"].nunique().max() == 1
+
+
+@pytest.mark.parametrize("layers", [0, 1, 2])
+def test_repair_mojibake_undoes_each_latin1_layer(layers: int) -> None:
+    original = "اخر الاسبوع ده cache"
+    garbled = original
+    for _ in range(layers):
+        garbled = garbled.encode("utf-8").decode("latin-1")
+
+    assert repair_mojibake(garbled) == original
+
+
+def test_repair_mojibake_leaves_clean_text_and_drops_a_cut_character() -> None:
+    assert repair_mojibake("tamam تمام") == "tamam تمام"
+    cut = "اخر".encode()[:-1].decode("latin-1")  # last letter cut in half
+    assert repair_mojibake(cut) == "اخ"

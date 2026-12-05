@@ -1,0 +1,35 @@
+{
+  "en_binary_search_precondition": {
+    "topic_id": 101,
+    "stem": "What must be true of the input before applying binary search?",
+    "choices": [
+      "It must contain only unique values.",
+      "It must be sorted.",
+      "It must contain only positive numbers.",
+      "Its length must be a power of two."
+    ],
+    "answer_index": 1
+  },
+  "ar_linked_list_next_pointer": {
+    "topic_id": 102,
+    "stem": "ما وظيفة المرجع next عند اجتياز قائمة مرتبطة أحاديًا؟",
+    "choices": [
+      "الانتقال إلى العقدة السابقة",
+      "تخزين قيمة العقدة الحالية",
+      "حساب عدد عقد القائمة",
+      "الانتقال إلى العقدة التالية"
+    ],
+    "answer_index": 3
+  },
+  "ar_sql_primary_key_role": {
+    "topic_id": 103,
+    "stem": "لماذا نستخدم مفتاحًا أساسيًا في جدول قاعدة البيانات؟",
+    "choices": [
+      "تمييز كل صف عن بقية الصفوف",
+      "تحديد ترتيب عرض الصفوف",
+      "تشفير القيم داخل الجدول",
+      "حذف البيانات المكررة تلقائيًا"
+    ],
+    "answer_index": 0
+  }
+}

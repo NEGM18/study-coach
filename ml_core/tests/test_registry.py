@@ -4,7 +4,7 @@ import pytest
 
 from ml_core import registry
 from ml_core.knowledge.predict import predict_mastery_stub
-from ml_core.topics.predict import classify_chunks
+from ml_core.topics.predict import classify_chunks_stub
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +31,7 @@ def test_env_var_is_read_and_normalized() -> None:
 
 def test_explicit_stub_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOPICS_MODEL_VERSION", "stub")
-    assert registry.get_predictor("topics") is classify_chunks
+    assert registry.get_predictor("topics") is classify_chunks_stub
 
 
 def test_unknown_version_falls_back_to_stub(caplog: pytest.LogCaptureFixture) -> None:
@@ -58,7 +58,7 @@ def test_broken_version_falls_back_to_stub(caplog: pytest.LogCaptureFixture) -> 
     registry.register("topics", "v1", "ml_core.topics.does_not_exist:classify_chunks")
     with caplog.at_level(logging.ERROR, logger="ml_core.registry"):
         predictor = registry.get_predictor("topics", version="v1")
-    assert predictor is classify_chunks
+    assert predictor is classify_chunks_stub
     assert "failed to load" in caplog.text
 
 

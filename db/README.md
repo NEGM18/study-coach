@@ -1,7 +1,7 @@
 # Database (Supabase Postgres)
 
 - `migrations/NNNN_description.sql`: applied in order, once per environment. Never edit an applied file; add the next number.
-- `seed/course_topics_seed.sql`: generated from `seed/course_topics_seed.json` (3 courses, 39 topics); safe to re-run.
+- `seed/course_topics_seed.sql`: generated from `seed/course_topics_seed.json` (5 courses, 63 topics); safe to re-run.
 - `ml_core/tests/test_schemas.py` checks that every `ml_core/schemas.py` field is a column in the migrations.
 
 ## Applied

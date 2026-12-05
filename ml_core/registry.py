@@ -35,7 +35,10 @@ _TARGETS: dict[str, dict[str, str]] = {
         "v2": "ml_core.knowledge.v1:predict_mastery_v2",
     },
     "speech": {STUB_VERSION: "ml_core.speech.predict:transcribe"},
-    "topics": {STUB_VERSION: "ml_core.topics.predict:classify_chunks"},
+    "topics": {
+        STUB_VERSION: "ml_core.topics.predict:classify_chunks_stub",
+        "v1": "ml_core.topics.predict:classify_chunks_v1",
+    },
 }
 
 

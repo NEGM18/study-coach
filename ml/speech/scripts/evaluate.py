@@ -28,6 +28,7 @@ from ml_core.speech.whisper import (
     encoder_frames,
     greedy_decode,
     load_whisper,
+    loop_limits,
     read_clip,
     token_budget,
     transcribe_clips_whisper,
@@ -53,7 +54,8 @@ def decode_cached(cfg: dict, model_dir: str, trim: bool, rows: pd.DataFrame, sto
         states = torch.from_numpy(np.asarray(store[index, :frames], dtype=np.float32))
         budget = token_budget(longest, decoding["max_tokens_per_second"], decoding["extra_tokens"])
         with torch.autocast("cpu", dtype=torch.bfloat16, enabled=cfg["bf16"]):
-            texts |= dict(zip(index, greedy_decode(processor, model, states, budget), strict=True))
+            batch_texts = greedy_decode(processor, model, states, budget, loop_limits(decoding))
+        texts |= dict(zip(index, batch_texts, strict=True))
         if (start // size) % 20 == 0:
             LOGGER.info("%s: %d / %d clips decoded", model_dir, start + len(index), len(order))
     return [normalize_for_training(texts[i]) for i in range(len(rows))]

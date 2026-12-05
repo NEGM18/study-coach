@@ -1,0 +1,15 @@
+# Docker build context for services/api and services/worker (Railway builds from the repo root).
+.git
+.venv
+.env
+.env.*
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.dvc/cache
+.dvc/tmp
+ml/data
+apps
+docs
+evals
+**/notebooks

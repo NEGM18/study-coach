@@ -81,21 +81,57 @@ def _suppress_mask(processor: WhisperProcessor, model: WhisperForConditionalGene
 
 
 @torch.no_grad()
+def loop_start(tokens: list[int], max_period: int, max_repeats: int) -> int | None:
+    """Where a decoding loop starts, or None.
+
+    A loop is the tail of `tokens` repeating one cycle of at most `max_period` tokens more than `max_repeats`
+    times. The returned index keeps the first copy of the cycle and drops the rest.
+    """
+    for period in range(1, max_period + 1):
+        cycle, copies = tokens[-period:], 1
+        while len(tokens) >= (copies + 1) * period:
+            if tokens[-(copies + 1) * period : -copies * period] != cycle:
+                break
+            copies += 1
+        if copies > max_repeats:
+            return len(tokens) - (copies - 1) * period
+    return None
+
+
+def _append_step(
+    rows: list[list[int]], token: torch.Tensor, active: list[int], eos: int, loop_stop: tuple[int, int]
+) -> list[int]:
+    """Add this step's token to each active row; returns the rows that just entered a loop."""
+    looping = []
+    for row in active:
+        value = int(token[row])
+        if value == eos:
+            continue
+        rows[row].append(value)
+        if loop_stop[0] > 0 and loop_start(rows[row], *loop_stop) is not None:
+            looping.append(row)
+    return looping
+
+
 def greedy_decode(
     processor: WhisperProcessor,
     model: WhisperForConditionalGeneration,
     states: torch.Tensor,
     max_new_tokens: int,
+    loop_stop: tuple[int, int] = (0, 0),
 ) -> list[str]:
-    """Greedy transcripts (not normalized) for a batch of encoder states."""
+    """Greedy transcripts (not normalized) for a batch of encoder states.
+
+    `loop_stop` is (longest cycle in tokens, most repeats allowed): a row repeating a cycle more often stops
+    and keeps one copy of it. (0, 0) turns the check off.
+    """
     eos = processor.tokenizer.eos_token_id
     max_new_tokens = min(max_new_tokens, MAX_DECODER_TOKENS - len(PREFIX_TOKENS))
-    ids = torch.tensor([prefix_ids(processor)] * states.shape[0])
     suppress = _suppress_mask(processor, model)
     begin_suppress = list(model.generation_config.begin_suppress_tokens or [])
     finished = torch.zeros(states.shape[0], dtype=torch.bool)
-    generated: list[torch.Tensor] = []
-    step_input, cache_state = ids, None
+    rows: list[list[int]] = [[] for _ in range(states.shape[0])]
+    step_input, cache_state = torch.tensor([prefix_ids(processor)] * states.shape[0]), None
     for step in range(max_new_tokens):
         out = model(
             encoder_outputs=(states,),
@@ -107,18 +143,25 @@ def greedy_decode(
         if step == 0 and begin_suppress:
             logits[:, begin_suppress] = float("-inf")
         token = logits.argmax(dim=-1).masked_fill(finished, eos)
-        generated.append(token)
+        active = (~finished).nonzero().flatten().tolist()
         finished |= token == eos
+        finished[_append_step(rows, token, active, eos, loop_stop)] = True
         if finished.all():
             break
         step_input, cache_state = token[:, None], out.past_key_values
-    tokens = torch.stack(generated, dim=1) if generated else torch.empty(states.shape[0], 0, dtype=torch.long)
-    return processor.tokenizer.batch_decode(tokens, skip_special_tokens=True)
+    if loop_stop[0] > 0:
+        rows = [row[: loop_start(row, *loop_stop) or len(row)] for row in rows]
+    return processor.tokenizer.batch_decode(rows, skip_special_tokens=True)
 
 
 def encoder_frames(seconds: float, margin_frames: int) -> int:
     """Encoder frames that hold `seconds` of audio plus a margin; the decoder attends only to these."""
     return min(ENCODER_FRAMES, int(np.ceil(seconds * FRAMES_PER_SECOND)) + margin_frames)
+
+
+def loop_limits(decoding: dict) -> tuple[int, int]:
+    """(loop_max_period, loop_max_repeats) from a decoding config; missing keys turn the loop check off."""
+    return int(decoding.get("loop_max_period", 0)), int(decoding.get("loop_max_repeats", 0))
 
 
 def token_budget(seconds: float, tokens_per_second: float, extra_tokens: int) -> int:
@@ -139,7 +182,7 @@ def transcribe_clips_whisper(clips: list[np.ndarray], settings: dict) -> list[st
             :, : encoder_frames(longest, settings["margin_frames"])
         ]
         with torch.autocast("cpu", dtype=torch.bfloat16, enabled=use_bf16):
-            texts += greedy_decode(processor, model, states, budget)
+            texts += greedy_decode(processor, model, states, budget, loop_limits(settings))
     return [normalize_for_training(text) for text in texts]
 
 

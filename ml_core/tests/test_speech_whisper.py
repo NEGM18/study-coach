@@ -25,8 +25,8 @@ class FakeTokenizer:
             return 11 + SPECIALS.index(tokens)
         return [11 + SPECIALS.index(t) for t in tokens]
 
-    def batch_decode(self, rows: torch.Tensor, skip_special_tokens: bool) -> list[str]:
-        return [" ".join(f"w{t}" for t in row.tolist() if t < 10) for row in rows]
+    def batch_decode(self, rows: list[list[int]], skip_special_tokens: bool) -> list[str]:
+        return [" ".join(f"w{t}" for t in row if t < 10) for row in rows]
 
 
 class FakeProcessor:
@@ -75,6 +75,31 @@ def test_greedy_decode_stops_at_end_of_text() -> None:
     model = tiny_model(favourite=10)
     texts = whisper.greedy_decode(FakeProcessor(), model, torch.ones(1, 30, 8), max_new_tokens=50)
     assert texts == [""]
+
+
+def test_greedy_decode_cuts_a_repetition_loop_to_one_copy() -> None:
+    model, states = tiny_model(favourite=2), torch.ones(2, 30, 8)
+    full = whisper.greedy_decode(FakeProcessor(), model, states, 50)
+    cut = whisper.greedy_decode(FakeProcessor(), model, states, 50, loop_stop=(4, 3))
+    tokens = [int(word[1:]) for word in full[0].split()]
+    # decoding stops at the first step whose tail is a loop, then keeps one copy of the cycle
+    prefix = tokens[: next(n for n in range(1, len(tokens) + 1) if whisper.loop_start(tokens[:n], 4, 3))]
+    expected = " ".join(f"w{t}" for t in prefix[: whisper.loop_start(prefix, 4, 3)])
+    assert cut == [expected, expected]
+    assert len(cut[0].split()) < len(full[0].split())
+
+
+def test_loop_start_finds_long_cycles_and_ignores_short_repeats() -> None:
+    assert whisper.loop_start([5, 1, 2, 1, 2, 1, 2, 1, 2], max_period=4, max_repeats=3) == 3
+    assert whisper.loop_start([5, 1, 2, 1, 2, 1, 2], max_period=4, max_repeats=3) is None
+    assert whisper.loop_start([7, 7, 7, 7], max_period=2, max_repeats=3) == 1
+    assert whisper.loop_start([1, 2, 3, 4], max_period=4, max_repeats=1) is None
+    assert whisper.loop_start([], max_period=4, max_repeats=1) is None
+
+
+def test_loop_limits_default_to_off() -> None:
+    assert whisper.loop_limits({}) == (0, 0)
+    assert whisper.loop_limits({"loop_max_period": 16, "loop_max_repeats": 4}) == (16, 4)
 
 
 def test_suppress_mask_blocks_listed_and_timestamp_tokens() -> None:

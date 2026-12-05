@@ -1,0 +1,6 @@
+outs:
+- md5: 33bf6b475389b4726e87d63b34f8742f.dir
+  size: 970934351
+  nfiles: 7
+  hash: md5
+  path: speech_model_v1

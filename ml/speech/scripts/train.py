@@ -30,6 +30,7 @@ from ml_core.speech.whisper import (
     encoder_frames,
     greedy_decode,
     load_whisper,
+    loop_limits,
     prefix_ids,
     read_clip,
     token_budget,
@@ -112,7 +113,7 @@ def score_dev(cfg: dict, processor, model, store: np.memmap, frame: pd.DataFrame
         frames = encoder_frames(longest, decoding["margin_frames"])
         states = torch.from_numpy(np.asarray(store[start : start + len(batch), :frames], dtype=np.float32))
         with torch.autocast("cpu", dtype=torch.bfloat16, enabled=cfg["bf16"]):
-            hypotheses += greedy_decode(processor, model, states, budget)
+            hypotheses += greedy_decode(processor, model, states, budget, loop_limits(decoding))
     return error_rates(frame["text"].tolist(), hypotheses)
 
 

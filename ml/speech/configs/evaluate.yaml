@@ -9,6 +9,8 @@ decoding:
   max_tokens_per_second: 15.0
   extra_tokens: 10
   margin_frames: 25
+  loop_max_period: 16  # a transcript whose tail repeats one cycle of up to 16 tokens...
+  loop_max_repeats: 4  # ...more than 4 times is cut to one copy (greedy decoding loops)
 models:  # trim: decoder attends only to the frames that hold audio (how v1 was trained and is served)
   whisper_small_zero_shot: {model_dir: openai/whisper-small, trim: false}
   speech_model_v1: {model_dir: ml/data/models/speech_model_v1, trim: true}

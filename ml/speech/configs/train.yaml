@@ -23,5 +23,7 @@ decoding:  # same limits as ml/speech/configs/predict_v1.yaml
   max_tokens_per_second: 15.0  # training transcripts: median 6.1, p99 11.4 tokens per second
   extra_tokens: 10
   margin_frames: 25  # encoder frames kept after the audio ends (0.5 s)
+  loop_max_period: 16  # a transcript whose tail repeats one cycle of up to 16 tokens...
+  loop_max_repeats: 4  # ...more than 4 times is cut to one copy (greedy decoding loops)
 output_dir: ml/data/models/speech_model_v1
 training_log: ml/speech/training_log_v1.csv

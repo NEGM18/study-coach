@@ -26,7 +26,18 @@ Pipeline, all thresholds in `ml/speech/configs/build.yaml`:
 
 ## Contract
 
-`ml_core.speech.predict.transcribe(audio_path) -> list[Segment]`: VAD clips, each sent to Gemini (`GEMINI_API_KEY`, model from `GEMINI_MODEL`, default `gemini-2.5-flash`). Without a key it returns the ordered speech segments with empty text, so the contract test runs in CI.
+`ml_core.speech.predict.transcribe(audio_path) -> list[Segment]`: VAD clips, each sent to Gemini (`GEMINI_API_KEY`, model from `GEMINI_MODEL`, default `gemini-2.5-flash`), four at a time, with retries on rate limits, server errors and timeouts. A clip that still fails raises, so a lecture is never saved with a gap. Without a key it returns the ordered speech segments with empty text, so the contract test runs in CI.
+
+## Hand-reviewed segment types (`ml/data/raw/speech/reviews/`, DVC, read-only)
+
+Two recorded lectures (`review_304.csv`, 316 units; `review_305.csv`, 262 units), transcribed and cut into
+units of up to 40 words. Each unit has a Gemini label (`llm_label`), a keyword-rules label (`rules_label`) and
+the reviewer's type (`label`: CONTENT, ADMIN, CLASSROOM, STUDENT, FILLER). They contain student speech, so they
+stay in DVC and are never committed or pasted into a chat; reports contain counts only.
+
+The exports are mojibake (UTF-8 re-read as Latin-1, once in 304 and twice in 305).
+`ml_core.speech.clean.repair_mojibake` restores every row when reading; the raw files are not edited.
+Results: `ml/speech/segment_types_eval.md` (see `model_card.md`).
 
 ## Known issues
 

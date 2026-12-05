@@ -1,0 +1,17 @@
+# Segment-type evaluation on hand-reviewed lecture transcripts.
+# Run: python -m ml.speech.scripts.evaluate_segment_types --config ml/speech/configs/segment_types.yaml
+# Each review file has columns unit_id, start, <labeller columns>, label (the reviewer's gold type), text.
+reviews:
+  - lecture: review_304
+    path: ml/data/raw/speech/reviews/review_304.csv
+  - lecture: review_305
+    path: ml/data/raw/speech/reviews/review_305.csv
+
+# Labeller columns already in the files (llm_label: Gemini; rules_label: keyword rules).
+label_columns: [llm_label, rules_label]
+
+# Also score ml_core.speech.segment_type: the keyless fallback always, and the live Gemini labeller
+# when this is true (sends every unit's text to Gemini; needs GEMINI_API_KEY).
+live_gemini: false
+
+output_md: ml/speech/segment_types_eval.md

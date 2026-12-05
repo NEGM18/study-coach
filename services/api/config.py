@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
-DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+# Supabase Free caps one upload at 50 MB; an hour of lecture audio as m4a is usually 30-60 MB.
+DEFAULT_MAX_UPLOAD_BYTES = 50_000_000
 
 
 @dataclass(frozen=True)

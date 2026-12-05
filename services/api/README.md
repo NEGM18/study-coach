@@ -23,10 +23,10 @@ pass `course_id`, `title`, and `source_type` in the query string. Supported
 formats are listed in OpenAPI. The API responds with the queued lecture and job
 IDs. The worker handles content processing.
 
-The default upload limit is 20 MiB. For longer recordings, set
-`MAX_LECTURE_UPLOAD_BYTES` on staging to the accepted limit in bytes. For
-example, `67108864` allows 64 MiB when the Supabase project and bucket allow
-that size. Supabase Free projects cap uploads at 50 MB. The API stages each
+The default upload limit is 50 MB (50,000,000 bytes), the Supabase Free cap for
+one upload, which fits about an hour of m4a lecture audio. On a paid project, set
+`MAX_LECTURE_UPLOAD_BYTES` to a larger limit in bytes, for example `104857600`
+for 100 MiB, and give the bucket the same limit. The API stages each
 request on temporary disk, checks the limit before forwarding, and uploads it
 to Storage in chunks. Size staging's temporary disk for the limit and expected
 concurrent uploads.

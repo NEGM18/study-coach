@@ -1,198 +1,438 @@
-# Issue #27: Cleaning Pipeline 30-Chunk Spot-Check
+# Topics Cleaning Pipeline 30-Chunk Spot-Check
 
-This report verifies that the 7-step cleaning pipeline eliminates headers, metadata,
-and OCR noise while preserving genuine lecture content across all pilot courses.
+Verifies 8-step cleaning + anonymization across active courses.
 
 ## Cleaning Audit Trail Summary
 
 | Step | Rows Before | Rows After | Delta | Reason |
-|---|---|---|---|---|
-| `remove_repeating_headers` | 654 | 654 | -0 | drop lines repeating >50% |
-| `remove_metadata` | 654 | 654 | -0 | drop page numbers, URLs, emails, and copyright |
-| `remove_ocr_garbage` | 654 | 654 | -0 | drop lines with <50% valid letters |
-| `normalize_for_training` | 654 | 654 | -0 | apply shared Arabic/Latin normalization |
-| `filter_short_chunks` | 654 | 558 | -96 | drop chunks with <5 words |
-| `deduplicate_chunks` | 558 | 557 | -1 | drop duplicates with >=90% similarity |
-| `tag_language` | 557 | 557 | -0 | tag language as ar, en, or mixed |
+| --- | --- | --- | --- | --- |
+| `remove_repeating_headers` | 2011 | 2011 | -0 | drop lines repeating >50% |
+| `remove_metadata` | 2011 | 2011 | -0 | drop page numbers, URLs, emails, and copyright |
+| `remove_ocr_garbage` | 2011 | 2011 | -0 | drop lines with <50% valid letters |
+| `normalize_for_training` | 2011 | 2011 | -0 | apply shared Arabic/Latin normalization |
+| `anonymize_names` | 2011 | 2011 | -0 | anonymize instructor names with P1, P2... |
+| `filter_short_chunks` | 2011 | 1841 | -170 | drop chunks with <5 words |
+| `deduplicate_chunks` | 1841 | 1832 | -9 | drop duplicates with >=90% similarity |
+| `tag_language` | 1832 | 1832 | -0 | tag language as ar, en, or mixed |
 
 ## Spot-Check Sample (30 Chunks, Seed 42)
 
-### Chunk 1: `c_os_l203_s04` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 3.4 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Process Concept <br>  <br> An operating system executes a variety of programs: <br> z Batch system – jobs <br> z Time-shared systems – user programs or tasks <br>  <br> Textbook uses the terms job and process almost interchangeably <br>  <br> Process – a program in execution; process execution must  <br> progress in sequential fashion <br>  <br> A process includes: <br> z program counter  <br> z stack <br> z data section
-* **Cleaned & Normalized Chunk**:
-  > process concept an operating system executes a variety of programs: z batch system – jobs z time-shared systems – user programs or tasks textbook uses the terms job and process almost interchangeably process – a program in execution; process execution must progress in sequential fashion a process includes: z program counter z stack z data section
+### Chunk 1: `c_software_l518_s13` (Course 5, Lec: `518`, Lang: `en`)
 
-### Chunk 2: `c_ds_l103_s03` (Course 1, Lang: `en`)
-* **Original Slide Text**:
-  > Balanced Trees: AVL and Rotations <br> AVL tree maintains balance factor in {-1, 0, 1}. <br> Rotations (LL, RR, LR, RL) restore height balance after insertion. <br> Guarantees O(log n) worst-case search, insertion, and deletion.
-* **Cleaned & Normalized Chunk**:
-  > balanced trees: avl and rotations avl tree maintains balance factor in {-1, 0, 1}. rotations (ll, rr, lr, rl) restore height balance after insertion. guarantees o(log n) worst-case search, insertion, and deletion.
+- **Original Slide Text (Anonymized)**:
 
-### Chunk 3: `c_os_l206_s61` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.61 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Locking Protocol <br>  <br> Ensure serializability by associating lock with each data item <br> z Follow locking protocol for access control <br>  <br> Locks <br> z Shared – Ti has shared-mode lock (S) on item Q, Ti can read Q but not  <br> write Q <br> z Exclusive – Ti has exclusive-mode lock (X) on Q, Ti can read and write  <br> Q <br>  <br> Require every transaction on item Q acquire appropriate lock <br>  <br> If lock already held, new request may have to wait <br> z Similar to readers-writers algorithm
-* **Cleaned & Normalized Chunk**:
-  > locking protocol ensure serializability by associating lock with each data item z follow locking protocol for access control locks z shared – ti has shared-mode lock (s) on item q, ti can read q but not write q z exclusive – ti has exclusive-mode lock (x) on q, ti can read and write q require every transaction on item q acquire appropriate lock if lock already held, new request may have to wait z similar to readers-writers algorithm
+```text
+13 ©Ian Sommerville 2004 Software Engineering 7th edition Chapter 22 Slide The debugging process Locate error Design error repair Repair error Retest program Test results Specification Test cases
+```
 
-### Chunk 4: `c_os_l206_s29` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.29 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Readers-Writers Problem (Cont.) <br>  <br> The structure of a writer process <br> do { <br> wait (wrt) ; <br> //    writing is performed <br> signal (wrt) ; <br> } while (TRUE);
-* **Cleaned & Normalized Chunk**:
-  > readers-writers problem (cont.) the structure of a writer process do { wait (wrt) ; // writing is performed signal (wrt) ; } while (true);
+- **Cleaned & Normalized Chunk**:
 
-### Chunk 5: `c_os_l206_s07` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.7 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Race Condition <br>  <br> count++ could be implemented as <br> register1 = count <br> register1 = register1 + 1 <br> count = register1 <br>  <br> count-- could be implemented as <br> register2 = count <br> register2 = register2 - 1 <br> count = register2 <br>  <br> Consider this execution interleaving with “count = 5” initially: <br> S0: producer execute register1 = count <br> {register1 = 5} <br> S1: producer execute register1 = register1 + 1  {register1 = 6}  <br> S2: consumer execute register2 = count <br> {register2 = 5}  <br> S3: consumer execute register2 = register2 - 1 <br> {register2 = 4}  <br> S4: producer execute count = register1 <br> {count = 6 }  <br> S5: consumer execute count = register2 <br> {count = 4}
-* **Cleaned & Normalized Chunk**:
-  > race condition count++ could be implemented as register1 = count register1 = register1 + 1 count = register1 count-- could be implemented as register2 = count register2 = register2 - 1 count = register2 consider this execution interleaving with “count = 5” initially: s0: producer execute register1 = count {register1 = 5} s1: producer execute register1 = register1 + 1 {register1 = 6} s2: consumer execute register2 = count {register2 = 5} s3: consumer execute register2 = register2 - 1 {register2 = 4} s4: producer execute count = register1 {count = 6 } s5: consumer execute count = register2 {count = 4}
+```text
+the debugging process locate error design error repair repair error retest program test results specification test cases
+```
 
-### Chunk 6: `c_os_l203_s38` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 3.38 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Buffering <br>  <br> Queue of messages attached to the link; implemented in one of three  <br> ways <br> 1. Zero capacity – 0 messages  <br> Sender must wait for receiver (rendezvous) <br> 2. Bounded capacity – finite length of n messages  <br> Sender must wait if link full <br> 3. Unbounded capacity – infinite length  <br> Sender never waits
-* **Cleaned & Normalized Chunk**:
-  > buffering queue of messages attached to the link; implemented in one of three ways 1. zero capacity – 0 messages sender must wait for receiver (rendezvous) 2. bounded capacity – finite length of n messages sender must wait if link full 3. unbounded capacity – infinite length sender never waits
+### Chunk 2: `c_os_l206_s39` (Course 2, Lec: `206`, Lang: `en`)
 
-### Chunk 7: `c_os_l202_s42` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 2.42 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Para-virtualization <br>  <br> Presents guest with system similar but not identical to hardware <br>  <br> Guest must be modified to run on paravirtualized hardwareF <br>  <br> Guest can be an OS, or in the case of Solaris 10 applications running in  <br> containers
-* **Cleaned & Normalized Chunk**:
-  > para-virtualization presents guest with system similar but not identical to hardware guest must be modified to run on paravirtualized hardwaref guest can be an os, or in the case of solaris 10 applications running in containers
+- **Original Slide Text (Anonymized)**:
 
-### Chunk 8: `c_os_l202_s21` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 2.21 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Examples of Windows and Unix System Calls
-* **Cleaned & Normalized Chunk**:
-  > examples of windows and unix system calls
+```text
+6.39 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Solution to Dining Philosophers (cont) void test (int i) { if ( (state[(i + 4) % 5] != EATING) && (state[i] == HUNGRY) && (state[(i + 1) % 5] != EATING) ) { state[i] = EATING ; self[i].signal () ; } } initialization_code() { for (int i = 0; i < 5; i++) state[i] = THINKING; } }
+```
 
-### Chunk 9: `c_os_l210_s02` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 10.2 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Chapter 10:  File-System Interface <br>  <br> File Concept <br>  <br> Access Methods <br>  <br> Directory Structure <br>  <br> File-System Mounting <br>  <br> File Sharing <br>  <br> Protection
-* **Cleaned & Normalized Chunk**:
-  > chapter 10: file-system interface file concept access methods directory structure file-system mounting file sharing protection
+- **Cleaned & Normalized Chunk**:
 
-### Chunk 10: `c_os_l201_s02` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 1.2 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Chapter 1: Introduction <br>  <br> What Operating Systems Do <br>  <br> Computer-System Organization <br>  <br> Computer-System Architecture <br>  <br> Operating-System Structure <br>  <br> Operating-System Operations <br>  <br> Process Management <br>  <br> Memory Management <br>  <br> Storage Management <br>  <br> Protection and Security <br>  <br> Distributed Systems <br>  <br> Special-Purpose Systems <br>  <br> Computing Environments <br>  <br> Open-Source Operating Systems
-* **Cleaned & Normalized Chunk**:
-  > chapter 1: introduction what operating systems do computer-system organization computer-system architecture operating-system structure operating-system operations process management memory management storage management protection and security distributed systems special-purpose systems computing environments open-source operating systems
+```text
+solution to dining philosophers (cont) void test (int i) { (state[i] == hungry) && state[i] = eating ; self[i].signal () ; initialization_code() { state[i] = thinking;
+```
 
-### Chunk 11: `c_ds_l104_s04` (Course 1, Lang: `en`)
-* **Original Slide Text**:
-  > CS201: Data Structures & Algorithms <br> Shortest Paths: Dijkstra Algorithm <br> Single-source shortest paths with non-negative edge weights. <br> Maintains distance estimates and explores minimum using priority queue. <br> Time complexity O((V + E) log V) with binary heap. <br> Confidential - University Course | Page 4 | https://univ.edu.eg/courses
-* **Cleaned & Normalized Chunk**:
-  > shortest paths: dijkstra algorithm single-source shortest paths with non-negative edge weights. maintains distance estimates and explores minimum using priority queue. time complexity o((v + e) log v) with binary heap.
+### Chunk 3: `c_os_l202_s13` (Course 2, Lec: `202`, Lang: `en`)
 
-### Chunk 12: `c_os_l202_s28` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 2.28 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Operating System Design and Implementation (Cont) <br>  <br> Important principle to separate <br> Policy:   What will be done?  <br> Mechanism:  How to do it? <br>  <br> Mechanisms determine how to do something, policies decide what will be  <br> done <br> z The separation of policy from mechanism is a very important principle, it  <br> allows maximum flexibility if policy decisions are to be changed later
-* **Cleaned & Normalized Chunk**:
-  > operating system design and implementation (cont) important principle to separate policy: what will be done? mechanism: how to do it? mechanisms determine how to do something, policies decide what will be done z the separation of policy from mechanism is a very important principle, it allows maximum flexibility if policy decisions are to be changed later
+- **Original Slide Text (Anonymized)**:
 
-### Chunk 13: `c_os_l206_s02` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.2 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Module 6: Process Synchronization <br>  <br> Background <br>  <br> The Critical-Section Problem <br>  <br> Peterson’s Solution <br>  <br> Synchronization Hardware <br>  <br> Semaphores <br>  <br> Classic Problems of Synchronization <br>  <br> Monitors <br>  <br> Synchronization Examples  <br>  <br> Atomic Transactions
-* **Cleaned & Normalized Chunk**:
-  > module 6: process synchronization background the critical-section problem peterson’s solution synchronization hardware semaphores classic problems of synchronization monitors synchronization examples atomic transactions
+```text
+2.13 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Example of System Calls  System call sequence to copy the contents of one file to another file
+```
 
-### Chunk 14: `c_os_l206_s17` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.17 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Bounded-waiting Mutual Exclusion with TestandSet() <br> do {  <br> waiting[i] = TRUE;  <br> key = TRUE;  <br> while (waiting[i] && key)  <br> key = TestAndSet(&lock);  <br> waiting[i] = FALSE;  <br> // critical section  <br> j = (i + 1) % n;  <br> while ((j != i) && !waiting[j])  <br> j = (j + 1) % n;  <br> if (j == i)  <br> lock = FALSE;  <br> else  <br> waiting[j] = FALSE;  <br> // remainder section  <br> } while (TRUE);
-* **Cleaned & Normalized Chunk**:
-  > bounded-waiting mutual exclusion with testandset() do { waiting = true; key = true; while (waiting && key) key = testandset(&lock); waiting = false; // critical section while ((j != i) && !waiting ) if (j == i) lock = false; else waiting = false; // remainder section } while (true);
+- **Cleaned & Normalized Chunk**:
 
-### Chunk 15: `c_os_l212_s03` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 12.3 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Objectives <br>  <br> Describe the physical structure of secondary and tertiary storage devices  <br> and the resulting effects on the uses of the devices <br>  <br> Explain the performance characteristics of mass-storage devices <br>  <br> Discuss operating-system services provided for mass storage, including  <br> RAID and HSM
-* **Cleaned & Normalized Chunk**:
-  > objectives describe the physical structure of secondary and tertiary storage devices and the resulting effects on the uses of the devices explain the performance characteristics of mass-storage devices discuss operating-system services provided for mass storage, including raid and hsm
+```text
+example of system calls system call sequence to copy the contents of one file to another file
+```
 
-### Chunk 16: `c_ds_l104_s01` (Course 1, Lang: `en`)
-* **Original Slide Text**:
-  > CS201: Data Structures & Algorithms <br> CS201 Lecture 4: Hashing and Graphs <br> Advanced structures and graph theory. <br> Instructor: Dr. Ahmed Hassan - ahmed@univ.edu.eg <br> Confidential - University Course | Page 1 | https://univ.edu.eg/courses
-* **Cleaned & Normalized Chunk**:
-  > cs201 lecture 4: hashing and graphs advanced structures and graph theory. instructor: dr. ahmed hassan -
+### Chunk 4: `c_software_l521_s28` (Course 5, Lec: `521`, Lang: `en`)
 
-### Chunk 17: `c_os_l205_s26` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 5.26 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Example of Multilevel Feedback Queue <br>  <br> Three queues:  <br> z Q0 – RR with time quantum 8 milliseconds <br> z Q1 – RR time quantum 16 milliseconds <br> z Q2 – FCFS <br>  <br> Scheduling <br> z A new job enters queue Q0 which is served FCFS. When it gains CPU,  <br> job receives 8 milliseconds.  If it does not finish in 8 milliseconds, job is  <br> moved to queue Q1. <br> z At Q1 job is again served FCFS and receives 16 additional milliseconds.   <br> If it still does not complete, it is preempted and moved to queue Q2.
-* **Cleaned & Normalized Chunk**:
-  > example of multilevel feedback queue three queues: z q0 – rr with time quantum 8 milliseconds z q1 – rr time quantum 16 milliseconds z q2 – fcfs scheduling z a new job enters queue q0 which is served fcfs. when it gains cpu, job receives 8 milliseconds. if it does not finish in 8 milliseconds, job is moved to queue q1. z at q1 job is again served fcfs and receives 16 additional milliseconds. if it still does not complete, it is preempted and moved to queue q2.
+- **Original Slide Text (Anonymized)**:
 
-### Chunk 18: `c_os_l209_s69` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 9.69 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Solaris  <br>  <br> Maintains a list of free pages to assign faulting processes <br>  <br> Lotsfree – threshold parameter (amount of free memory) to begin paging <br>  <br> Desfree – threshold parameter to increasing paging <br>  <br> Minfree – threshold parameter to being swapping <br>  <br> Paging is performed by pageout process <br>  <br> Pageout scans pages using modified clock algorithm <br>  <br> Scanrate is the rate at which pages are scanned. This ranges from  <br> slowscan to fastscan <br>  <br> Pageout is called more frequently depending upon the amount of free  <br> memory available
-* **Cleaned & Normalized Chunk**:
-  > solaris maintains a list of free pages to assign faulting processes lotsfree – threshold parameter (amount of free memory) to begin paging desfree – threshold parameter to increasing paging minfree – threshold parameter to being swapping paging is performed by pageout process pageout scans pages using modified clock algorithm scanrate is the rate at which pages are scanned. this ranges from slowscan to fastscan pageout is called more frequently depending upon the amount of free memory available
+```text
+Unstructured P2P • Unstructured P2P organizes the overlay network as a random graph. • Each node knows about a subset of nodes, its “neighbors”. • Neighbors are chosen in different ways: physically close nodes, nodes that joined at about the same time, etc. - • Data items are randomly mapped to some node in the system & lookup is random, unlike the structured lookup in Chord.
+```
 
-### Chunk 19: `c_os_l206_s04` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.4 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Background <br>  <br> Concurrent access to shared data may result in data  <br> inconsistency <br>  <br> Maintaining data consistency requires mechanisms to  <br> ensure the orderly execution of cooperating processes <br>  <br> Suppose that we wanted to provide a solution to the  <br> consumer-producer problem that fills all the buffers. We  <br> can do so by having an integer count that keeps track of  <br> the number of full buffers.  Initially, count is set to 0. It is <br> incremented by the producer after it produces a new  <br> buffer and is decremented by the consumer after it  <br> consumes a buffer.
-* **Cleaned & Normalized Chunk**:
-  > background concurrent access to shared data may result in data inconsistency maintaining data consistency requires mechanisms to ensure the orderly execution of cooperating processes suppose that we wanted to provide a solution to the consumer-producer problem that fills all the buffers. we can do so by having an integer count that keeps track of the number of full buffers. initially, count is set to 0. it is incremented by the producer after it produces a new buffer and is decremented by the consumer after it consumes a buffer.
+- **Cleaned & Normalized Chunk**:
 
-### Chunk 20: `c_os_l210_s34` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 10.34 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> File Sharing <br>  <br> Sharing of files on multi-user systems is desirable <br>  <br> Sharing may be done through a protection scheme <br>  <br> On distributed systems, files may be shared across a network <br>  <br> Network File System (NFS) is a common distributed file-sharing method
-* **Cleaned & Normalized Chunk**:
-  > file sharing sharing of files on multi-user systems is desirable sharing may be done through a protection scheme on distributed systems, files may be shared across a network network file system (nfs) is a common distributed file-sharing method
+```text
+unstructured p2p • unstructured p2p organizes the overlay network as a random graph. • each node knows about a subset of nodes, its “neighbors”. • neighbors are chosen in different ways: physically close nodes, nodes that joined at about the same time, etc. - • data items are randomly mapped to some node in the system & lookup is random, unlike the structured lookup in chord.
+```
 
-### Chunk 21: `c_os_l206_s64` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 6.64 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Timestamp-based Protocol Implementation <br>  <br> Data item Q gets two timestamps <br> z W-timestamp(Q) – largest timestamp of any transaction that executed  <br> write(Q) successfully <br> z R-timestamp(Q) – largest timestamp of successful read(Q) <br> z Updated whenever read(Q) or write(Q) executed <br>  <br> Timestamp-ordering protocol assures any conflicting read and write <br> executed in timestamp order <br>  <br> Suppose Ti executes read(Q) <br> z If TS(Ti) < W-timestamp(Q), Ti needs to read value of Q that was  <br> already overwritten <br>  read operation rejected and Ti rolled back <br> z If TS(Ti) ≥W-timestamp(Q) <br>  read executed, R-timestamp(Q) set to max(R-timestamp(Q), TS(Ti))
-* **Cleaned & Normalized Chunk**:
-  > timestamp-based protocol implementation data item q gets two timestamps z w-timestamp(q) – largest timestamp of any transaction that executed write(q) successfully z r-timestamp(q) – largest timestamp of successful read(q) z updated whenever read(q) or write(q) executed timestamp-ordering protocol assures any conflicting read and write executed in timestamp order suppose ti executes read(q) z if ts(ti) < w-timestamp(q), ti needs to read value of q that was already overwritten  read operation rejected and ti rolled back z if ts(ti) ≥w-timestamp(q)  read executed, r-timestamp(q) set to max(r-timestamp(q), ts(ti))
+### Chunk 5: `c_embedded_systems_l403_s08` (Course 4, Lec: `403`, Lang: `en`)
 
-### Chunk 22: `c_ai_l303_s01` (Course 3, Lang: `en`)
-* **Original Slide Text**:
-  > CS482 Constraint Satisfaction and Logic <br> CSPs and Propositional Logic. <br> Course material: https://ai482.univ.edu.eg/logic
-* **Cleaned & Normalized Chunk**:
-  > cs482 constraint satisfaction and logic csps and propositional logic. course material:
+- **Original Slide Text (Anonymized)**:
 
-### Chunk 23: `c_os_l204_s15` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 4.15 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> One-to-One <br>  <br> Each user-level thread maps to kernel thread <br>  <br> Examples <br> z Windows NT/XP/2000 <br> z Linux <br> z Solaris 9 and later
-* **Cleaned & Normalized Chunk**:
-  > one-to-one each user-level thread maps to kernel thread examples z windows nt/xp/2000 z linux z solaris 9 and later
+```text
+8 CISC VS RISC Feature RISC CISC Instruction Set Smaller and simpler instruction set with a focus on basic operations. Instructions are typically uniform in length and complexity. Larger and more diverse instruction set with complex instructions capable of performing multiple operations in a single instruction. Instructions vary in length and complexity. Instruction Format Fixed-length instruction format, often with simple encoding. Variable-length instruction format, allowing for complex instructions with varying lengths. Instruction Execution Instructions typically execute in a single clock cycle (fast execution time). Some instructions may require multiple clock cycles to execute, depending on their complexity (Longer execution time). Pipeline Complexity Simple pipeline structure with few stages. Complex pipeline structure with multiple stages, including instruction decoding, execution, and completion. Memory Access Separate load/store instructions for accessing memory. Memory access instructions may be part of complex instructions, allowing operations to be performed directly on memory.
+```
 
-### Chunk 24: `c_os_l208_s19` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 8.19 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Fragmentation <br>  <br> External Fragmentation – total memory space exists to satisfy a  <br> request, but it is not contiguous <br>  <br> Internal Fragmentation – allocated memory may be slightly larger  <br> than requested memory; this size difference is memory internal to a  <br> partition, but not being used <br>  <br> Reduce external fragmentation by compaction <br> z Shuffle memory contents to place all free memory together in  <br> one large block <br> z Compaction is possible only if relocation is dynamic, and is  <br> done at execution time <br> z I/O problem <br>  Latch job in memory while it is involved in I/O <br>  Do I/O only into OS buffers
-* **Cleaned & Normalized Chunk**:
-  > fragmentation external fragmentation – total memory space exists to satisfy a request, but it is not contiguous internal fragmentation – allocated memory may be slightly larger than requested memory; this size difference is memory internal to a partition, but not being used reduce external fragmentation by compaction z shuffle memory contents to place all free memory together in one large block z compaction is possible only if relocation is dynamic, and is done at execution time z i/o problem  latch job in memory while it is involved in i/o  do i/o only into os buffers
+- **Cleaned & Normalized Chunk**:
 
-### Chunk 25: `c_os_l204_s10` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 4.10 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> User Threads <br>  <br> Thread management done by user-level threads library <br>  <br> Three primary thread libraries: <br> z <br> POSIX Pthreads <br> z <br> Win32 threads <br> z <br> Java threads
-* **Cleaned & Normalized Chunk**:
-  > user threads thread management done by user-level threads library three primary thread libraries: z posix pthreads z win32 threads z java threads
+```text
+cisc vs risc feature risc cisc instruction set smaller and simpler instruction set with a focus on basic operations. instructions are typically uniform in length and complexity. larger and more diverse instruction set with complex instructions capable of performing multiple operations in a single instruction. instructions vary in length and complexity. instruction format fixed-length instruction format, often with simple encoding. variable-length instruction format, allowing for complex instructions with varying lengths. instruction execution instructions typically execute in a single clock cycle (fast execution time). some instructions may require multiple clock cycles to execute, depending on their complexity (longer execution time). pipeline complexity simple pipeline structure with few stages. complex pipeline structure with multiple stages, including instruction decoding, execution, and completion. memory access separate load/store instructions for accessing memory. memory access instructions may be part of complex instructions, allowing operations to be performed directly on memory.
+```
 
-### Chunk 26: `c_os_l205_s53` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 5.53 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Time-Slicing <br> Since the JVM Doesn’t Ensure Time-Slicing, the yield() Method  <br> May Be Used: <br> while (true) { <br> // perform CPU-intensive task <br> . . . <br> Thread.yield(); <br> } <br> This Yields Control to Another Thread of Equal Priority
-* **Cleaned & Normalized Chunk**:
-  > time-slicing since the jvm doesn’t ensure time-slicing, the yield() method may be used: while (true) { // perform cpu-intensive task thread.yield(); this yields control to another thread of equal priority
+### Chunk 6: `c_os_l212_s23` (Course 2, Lec: `212`, Lang: `en`)
 
-### Chunk 27: `c_os_l208_s15` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 8.15 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Contiguous Allocation <br>  <br> Main memory usually into two partitions: <br> z Resident operating system, usually held in low memory with  <br> interrupt vector <br> z User processes then held in high memory <br>  <br> Relocation registers used to protect user processes from each  <br> other, and from changing operating-system code and data <br> z Base register contains value of smallest physical address <br> z Limit register contains range of logical addresses – each  <br> logical address must be less than the limit register  <br> z MMU maps logical address dynamically
-* **Cleaned & Normalized Chunk**:
-  > contiguous allocation main memory usually into two partitions: z resident operating system, usually held in low memory with interrupt vector z user processes then held in high memory relocation registers used to protect user processes from each other, and from changing operating-system code and data z base register contains value of smallest physical address z limit register contains range of logical addresses – each logical address must be less than the limit register z mmu maps logical address dynamically
+- **Original Slide Text (Anonymized)**:
 
-### Chunk 28: `c_os_l202_s27` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 2.27 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Operating System Design and Implementation <br>  <br> Design and Implementation of OS not “solvable”, but some approaches  <br> have proven successful <br>  <br> Internal structure of different Operating Systems  can vary widely <br>  <br> Start by defining goals and specifications  <br>  <br> Affected by choice of hardware, type of system <br>  <br> User goals and System goals <br> z User goals – operating system should be convenient to use, easy to  <br> learn, reliable, safe, and fast <br> z System goals – operating system should be easy to design, implement,  <br> and maintain, as well as flexible, reliable, error-free, and efficient
-* **Cleaned & Normalized Chunk**:
-  > operating system design and implementation design and implementation of os not “solvable”, but some approaches have proven successful internal structure of different operating systems can vary widely start by defining goals and specifications affected by choice of hardware, type of system user goals and system goals z user goals – operating system should be convenient to use, easy to learn, reliable, safe, and fast z system goals – operating system should be easy to design, implement, and maintain, as well as flexible, reliable, error-free, and efficient
+```text
+12.23 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Disk Management  Low-level formatting, or physical formatting — Dividing a disk into sectors that the disk controller can read and write.  To use a disk to hold files, the operating system still needs to record its own data structures on the disk. z Partition the disk into one or more groups of cylinders. z Logical formatting or “making a file system”.  Boot block initializes system. z The bootstrap is stored in ROM. z Bootstrap loader program.  Methods such as sector sparing used to handle bad blocks.
+```
 
-### Chunk 29: `c_os_l209_s17` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 9.17 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Process Creation <br>  <br> Virtual memory allows other benefits during process creation: <br> - Copy-on-Write <br> - Memory-Mapped Files (later)
-* **Cleaned & Normalized Chunk**:
-  > process creation virtual memory allows other benefits during process creation: - copy-on-write - memory-mapped files (later)
+- **Cleaned & Normalized Chunk**:
 
-### Chunk 30: `c_os_l202_s35` (Course 2, Lang: `en`)
-* **Original Slide Text**:
-  > 2.35 <br> Silberschatz, Galvin and Gagne ©2009 <br> Operating System Concepts – 8th Edition <br> Microkernel System Structure  <br>  <br> Moves as much from the kernel into “user” space <br>  <br> Communication takes place between user modules using message passing <br>  <br> Benefits: <br> z Easier to extend a microkernel <br> z Easier to port the operating system to new architectures <br> z More reliable (less code is running in kernel mode) <br> z More secure <br>  <br> Detriments: <br> z Performance overhead of user space to kernel space communication
-* **Cleaned & Normalized Chunk**:
-  > microkernel system structure moves as much from the kernel into “user” space communication takes place between user modules using message passing benefits: z easier to extend a microkernel z easier to port the operating system to new architectures z more reliable (less code is running in kernel mode) z more secure detriments: z performance overhead of user space to kernel space communication
+```text
+disk management low-level formatting, or physical formatting — dividing a disk into sectors that the disk controller can read and write. to use a disk to hold files, the operating system still needs to record its own data structures on the disk. z partition the disk into one or more groups of cylinders. z logical formatting or “making a file system”. boot block initializes system. z the bootstrap is stored in rom. z bootstrap loader program. methods such as sector sparing used to handle bad blocks.
+```
+
+### Chunk 7: `c_os_l211_s25` (Course 2, Lec: `211`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+11.25 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Indexed Allocation – Mapping (Cont.)  Two-level index (maximum file size is 5123) LA / (512 x 512) Q1 R1 Q1 = displacement into outer-index R1 is used as follows: R1 / 512 Q2 R2 Q2 = displacement into block of index table R2 displacement into block of file:
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+indexed allocation – mapping (cont.) two-level index (maximum file size is 5123) q1 r1 q1 = displacement into outer-index r1 is used as follows: q2 r2 q2 = displacement into block of index table r2 displacement into block of file:
+```
+
+### Chunk 8: `c_os_l207_s30` (Course 2, Lec: `207`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+7.30 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Example of Banker’s Algorithm  5 processes P0 through P4; 3 resource types: A (10 instances), B (5instances), and C (7 instances) Snapshot at time T0: Allocation Max Available A B C A B C A B C P0 0 1 0 7 5 3 3 3 2 P1 2 0 0 3 2 2 P2 3 0 2 9 0 2 P3 2 1 1 2 2 2 P4 0 0 2 4 3 3
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+example of banker’s algorithm 5 processes p0 through p4; 3 resource types: a (10 instances), b (5instances), and c (7 instances) snapshot at time t0: allocation max available a b c a b c a b c p0 p1 p2 p3 p4
+```
+
+### Chunk 9: `c_software_l521_s18` (Course 5, Lec: `521`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Multitiered Architectures (3 Tier Architecture) Figure 2-6. An example of a server acting as client.
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+multitiered architectures (3 tier architecture) figure 2-6. an example of a server acting as client.
+```
+
+### Chunk 10: `c_os_l206_s19` (Course 2, Lec: `206`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+6.19 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Semaphore as General Synchronization Tool  Counting semaphore – integer value can range over an unrestricted domain  Binary semaphore – integer value can range only between 0 and 1; can be simpler to implement z Also known as mutex locks  Can implement a counting semaphore S as a binary semaphore  Provides mutual exclusion Semaphore mutex; // initialized to 1 do { wait (mutex); // Critical Section signal (mutex); // remainder section } while (TRUE);
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+semaphore as general synchronization tool counting semaphore – integer value can range over an unrestricted domain binary semaphore – integer value can range only between 0 and 1; can be simpler to implement z also known as mutex locks can implement a counting semaphore s as a binary semaphore provides mutual exclusion semaphore mutex; // initialized to 1 do { wait (mutex); // critical section signal (mutex); // remainder section } while (true);
+```
+
+### Chunk 11: `c_software_l502_s08` (Course 5, Lec: `502`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+What is a functional requirement? A functional requirement describes a function/service that the software is to execute/provide. Sometimes known as capability or feature.
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+what is a functional requirement? a functional requirement describes a function/service that the software is to execute/provide. sometimes known as capability or feature.
+```
+
+### Chunk 12: `c_software_l521_s26` (Course 5, Lec: `521`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Characteristics of DHT • Scalable – to thousands, even millions of network nodes • Search time increases more slowly than size; usually Ο(log(N)) • Fault tolerant – able to re-organize itself when nodes fail
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+characteristics of dht • scalable – to thousands, even millions of network nodes • search time increases more slowly than size; usually Ο(log(n)) • fault tolerant – able to re-organize itself when nodes fail
+```
+
+### Chunk 13: `c_software_l509_s50` (Course 5, Lec: `509`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+12. Javascript == and === signs • In this example: 0 == ‘0’ • the == operator considers the string to be integer, because it will make the two values the same type prior to comparing. • This can lead to all sorts of problems that are difficult to track down. • https://www.dummies.com/web-design-developm ent/javascript/10-common-javascript-bugs-and-ho w-to-avoid-them/
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+12. javascript == and === signs • in this example: • the == operator considers the string to be integer, because it will make the two values the same type prior to comparing. • this can lead to all sorts of problems that are difficult to track down. ent/javascript/10-common-javascript-bugs-and-ho w-to-avoid-them/
+```
+
+### Chunk 14: `c_software_l514_s28` (Course 5, Lec: `514`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Sprint Review Meeting  Team presents what it accomplished during the sprint  Typically takes the form of a demo of new features or underlying architecture  Informal  2-hour prep time rule  Participants  Customers  Management  Product Owner  Other engineers
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+sprint review meeting team presents what it accomplished during the sprint typically takes the form of a demo of new features or underlying architecture informal 2-hour prep time rule participants customers management product owner other engineers
+```
+
+### Chunk 15: `c_os_l205_s33` (Course 2, Lec: `205`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+5.33 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition NUMA and CPU Scheduling  (figure 5.9)
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+numa and cpu scheduling (figure 5.9)
+```
+
+### Chunk 16: `c_software_l515_s85` (Course 5, Lec: `515`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Key points Requirements for a software system set out what the system should do and define constraints on its operation and implementation. Functional requirements are statements of the services that the system must provide or are descriptions of how some computations must be carried out. Non-functional requirements often constrain the system being developed and the development process being used. They often relate to the emergent properties of the system and therefore apply to the system as a whole. Chapter 4 Requirements Engineering 85 30/10/2014
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+key points requirements for a software system set out what the system should do and define constraints on its operation and implementation. functional requirements are statements of the services that the system must provide or are descriptions of how some computations must be carried out. non-functional requirements often constrain the system being developed and the development process being used. they often relate to the emergent properties of the system and therefore apply to the system as a whole.
+```
+
+### Chunk 17: `c_software_l510_s85` (Course 5, Lec: `510`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Unit Testing - 85 Unit testing frameworks 3. JUnit: It is an open-source framework for testing Java-based applications and is compatible with almost all IDEs. It supports test-driven development, “first testing, then coding”. Key Features: ○ It implements test-driven development. ○ Allows easy integration with build tools like Gradle, Maven, and more. ○ Compatible with all popular IDEs. ○ Has a simple framework for writing automated tests and self-verifying tests. 4. TestNG: It is an NUnit and JUnit-inspired testing framework but comes with some new functionalities. It was designed to overcome JUnit’s limitations and is more reliable and robust. It covers all categories of testing—functional, end-to-end, etc. Key Features: ○ Easy to understand annotations and grouping of test cases. ○ Supports data-driven testing and generates detailed HTML reports. ○ Supported by various tools like Maven, Eclipse, and more. ○ Allows developers to set priorities for unit tests and run parallel tests. https://www.lambdatest.com/learning-hub/unit-testing ﻟﻼطﻼع ﻓﻘط
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+unit testing - 85 unit testing frameworks junit: it is an open-source framework for testing java-based applications and is compatible with almost all ides. it supports test-driven development, “first testing, then coding”. key features: it implements test-driven development. allows easy integration with build tools like gradle, maven, and more. compatible with all popular ides. has a simple framework for writing automated tests and self-verifying tests. testng: it is an nunit and junit-inspired testing framework but comes with some new functionalities. it was designed to overcome junit’s limitations and is more reliable and robust. it covers all categories of testing—functional, end-to-end, etc. key features: easy to understand annotations and grouping of test cases. supports data-driven testing and generates detailed html reports. supported by various tools like maven, eclipse, and more. allows developers to set priorities for unit tests and run parallel tests.
+```
+
+### Chunk 18: `c_os_l202_s29` (Course 2, Lec: `202`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+2.29 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Simple Structure  MS-DOS – written to provide the most functionality in the least space z Not divided into modules z Although MS-DOS has some structure, its interfaces and levels of functionality are not well separated
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+simple structure ms-dos – written to provide the most functionality in the least space z not divided into modules z although ms-dos has some structure, its interfaces and levels of functionality are not well separated
+```
+
+### Chunk 19: `c_os_l202_s25` (Course 2, Lec: `202`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+2.25 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition System Programs  Provide a convenient environment for program development and execution z Some of them are simply user interfaces to system calls; others are considerably more complex  File management - Create, delete, copy, rename, print, dump, list, and generally manipulate files and directories  Status information z Some ask the system for info - date, time, amount of available memory, disk space, number of users z Others provide detailed performance, logging, and debugging information z Typically, these programs format and print the output to the terminal or other output devices z Some systems implement a registry - used to store and retrieve configuration information
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+system programs provide a convenient environment for program development and execution z some of them are simply user interfaces to system calls; others are considerably more complex file management - create, delete, copy, rename, print, dump, list, and generally manipulate files and directories status information z some ask the system for info - date, time, amount of available memory, disk space, number of users z others provide detailed performance, logging, and debugging information z typically, these programs format and print the output to the terminal or other output devices z some systems implement a registry - used to store and retrieve configuration information
+```
+
+### Chunk 20: `c_os_l206_s01` (Course 2, Lec: `206`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition, Chapter 6: Process Synchronization
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+operating system concepts – 8th edition, chapter 6: process synchronization
+```
+
+### Chunk 21: `c_os_l211_s12` (Course 2, Lec: `211`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+11.12 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Allocation Methods  An allocation method refers to how disk blocks are allocated for files:  Contiguous allocation  Linked allocation  Indexed allocation
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+allocation methods an allocation method refers to how disk blocks are allocated for files: contiguous allocation linked allocation indexed allocation
+```
+
+### Chunk 22: `c_os_l211_s45` (Course 2, Lec: `211`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+11.45 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition NFS Mount Protocol  Establishes initial logical connection between server and client  Mount operation includes name of remote directory to be mounted and name of server machine storing it z Mount request is mapped to corresponding RPC and forwarded to mount server running on server machine z Export list – specifies local file systems that server exports for mounting, along with names of machines that are permitted to mount them  Following a mount request that conforms to its export list, the server returns a file handle—a key for further accesses  File handle – a file-system identifier, and an inode number to identify the mounted directory within the exported file system  The mount operation changes only the user’s view and does not affect the server side
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+nfs mount protocol establishes initial logical connection between server and client mount operation includes name of remote directory to be mounted and name of server machine storing it z mount request is mapped to corresponding rpc and forwarded to mount server running on server machine z export list – specifies local file systems that server exports for mounting, along with names of machines that are permitted to mount them following a mount request that conforms to its export list, the server returns a file handle—a key for further accesses file handle – a file-system identifier, and an inode number to identify the mounted directory within the exported file system the mount operation changes only the user’s view and does not affect the server side
+```
+
+### Chunk 23: `c_software_l512_s98` (Course 5, Lec: `512`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Putting it all together Order Product Invoice Salesman ccn salary User uid pass name oid placed _on iid paid _on qty pid price Customer Update invoice #1234 to paid
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+putting it all together order product invoice salesman ccn salary user uid pass name oid placed _on iid paid _on qty pid price customer update invoice #1234 to paid
+```
+
+### Chunk 24: `c_software_l516_s22` (Course 5, Lec: `516`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Sequence diagram for Transfer Data Chapter 5 System Modeling 22 P: PatientInfo login ( ) D: Mentcare-DB AS: Authorization authorization [sendInfo] [sendSummary] Medical Receptionist PRS ok updateInfo( ) updatePRS (UID ) update (PID) update OK Message (OK) summarize (UID ) authorize (TF, UID) authorization authorize (TF, UID) :summary update (PID) UpdateSummary( ) logout () alt update OK Message (OK) 30/10/2014
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+sequence diagram for transfer data p: patientinfo login ( ) d: mentcare-db as: authorization authorization [sendinfo] [sendsummary] medical receptionist prs ok updateinfo( ) updateprs (uid ) update (pid) update ok message (ok) summarize (uid ) authorize (tf, uid) authorization authorize (tf, uid) :summary update (pid) updatesummary( ) logout () alt update ok message (ok)
+```
+
+### Chunk 25: `c_os_l202_s16` (Course 2, Lec: `202`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+2.16 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition API – System Call – OS Relationship
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+api – system call – os relationship
+```
+
+### Chunk 26: `c_software_l515_s18` (Course 5, Lec: `515`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+Requirements completeness and consistency In principle, requirements should be both complete and consistent. Complete They should include descriptions of all facilities required. Consistent There should be no conflicts or contradictions in the descriptions of the system facilities. In practice, because of system and environmental complexity, it is impossible to produce a complete and consistent requirements document. Chapter 4 Requirements Engineering 18 30/10/2014
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+requirements completeness and consistency in principle, requirements should be both complete and consistent. complete they should include descriptions of all facilities required. consistent there should be no conflicts or contradictions in the descriptions of the system facilities. in practice, because of system and environmental complexity, it is impossible to produce a complete and consistent requirements document.
+```
+
+### Chunk 27: `c_os_l210_s08` (Course 2, Lec: `210`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+10.8 Silberschatz, Galvin and Gagne ©2009 Operating System Concepts – 8th Edition Open Files  Several pieces of data are needed to manage open files: z File pointer: pointer to last read/write location, per process that has the file open z File-open count: counter of number of times a file is open – to allow removal of data from open-file table when last processes closes it z Disk location of the file: cache of data access information z Access rights: per-process access mode information
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+open files several pieces of data are needed to manage open files: z file pointer: pointer to last read/write location, per process that has the file open z file-open count: counter of number of times a file is open – to allow removal of data from open-file table when last processes closes it z disk location of the file: cache of data access information z access rights: per-process access mode information
+```
+
+### Chunk 28: `c_software_l520_s27` (Course 5, Lec: `520`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+27 ©Ian Sommerville 2004 Software Engineering 7th edition Chapter 11 Slide Sub-systems and modules l A sub-system is a system in its own right whose operation is independent of the services provided by other sub-systems. l A module is a system component that provides services to other components but would not normally be considered as a separate system.
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+sub-systems and modules a sub-system is a system in its own right whose operation is independent of the services provided by other sub-systems. a module is a system component that provides services to other components but would not normally be considered as a separate system.
+```
+
+### Chunk 29: `c_software_l518_s34` (Course 5, Lec: `518`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+34 ©Ian Sommerville 2004 Software Engineering 7th edition Chapter 22 Slide Arguments against formal methods l Require specialised notations that cannot be understood by domain experts. l Very expensive to develop a specification and even more expensive to show that a program meets that specification. l It may be possible to reach the same level of confidence in a program more cheaply using other V & V techniques.
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+arguments against formal methods require specialised notations that cannot be understood by domain experts. very expensive to develop a specification and even more expensive to show that a program meets that specification. it may be possible to reach the same level of confidence in a program more cheaply using other v & v techniques.
+```
+
+### Chunk 30: `c_software_l502_s59` (Course 5, Lec: `502`, Lang: `en`)
+
+- **Original Slide Text (Anonymized)**:
+
+```text
+How to do a competitive analysis 5. Use a SWOT analysis Competitive intelligence will make up a significant part of your competitor analysis framework, but once you’ve gathered your information, you can turn the focus back to your company. A SWOT analysis helps you identify your company’s strengths and weaknesses. It also helps turn weaknesses into opportunities and assess threats you face based on your competition. During a SWOT analysis, ask yourself: ● What do we do well? ● What could we improve? ● Are there market gaps in our services? ● What new market trends are on the horizon? Tip: Your research from the previous steps in the competitive analysis will help you answer these questions and fill in your SWOT analysis. You can visually present your findings in a SWOT matrix, which is a four-box chart divided by category. https://asana.com/resources/competitive-analysis-example
+```
+
+- **Cleaned & Normalized Chunk**:
+
+```text
+how to do a competitive analysis 5. use a swot analysis competitive intelligence will make up a significant part of your competitor analysis framework, but once you’ve gathered your information, you can turn the focus back to your company. a swot analysis helps you identify your company’s strengths and weaknesses. it also helps turn weaknesses into opportunities and assess threats you face based on your competition. during a swot analysis, ask yourself: what do we do well? what could we improve? are there market gaps in our services? what new market trends are on the horizon? tip: your research from the previous steps in the competitive analysis will help you answer these questions and fill in your swot analysis. you can visually present your findings in a swot matrix, which is a four-box chart divided by category.
+```

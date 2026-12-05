@@ -1,0 +1,14 @@
+# Model C (Topics Classifier) Held-Out Test Evaluation Configuration (Issue #55)
+seed: 42
+topics_config_path: "ml/topics/configs/topics_config.yaml"
+dataset_path: "ml/data/processed/topics/topics_processed_v2.parquet"
+seed_topics_path: "db/seed/course_topics_seed.json"
+verified_labels_path: "ml/topics/verified_labels.json"
+model_dir: "ml/data/models/topics_model_v1"
+model_filename: "model.joblib"
+metadata_filename: "metadata.json"
+similarity_threshold: 0.90
+eval_split: "test"
+top_confusion_errors: 10
+benchmark_chunks_per_lecture: 40
+max_lecture_latency_s: 5.0

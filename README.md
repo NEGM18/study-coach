@@ -274,6 +274,8 @@ A trained model replaces its stub only when every box is ticked:
 
 **How the switch works.** The worker picks each model's version from an env var: `KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION`, `TOPICS_MODEL_VERSION`. The value is `stub`, `v1`, `v2` and so on. Releasing a model means changing that value on staging, then on production during the weekly release.
 
+To try the knowledge model locally, fetch the trusted `knowledge_model_v1` bundle from DVC and set `KNOWLEDGE_MODEL_VERSION=v1`. In a source checkout, the predictor reads `ml/knowledge/configs/predict.yaml` regardless of the working directory. Set `KNOWLEDGE_MODEL_CONFIG` to use a different YAML file or to configure an installed wheel. Relative `model_path` entries resolve from the YAML file, and `features.json` must sit beside the model. A v1 request with attempt history raises an error if the bundle cannot load or score. Empty history returns the 0.5 prior. Restart the process after replacing a successfully loaded bundle to pick up the new files.
+
 **Rollback** means setting the variable back to the previous version or `stub` and restarting the worker. No code change is needed.
 
 ### 5.5 Database changes
@@ -316,6 +318,17 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 ---
 
 ## 7. Status and roadmap
+
+### 7.0 Model status (2026-12-05)
+
+| Model | Serving in the app | Best trained version | Held-out result | Model card |
+| --- | --- | --- | --- | --- |
+| A — knowledge | `stub` | `v2` (`KNOWLEDGE_MODEL_VERSION=v2`) | ASSISTments test AUC 0.7295 (stub 0.6976, PFA bar 0.7340); best accuracy, log-loss and calibration; 4 ms/call | `ml/knowledge/model_card.md` |
+| B — speech | Gemini `stub` + Gemini segment types | Whisper v1 blocked on data (#7–#10) | Segment types: CONTENT F1 0.988 on 578 reviewed units | `ml/speech/model_card.md` |
+| C — topics | `stub`; `v1` beats it and is ready for its staging day | `v1` (`TOPICS_MODEL_VERSION=v1`, E5 pairwise) | Human-verified OS test: accuracy 0.835 vs stub 0.400; 1.7 s per lecture | `ml/topics/model_card.md` |
+
+The app talks to the models only through `predict_mastery`, `transcribe` / `label_segments` / `content_segments`,
+and `classify_chunks`; switching a version is an env var change (5.4).
 
 *Updated 2026-11-19 (end of Week 1). Full Week 2 plan with every task's steps and tests: [`docs/week2_plan.pdf`](docs/week2_plan.pdf).*
 

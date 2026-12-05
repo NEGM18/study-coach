@@ -1,0 +1,57 @@
+# Model C (Topics Classifier) v1 Training Configuration (Issues #54, #55)
+seed: 42
+topics_config_path: "ml/topics/configs/topics_config.yaml"
+dataset_path: "ml/data/processed/topics/topics_processed_v2.parquet"
+seed_topics_path: "db/seed/course_topics_seed.json"
+output_dir: "ml/data/models/topics_model_v1"
+model_filename: "model.joblib"
+metadata_filename: "metadata.json"
+
+# Strict leakage-prevention parameters
+similarity_threshold: 0.90
+group_cv_folds: 5
+max_train_eval_gap: 0.15
+
+# Fit-on-train-only pairwise representation
+features:
+  svd_components: 64
+  word_ngram_max: 2
+  char_ngram_min: 3
+  char_ngram_max: 5
+  min_df: 1
+  # Approved frozen pretrained multilingual-e5-small semantic embeddings (never fine-tuned on val/test)
+  use_e5_embeddings: true
+  e5_model_name: "intfloat/multilingual-e5-small"
+  e5_batch_size: 32
+
+# Tuned strictly on validation split only
+other_threshold_grid: [0.0, 0.15, 0.25, 0.35, 0.45, 0.55]
+smoothing_alpha_grid: [0.0, 0.30, 0.50, 0.65, 0.75]
+neighbor_weight: 0.70
+normalize_domain_probs: true
+
+# Four candidate classifiers evaluated with identical fit-on-train-only pipeline
+models:
+  random_forest:
+    n_estimators: [150, 300]
+    max_depth: [6, 10]
+    min_samples_leaf: [20, 40]
+    class_weight: ["balanced"]
+  logistic_regression:
+    C: [0.05, 0.1, 0.25, 0.5, 1.0]
+    max_iter: [1000]
+    class_weight: [null, "balanced"]
+  linear_svc_calibrated:
+    C: [0.05, 0.1, 0.25, 0.5, 1.0]
+    max_iter: [3000]
+    class_weight: [null, "balanced"]
+    calibration_method: "sigmoid"
+  mlp_classifier:
+    hidden_layer_sizes:
+      - [32, 16]
+      - [64, 32]
+    alpha: [0.5, 1.0]
+    learning_rate_init: [0.001]
+    max_iter: [300]
+    early_stopping: true
+    n_iter_no_change: 15

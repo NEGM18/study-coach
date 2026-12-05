@@ -4,7 +4,8 @@ seed: 42
 
 sources:  # each entry is converted to the JSONL manifest; missing paths are skipped with a warning
   - {name: mgb3, format: kaldi, path: ml/data/raw/speech/mgb3}
-  - {name: arzen, format: kaldi, path: ml/data/raw/speech/arzen}
+  # ArzEn v1.0, cleaned copy from huggingface.co/datasets/marioraafat10/arzen-clean (CC BY-SA 4.0, 2026-12-05)
+  - {name: arzen, format: audiofolder, path: ml/data/raw/speech/arzen}
   - {name: common_voice_ar, format: common_voice, path: ml/data/raw/speech/cv-corpus-ar, tsv: validated.tsv}
   - {name: ours, format: manifest, path: ml/data/interim/speech/ours_corrected_v1.jsonl}
 
@@ -19,7 +20,7 @@ cer_filter:
   max_cer: 0.8
 
 splits:
-  dev_fraction_of_ours: 0.5  # our corrected lectures only; public data is always train
+  dev_fraction_of_ours: 0.5  # our corrected lectures only; public data is train unless the corpus has an official split
 
 drafts:  # draft_transcripts.py (run on a Colab GPU)
   pseudo_model: openai/whisper-large-v3

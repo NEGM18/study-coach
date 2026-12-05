@@ -50,13 +50,25 @@ PROMPT = (
 
 def transcribe(audio_path: str) -> list[Segment]:
     """Ordered, normalized segments for one recording."""
+    spans, clips = speech_clips(audio_path)
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    segments = build_segments(spans, _transcribe_clips(clips, api_key))
+    LOGGER.info("%s: %d segments (gemini=%s)", audio_path, len(segments), bool(api_key))
+    return segments
+
+
+def speech_clips(audio_path: str) -> tuple[list[tuple[int, int]], list[np.ndarray]]:
+    """Loudness-normalized VAD clips of 1-30 s and their sample spans, shared by every speech version."""
     samples = normalize_loudness(load_audio(audio_path))
     max_len = int(MAX_CLIP_SECONDS * TARGET_SAMPLE_RATE)
     min_len = int(MIN_CLIP_SECONDS * TARGET_SAMPLE_RATE)
     spans = merge_short_spans(split_long_spans(detect_speech(samples), max_len), min_len, max_len)
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    texts = _transcribe_clips([samples[start:end] for start, end in spans], api_key)
-    segments = [
+    return spans, [samples[start:end] for start, end in spans]
+
+
+def build_segments(spans: list[tuple[int, int]], texts: list[str]) -> list[Segment]:
+    """One Segment per span, in order; has_english when the normalized text has Latin letters."""
+    return [
         Segment(
             start_s=start / TARGET_SAMPLE_RATE,
             end_s=end / TARGET_SAMPLE_RATE,
@@ -65,8 +77,6 @@ def transcribe(audio_path: str) -> list[Segment]:
         )
         for (start, end), text in zip(spans, texts, strict=True)
     ]
-    LOGGER.info("%s: %d segments (gemini=%s)", audio_path, len(segments), bool(api_key))
-    return segments
 
 
 def _transcribe_clips(clips: list[np.ndarray], api_key: str) -> list[str]:

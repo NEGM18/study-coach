@@ -150,7 +150,7 @@ app version, screenshot or screen recording. Link the issue number in the **Bug*
 | # | Step | Expected | AR ✓ | EN ✓ | Bug |
 |---|------|----------|------|------|-----|
 | 8.1 | View topic detail after a quiz | Mastery / readiness score (0–100 % or 0–1) is shown | | | |
-| 8.2 | Score changes after a second quiz | Score updates (not stale cache) | | | |
+| 8.2 | Score changes after a second quiz | With `KNOWLEDGE_MODEL_VERSION=stub` on a fresh topic: answer 1 question **correctly**, wait for the worker → mastery **2/3 (67 %)**; then answer 1 question on the same topic **wrong** → mastery **1/2 (50 %)**. (Repeating one right + one wrong answer can leave the stub unchanged, so use this exact sequence.) | | | |
 | 8.3 | No previous quiz | Score is shown as 0 % or "not started"; no crash | | | |
 | 8.4 | RTL check (AR only) | Score label and bar fill from right | | | |
 | 8.5 | API call latency | Mastery endpoint responds in < 2 s on a stable connection | | | |

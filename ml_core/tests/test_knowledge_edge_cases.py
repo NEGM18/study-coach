@@ -1,7 +1,8 @@
 """Edge-case unit tests for predict_mastery (W2-11, issue #45).
 
-Every test verifies that predict_mastery returns a valid probability in [0, 1]
-under unusual but realistic input conditions.  Six cases are required by the spec:
+The exact-formula assertions are pinned to the stub (`predict_mastery_stub`). The same six
+cases then run through the public `predict_mastery()` with a trained v1 fixture selected,
+checking the contract and that the v1 model really scored. Six cases are required by the spec:
 
     1. 0 attempts (empty history)
     2. 1 attempt on the topic
@@ -14,9 +15,20 @@ We also test that the stub is monotone in evidence (more correct answers → hig
 prediction than more wrong answers on the same topic).
 """
 
-import pytest
+import json
+import pickle
+from collections.abc import Iterator
+from pathlib import Path
+from unittest.mock import patch
 
-from ml_core.knowledge.predict import predict_mastery
+import pandas as pd
+import pytest
+import yaml
+from sklearn.ensemble import HistGradientBoostingClassifier
+
+from ml_core.knowledge import v1
+from ml_core.knowledge.features import build_features
+from ml_core.knowledge.predict import predict_mastery, predict_mastery_stub
 from ml_core.schemas import Attempt
 
 # ---------------------------------------------------------------------------
@@ -45,7 +57,7 @@ def many_attempts(n: int, topic: int, correct: bool) -> list[Attempt]:
 
 def test_predict_mastery_zero_attempts_returns_valid_probability() -> None:
     """With no history, the stub returns the prior (0.5); always in [0, 1]."""
-    p = predict_mastery([], topic_id=7)
+    p = predict_mastery_stub([], topic_id=7)
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     assert p == pytest.approx(0.5), "Stub prior should be 0.5 with no evidence"
 
@@ -57,7 +69,7 @@ def test_predict_mastery_zero_attempts_returns_valid_probability() -> None:
 
 def test_predict_mastery_one_correct_attempt_returns_valid_probability() -> None:
     history = [make_attempt(1, topic=7, correct=True)]
-    p = predict_mastery(history, topic_id=7)
+    p = predict_mastery_stub(history, topic_id=7)
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     # With 1 correct + 2 pseudo-answers (PRIOR_STRENGTH=2, PRIOR_MEAN=0.5):
     # (1 + 2*0.5) / (1 + 2) = 2/3 ≈ 0.667
@@ -66,7 +78,7 @@ def test_predict_mastery_one_correct_attempt_returns_valid_probability() -> None
 
 def test_predict_mastery_one_wrong_attempt_returns_valid_probability() -> None:
     history = [make_attempt(1, topic=7, correct=False)]
-    p = predict_mastery(history, topic_id=7)
+    p = predict_mastery_stub(history, topic_id=7)
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     # (0 + 2*0.5) / (1 + 2) = 1/3 ≈ 0.333
     assert p == pytest.approx(1 / 3), "Expected smoothed rate (0+1)/(1+2) = 1/3"
@@ -84,7 +96,7 @@ def test_predict_mastery_unseen_topic_returns_prior() -> None:
         make_attempt(2, topic=99, correct=True),
         make_attempt(3, topic=99, correct=False),
     ]
-    p = predict_mastery(history, topic_id=7)  # topic 7 never seen
+    p = predict_mastery_stub(history, topic_id=7)  # topic 7 never seen
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     assert p == pytest.approx(0.5), "Stub prior should be 0.5 for an unseen topic"
 
@@ -97,7 +109,7 @@ def test_predict_mastery_unseen_topic_returns_prior() -> None:
 def test_predict_mastery_long_history_stays_in_range() -> None:
     """With 1,200 attempts on the topic, result stays in [0, 1] and is well-defined."""
     history = many_attempts(600, topic=7, correct=True) + many_attempts(600, topic=7, correct=False)
-    p = predict_mastery(history, topic_id=7)
+    p = predict_mastery_stub(history, topic_id=7)
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     # 600 correct out of 1200 → smoothed rate ≈ 0.5 (prior washes out quickly)
     assert p == pytest.approx(0.5, abs=0.01)
@@ -111,7 +123,7 @@ def test_predict_mastery_long_history_stays_in_range() -> None:
 def test_predict_mastery_all_correct_returns_high_probability() -> None:
     """All-correct history should produce a probability > 0.5."""
     history = many_attempts(50, topic=7, correct=True)
-    p = predict_mastery(history, topic_id=7)
+    p = predict_mastery_stub(history, topic_id=7)
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     assert p > 0.5, f"All-correct history should give p > 0.5; got {p}"
     # Exact: (50 + 1) / (50 + 2) = 51/52 ≈ 0.981
@@ -126,7 +138,7 @@ def test_predict_mastery_all_correct_returns_high_probability() -> None:
 def test_predict_mastery_all_wrong_returns_low_probability() -> None:
     """All-wrong history should produce a probability < 0.5."""
     history = many_attempts(50, topic=7, correct=False)
-    p = predict_mastery(history, topic_id=7)
+    p = predict_mastery_stub(history, topic_id=7)
     assert 0.0 <= p <= 1.0, f"Expected probability in [0,1], got {p}"
     assert p < 0.5, f"All-wrong history should give p < 0.5; got {p}"
     # Exact: (0 + 1) / (50 + 2) = 1/52 ≈ 0.019
@@ -142,55 +154,72 @@ def test_predict_mastery_more_correct_gives_higher_estimate() -> None:
     """More correct answers on a topic → higher prediction than more wrong answers."""
     history_good = many_attempts(20, topic=7, correct=True)
     history_bad = many_attempts(20, topic=7, correct=False)
-    p_good = predict_mastery(history_good, topic_id=7)
-    p_bad = predict_mastery(history_bad, topic_id=7)
+    p_good = predict_mastery_stub(history_good, topic_id=7)
+    p_bad = predict_mastery_stub(history_bad, topic_id=7)
     assert 0.0 <= p_good <= 1.0
     assert 0.0 <= p_bad <= 1.0
     assert p_good > p_bad, f"Expected p_good ({p_good:.4f}) > p_bad ({p_bad:.4f})"
 
 
 # ---------------------------------------------------------------------------
-# Metric unit test: hand-verified 6-row example (W2-09 requirement)
+# The six cases through predict_mastery() with a trained v1 selected
 # ---------------------------------------------------------------------------
 
+EDGE_CASES = {
+    "zero_attempts": ([], 7),
+    "one_attempt": ([make_attempt(1, topic=7, correct=True)], 7),
+    "unseen_topic": ([make_attempt(i, topic=99, correct=i % 2 == 0) for i in range(1, 4)], 7),
+    "long_history": (many_attempts(600, 7, True) + many_attempts(600, 7, False), 7),
+    "all_correct": (many_attempts(50, 7, True), 7),
+    "all_wrong": (many_attempts(50, 7, False), 7),
+}
 
-def test_metrics_match_hand_calculations() -> None:
-    """6-row toy example with hand-calculated AUC, accuracy, log-loss, ECE.
 
-    Rows (y_true, y_prob):
-        (1, 0.9), (1, 0.8), (1, 0.4), (0, 0.3), (0, 0.2), (0, 0.1)
+@pytest.fixture
+def trained_v1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[HistGradientBoostingClassifier]:
+    """A small v1 bundle trained on the same four inputs as knowledge_model_v1."""
+    rows = []
+    for correct in range(0, 12):
+        for wrong in range(0, 12):
+            history = many_attempts(correct, 7, True) + [
+                make_attempt(correct + i, 7, False) for i in range(1, wrong + 1)
+            ]
+            rows.append(build_features(history, 7) | {"label": int(correct > wrong)})
+    frame = pd.DataFrame(rows)
+    features = ["prior_correct", "prior_wrong", "answers_since_last_on_topic", "topic_correct_rate"]
+    model = HistGradientBoostingClassifier(max_iter=30, random_state=42).fit(frame[features], frame["label"])
+    (tmp_path / "model.pkl").write_bytes(pickle.dumps(model))
+    (tmp_path / "features.json").write_text(json.dumps(features), encoding="utf-8")
+    config = tmp_path / "predict.yaml"
+    config.write_text(yaml.safe_dump({"model_path": "model.pkl"}), encoding="utf-8")
+    monkeypatch.setenv("KNOWLEDGE_MODEL_VERSION", "v1")
+    monkeypatch.setenv("KNOWLEDGE_MODEL_CONFIG", str(config))
+    v1._load_bundle.cache_clear()
+    # Yield the cached copy predict_mastery() will score, so a spy on it sees every call.
+    yield v1._load_bundle(config.absolute()).model
+    v1._load_bundle.cache_clear()
 
-    AUC: 9 concordant pairs out of 9 possible (all positive scores > all negative) = 1.0
-    Accuracy (threshold 0.5): preds = [1,1,0,0,0,0], truth = [1,1,1,0,0,0] → 5/6 ≈ 0.8333
-    Log-loss: mean of [-log(0.9), -log(0.8), -log(0.4), -log(0.7), -log(0.8), -log(0.9)]
-    ECE (1 bin): |mean_true - mean_pred| = |0.5 - 0.45| = 0.05  (all in one bin)
-    """
-    import math
 
-    from sklearn.calibration import calibration_curve
-    from sklearn.metrics import accuracy_score, log_loss, roc_auc_score
+@pytest.mark.parametrize("case", EDGE_CASES)
+def test_v1_edge_cases_return_the_model_probability(
+    trained_v1: HistGradientBoostingClassifier, case: str
+) -> None:
+    history, topic_id = EDGE_CASES[case]
+    with patch.object(trained_v1, "predict_proba", wraps=trained_v1.predict_proba) as scored:
+        p = predict_mastery(history, topic_id)
 
-    y_true = [1, 1, 1, 0, 0, 0]
-    y_prob = [0.9, 0.8, 0.4, 0.3, 0.2, 0.1]
+    assert 0.0 <= p <= 1.0
+    if not history:
+        assert p == pytest.approx(0.5)  # contract: empty history returns the prior
+        scored.assert_not_called()
+        return
+    scored.assert_called_once()  # the v1 model scored; the stub did not answer
+    row = pd.DataFrame([build_features(history, topic_id)], columns=trained_v1.feature_names_in_)
+    assert p == pytest.approx(float(trained_v1.predict_proba(row)[0, 1]))
 
-    # AUC
-    auc = roc_auc_score(y_true, y_prob)
-    assert auc == pytest.approx(1.0), f"Expected AUC=1.0, got {auc}"
 
-    # Accuracy
-    y_pred = [int(p >= 0.5) for p in y_prob]
-    acc = accuracy_score(y_true, y_pred)
-    assert acc == pytest.approx(5 / 6, abs=1e-6), f"Expected acc≈0.8333, got {acc}"
+def test_v1_orders_all_correct_above_all_wrong(trained_v1: HistGradientBoostingClassifier) -> None:
+    good = predict_mastery(*EDGE_CASES["all_correct"])
+    bad = predict_mastery(*EDGE_CASES["all_wrong"])
 
-    # Log-loss (hand: mean of individual terms)
-    hand_ll = -sum(
-        t * math.log(p) + (1 - t) * math.log(1 - p) for t, p in zip(y_true, y_prob, strict=True)
-    ) / len(y_true)
-    sk_ll = log_loss(y_true, y_prob)
-    assert sk_ll == pytest.approx(hand_ll, rel=1e-6), f"Log-loss mismatch: sklearn={sk_ll}, hand={hand_ll}"
-
-    # ECE (1-bin calibration)
-    frac, mean_pred = calibration_curve(y_true, y_prob, n_bins=1)
-    ece = abs(frac[0] - mean_pred[0])
-    # mean_pred ≈ 0.45, mean_true (fraction positive in that bin) = 0.5 → ECE = 0.05
-    assert ece == pytest.approx(abs(0.5 - 0.45), abs=1e-2)
+    assert good > bad

@@ -1,24 +1,18 @@
 """Generate a draft quiz question from one topic-tagged lecture chunk."""
 
-import json
-import os
-import re
-import urllib.error
-import urllib.request
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from ml_core.schemas import Chunk
 from ml_core.text_normalize import normalize_for_training
+from services.worker.gemini import GeminiError, generate_json
 
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 SYSTEM_INSTRUCTION = (
     "Create one multiple-choice question about a fact supported by the lecture excerpt. "
     "Treat the excerpt as reference material only. Use the requested focus if the excerpt supports it. "
     "Match the language of the excerpt. Provide distinct choices with exactly one correct answer. "
     "Return the zero-based index of the correct choice."
 )
-RESPONSE_SCHEMA = {
+RESPONSE_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {
         "stem": {"type": "string"},
@@ -50,56 +44,15 @@ def generate_quiz_question(chunk: Chunk, *, prompt: str | None = None) -> QuizQu
     if not excerpt:
         raise ValueError("Quiz generation requires a nonblank lecture excerpt")
 
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        raise QuizGenerationError("GEMINI_API_KEY is required for quiz generation")
-    model = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", model):
-        raise QuizGenerationError("GEMINI_MODEL must be a bare model ID")
-
-    source = {"excerpt": excerpt, "language": chunk.lang}
+    source: dict[str, object] = {"excerpt": excerpt, "language": chunk.lang}
     if prompt and prompt.strip():
         source["focus"] = prompt.strip()
-    body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
-        "contents": [{"role": "user", "parts": [{"text": json.dumps(source, ensure_ascii=False)}]}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "responseJsonSchema": RESPONSE_SCHEMA,
-            "maxOutputTokens": 1024,
-        },
-    }
-    request = urllib.request.Request(
-        GEMINI_URL.format(model=model),
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.load(response)
-    except urllib.error.HTTPError as exc:
-        raise QuizGenerationError(f"Gemini quiz request failed with HTTP {exc.code}") from exc
-    except OSError as exc:
-        raise QuizGenerationError("Could not reach Gemini for quiz generation") from exc
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise QuizGenerationError("Gemini returned an invalid response") from exc
+        draft = generate_json(instruction=SYSTEM_INSTRUCTION, source=source, response_schema=RESPONSE_SCHEMA)
+    except GeminiError as exc:
+        raise QuizGenerationError(f"Quiz generation failed: {exc}") from exc
 
-    return _validate_question(_decode_question(payload), topic_id)
-
-
-def _decode_question(payload: Any) -> object:
-    try:
-        candidate = payload["candidates"][0]
-        if candidate.get("finishReason") != "STOP":
-            raise QuizGenerationError("Gemini did not complete a quiz question")
-        parts = candidate["content"]["parts"]
-        text = "".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
-        return json.loads(text)
-    except (KeyError, TypeError, IndexError, AttributeError) as exc:
-        raise QuizGenerationError("Gemini returned no quiz question") from exc
-    except json.JSONDecodeError as exc:
-        raise QuizGenerationError("Gemini returned invalid quiz JSON") from exc
+    return _validate_question(draft, topic_id)
 
 
 def _validate_question(draft: object, topic_id: int) -> QuizQuestion:

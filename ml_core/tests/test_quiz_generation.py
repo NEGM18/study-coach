@@ -18,7 +18,7 @@ from services.worker.quiz_generator import QuizGenerationError, QuizQuestion, ge
 CHUNK = Chunk("chunk-1", 10, 1, "A tuple is immutable.", lang="en", topic_id=101)
 QUESTION = {"stem": "Which collection is immutable?", "choices": ["A list", "A tuple"], "answer_index": 1}
 API_KEY = "test-only-key"
-URLOPEN = "services.worker.quiz_generator.urllib.request.urlopen"
+URLOPEN = "services.worker.gemini.urllib.request.urlopen"
 
 
 @pytest.fixture(autouse=True)

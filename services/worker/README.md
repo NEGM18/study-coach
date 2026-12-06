@@ -24,3 +24,18 @@ uv run --locked --python 3.12 --extra speech --extra topics --extra asr --env-fi
 ```
 
 Add `--once` to run a single job and exit. Tests (mocked database): `uv run pytest ml_core/tests/test_worker.py`.
+
+## Lecture summaries
+
+Call `generate_lecture_summary(chunks)` from `services.worker.lecture_summary` with the extracted
+chunks for one lecture. It returns up to four short excerpts with their source chunk IDs. Each
+excerpt must appear verbatim in the cited chunk. The helper uses the same server-side
+`GEMINI_API_KEY` and optional `GEMINI_MODEL` as quiz generation. It raises `LectureSummaryError`
+if it cannot return a grounded summary.
+
+The offline tests use [synthetic Arabic and English lectures](../../evals/fixtures/lecture_summary_cases.json)
+and mocked Gemini responses.
+
+```bash
+uv run pytest ml_core/tests/test_lecture_summary.py
+```

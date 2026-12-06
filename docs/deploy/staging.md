@@ -57,10 +57,17 @@ Repository -> Settings -> Secrets and variables -> Actions -> New repository sec
 
 ## 5. Check
 
-- Actions -> "Staging smoke test" -> Run workflow. Green means `/api/v1/health` is 200 and a one-page PDF went
-  upload -> worker -> `done`. It also runs by itself when Railway reports a successful staging deployment.
-- From a laptop: `uv run --extra api python -m scripts.smoke_test --base-url https://<api domain>` with the
-  same values in `.env` (`--env-file .env`).
+- The workflow runs when Railway reports a successful staging deployment. To run it from the Actions tab,
+  first put `.github/workflows/smoke.yml` on the repository's
+  [default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
+- A passing run requires the upload settings, a healthy API, and a lecture and worker job that both reach
+  `done` after a one-page PDF upload.
+- Run the same check from a laptop with the smoke settings in `.env`.
+
+  ```sh
+  uv run --locked --python 3.12 --extra api --env-file .env \
+    python -m scripts.smoke_test --base-url "https://<api-domain>" --require-upload
+  ```
 
 ## Rollback
 

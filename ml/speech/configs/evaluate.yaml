@@ -5,7 +5,7 @@ bf16: true
 test_manifest: ml/data/processed/speech/speech_test_v1.jsonl
 encoder_cache_dir: ml/data/interim/speech/whisper_small_encoder  # test.f16 / test.jsonl from train --stage cache
 decoding:
-  batch_size: 16
+  batch_size: 8  # 16 ran out of memory (15 GB) on untrimmed zero-shot batches
   max_tokens_per_second: 15.0
   extra_tokens: 10
   margin_frames: 25

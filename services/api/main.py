@@ -11,10 +11,14 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import Field
 
+from ml_core.knowledge.readiness import calculate_exam_readiness
+from ml_core.schemas import TopicMastery
 from services.api.config import Settings
 from services.api.schemas import (
     Course,
+    ExamReadinessResult,
     Health,
     Lecture,
     Mastery,
@@ -84,6 +88,9 @@ async def authenticate(
 
 User = Annotated[Caller, Depends(authenticate)]
 CourseQuery = Annotated[int, Query(gt=0, le=DB_ID_MAX)]
+ReadinessTopics = Annotated[
+    list[Annotated[int, Field(gt=0, le=DB_ID_MAX)]], Query(min_length=1, max_length=100)
+]
 
 
 @router.get("/health")
@@ -107,6 +114,47 @@ async def topics(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User
         select="topic_id,course_id,name,description",
         course_id=f"eq.{course_id}",
         order="topic_id",
+    )
+
+
+@router.get("/courses/{course_id}/readiness")
+async def exam_readiness(
+    course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], topic_ids: ReadinessTopics, user: User
+) -> ExamReadinessResult:
+    await user.require_membership(course_id)
+    requested_topics = set(topic_ids)
+    topic_filter = "in.(" + ",".join(map(str, sorted(requested_topics))) + ")"
+    course_topics = await user.backend.select(
+        "course_topics",
+        user.bearer_token,
+        select="topic_id",
+        course_id=f"eq.{course_id}",
+        topic_id=topic_filter,
+    )
+    if requested_topics - {row["topic_id"] for row in course_topics}:
+        raise HTTPException(422, "All readiness topics must belong to the requested course")
+
+    mastery_rows = await user.backend.select(
+        "topic_mastery",
+        user.bearer_token,
+        select="user_id,topic_id,mastery,course_topics!inner(course_id)",
+        user_id=f"eq.{user.user_id}",
+        topic_id=topic_filter,
+        **{"course_topics.course_id": f"eq.{course_id}"},
+    )
+    try:
+        records = (
+            TopicMastery(user_id=row["user_id"], topic_id=row["topic_id"], mastery=row["mastery"])
+            for row in mastery_rows
+        )
+        readiness = calculate_exam_readiness(requested_topics, records, user_id=user.user_id)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(502, "Invalid response from backend") from exc
+    return ExamReadinessResult(
+        score=readiness.score,
+        coverage=readiness.coverage,
+        assessed_topic_count=readiness.assessed_topic_count,
+        topic_count=readiness.topic_count,
     )
 
 

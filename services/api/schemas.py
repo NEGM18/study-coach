@@ -9,6 +9,7 @@ SourceType = Literal["audio", "slides", "pdf"]
 LectureStatus = Literal["pending", "processing", "done", "failed"]
 PositiveDbInt = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 NonnegativeDbInt = Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)]
+Fraction = Annotated[float, Field(ge=0, le=1)]
 
 
 class Health(BaseModel):
@@ -66,5 +67,12 @@ class QuizAttemptResult(BaseModel):
 
 class Mastery(BaseModel):
     topic_id: int
-    mastery: Annotated[float, Field(ge=0, le=1)]
+    mastery: Fraction
     updated_at: datetime
+
+
+class ExamReadinessResult(BaseModel):
+    score: Fraction | None
+    coverage: Fraction
+    assessed_topic_count: NonnegativeDbInt
+    topic_count: PositiveDbInt

@@ -13,9 +13,11 @@ from services.api.main import create_app
 from services.api.supabase import UPLOAD_CHUNK_BYTES
 
 USER_ID = "12345678-1234-4234-9234-123456789abc"
+OTHER_USER_ID = "98765432-4321-4321-8321-cba987654321"
 AUTH = {"Authorization": "Bearer access-token"}
 PREFIX = "/api/v1"
 LECTURE_UPLOAD = f"{PREFIX}/lectures?course_id=1&title=Intro&source_type=pdf"
+READINESS = f"{PREFIX}/courses/1/readiness"
 ATTEMPT = {"question_id": 1, "attempt_order": 1, "selected_index": 0}
 LECTURE_RESULT = {"lecture_id": 1, "job_id": 2, "status": "pending"}
 ATTEMPT_RESULT = {**ATTEMPT, "attempt_id": 3, "topic_id": 1, "is_correct": True, "job_id": 4}
@@ -28,6 +30,12 @@ class SupabaseStub:
         self.is_member = True
         self.has_lecture = True
         self.enqueue_status = 200
+        self.course_topics: list[dict[str, object]] = [
+            {"topic_id": 1, "course_id": 1, "name": "Basics", "description": ""}
+        ]
+        self.mastery_rows: list[dict[str, object]] = [
+            {"topic_id": 1, "user_id": USER_ID, "mastery": 0.75, "updated_at": CREATED_AT}
+        ]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -58,7 +66,11 @@ class SupabaseStub:
                 {"course_id": 1, "code": "INTRO", "name": "Intro", "name_ar": "", "description": ""}
             ],
             "/rest/v1/course_members": [{"course_id": 1, "user_id": USER_ID}] if self.is_member else [],
-            "/rest/v1/course_topics": [{"topic_id": 1, "course_id": 1, "name": "Basics", "description": ""}],
+            "/rest/v1/course_topics": [
+                row
+                for row in self.course_topics
+                if f"eq.{row['course_id']}" == request.url.params.get("course_id")
+            ],
             "/rest/v1/lectures": [
                 {
                     "lecture_id": 1,
@@ -73,9 +85,7 @@ class SupabaseStub:
             ]
             if self.has_lecture
             else [],
-            "/rest/v1/topic_mastery": [
-                {"topic_id": 1, "user_id": USER_ID, "mastery": 0.75, "updated_at": CREATED_AT}
-            ],
+            "/rest/v1/topic_mastery": self.mastery_rows,
         }
         return httpx.Response(200, json=rows[path])
 
@@ -126,6 +136,88 @@ def test_list_routes_use_student_session(
     assert response.status_code == 200
     assert response.json()[0][field] == value
     assert upstream.requests[-1].url.path == f"/rest/v1/{upstream_table}"
+
+
+def test_readiness_reports_partial_coverage_from_the_verified_student(
+    client: TestClient, upstream: SupabaseStub
+) -> None:
+    upstream.course_topics.extend([{"topic_id": 2, "course_id": 1}, {"topic_id": 3, "course_id": 1}])
+    upstream.mastery_rows.extend(
+        [
+            {"topic_id": 2, "user_id": USER_ID, "mastery": 0.5},
+            {"topic_id": 3, "user_id": OTHER_USER_ID, "mastery": 1.0},
+        ]
+    )
+
+    response = client.get(f"{READINESS}?topic_ids=3&topic_ids=1&topic_ids=2&topic_ids=1", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "score": 0.625,
+        "coverage": pytest.approx(2 / 3),
+        "assessed_topic_count": 2,
+        "topic_count": 3,
+    }
+    assert [r.url.path for r in upstream.requests] == [
+        "/auth/v1/user",
+        "/rest/v1/course_members",
+        "/rest/v1/course_topics",
+        "/rest/v1/topic_mastery",
+    ]
+    membership, topics, mastery = (r.url.params for r in upstream.requests[1:])
+    assert membership["course_id"] == "eq.1"
+    assert membership["user_id"] == f"eq.{USER_ID}"
+    assert topics["select"] == "topic_id"
+    assert topics["course_id"] == "eq.1"
+    assert topics["topic_id"] == mastery["topic_id"] == "in.(1,2,3)"
+    assert mastery["select"] == "user_id,topic_id,mastery,course_topics!inner(course_id)"
+    assert mastery["user_id"] == f"eq.{USER_ID}"
+    assert mastery["course_topics.course_id"] == "eq.1"
+
+
+def test_readiness_reports_null_without_mastery(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.mastery_rows.clear()
+
+    response = client.get(f"{READINESS}?topic_ids=1", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == {"score": None, "coverage": 0.0, "assessed_topic_count": 0, "topic_count": 1}
+
+
+def test_readiness_requires_course_membership(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+
+    response = client.get(f"{READINESS}?topic_ids=1", headers=AUTH)
+
+    assert response.status_code == 403
+    assert [r.url.path for r in upstream.requests] == ["/auth/v1/user", "/rest/v1/course_members"]
+
+
+@pytest.mark.parametrize("topic_id", [2, 99], ids=["another-course", "unknown"])
+def test_readiness_rejects_out_of_course_topics_before_reading_mastery(
+    client: TestClient, upstream: SupabaseStub, topic_id: int
+) -> None:
+    upstream.course_topics.append({"topic_id": 2, "course_id": 2})
+
+    response = client.get(f"{READINESS}?topic_ids=1&topic_ids={topic_id}", headers=AUTH)
+
+    assert response.status_code == 422
+    assert upstream.requests[-1].url.path == "/rest/v1/course_topics"
+    assert all(r.url.path != "/rest/v1/topic_mastery" for r in upstream.requests)
+
+
+@pytest.mark.parametrize(
+    "topic_ids",
+    [[], ["wrong"], ["1.5"], ["0"], ["2147483648"], ["1"] * 101],
+    ids=["missing", "text", "fraction", "zero", "above-postgres-int", "too-many"],
+)
+def test_readiness_rejects_invalid_topic_parameters(
+    client: TestClient, upstream: SupabaseStub, topic_ids: list[str]
+) -> None:
+    response = client.get(READINESS, headers=AUTH, params=[("topic_ids", topic_id) for topic_id in topic_ids])
+
+    assert response.status_code == 422
+    assert all(r.url.path == "/auth/v1/user" for r in upstream.requests)
 
 
 def test_lecture_read_does_not_expose_storage_path(client: TestClient) -> None:
@@ -224,6 +316,7 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
         f"{PREFIX}/health",
         f"{PREFIX}/courses",
         f"{PREFIX}/courses/{{course_id}}/topics",
+        f"{PREFIX}/courses/{{course_id}}/readiness",
         f"{PREFIX}/lectures",
         f"{PREFIX}/lectures/{{lecture_id}}",
         f"{PREFIX}/quiz-attempts",
@@ -232,6 +325,10 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
     assert "application/pdf" in paths[f"{PREFIX}/lectures"]["post"]["requestBody"]["content"]
     assert "security" not in paths[f"{PREFIX}/health"]["get"]
     assert paths[f"{PREFIX}/quiz-attempts"]["post"]["security"] == [{"HTTPBearer": []}]
+    readiness = paths[f"{PREFIX}/courses/{{course_id}}/readiness"]["get"]
+    topic_ids = next(parameter for parameter in readiness["parameters"] if parameter["name"] == "topic_ids")
+    assert topic_ids["required"] and topic_ids["in"] == "query" and topic_ids["schema"]["type"] == "array"
+    assert readiness["security"] == [{"HTTPBearer": []}]
 
 
 def test_quiz_submission_uses_verified_student(client: TestClient, upstream: SupabaseStub) -> None:
@@ -254,6 +351,7 @@ def test_quiz_submission_uses_verified_student(client: TestClient, upstream: Sup
     [
         ("GET", "/courses"),
         ("GET", "/courses/1/topics"),
+        ("GET", "/courses/1/readiness?topic_ids=1"),
         ("GET", "/lectures/1"),
         ("GET", "/mastery?course_id=1"),
         ("POST", "/lectures?course_id=1&source_type=pdf"),
@@ -270,8 +368,9 @@ def test_protected_routes_require_authentication(
     assert upstream.requests == []
 
 
-def test_invalid_token_stops_before_data_access(client: TestClient, upstream: SupabaseStub) -> None:
-    response = client.get(f"{PREFIX}/courses", headers={"Authorization": "Bearer invalid"})
+@pytest.mark.parametrize("url", [f"{PREFIX}/courses", f"{READINESS}?topic_ids=1"])
+def test_invalid_token_stops_before_data_access(client: TestClient, upstream: SupabaseStub, url: str) -> None:
+    response = client.get(url, headers={"Authorization": "Bearer invalid"})
 
     assert response.status_code == 401
     assert [r.url.path for r in upstream.requests] == ["/auth/v1/user"]

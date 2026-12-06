@@ -5,8 +5,8 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
 WORKDIR /app
 
-# Exact versions from uv.lock, installed with pip into the image's Python. The API imports no ML code, so the
-# project's ML dependencies are left out.
+# Exact versions from uv.lock, installed into the image's Python. The shared readiness calculator and row
+# schemas use only the standard library, so the project's ML dependencies are left out.
 COPY pyproject.toml uv.lock ./
 RUN uv export --locked --no-hashes --no-emit-project --extra api \
         --prune numpy --prune pandas --prune pyarrow --prune scikit-learn --prune pyyaml -o /tmp/requirements.txt \
@@ -14,6 +14,8 @@ RUN uv export --locked --no-hashes --no-emit-project --extra api \
     && rm /tmp/requirements.txt
 
 COPY services/api services/api
+COPY ml_core/__init__.py ml_core/schemas.py ml_core/
+COPY ml_core/knowledge/__init__.py ml_core/knowledge/readiness.py ml_core/knowledge/
 
 RUN useradd --create-home --uid 10001 app
 USER app

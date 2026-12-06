@@ -35,3 +35,13 @@ concurrent uploads.
 `selected_index`, plus the attempt order and optional timing, attempt and hint
 counts. The database grades the answer and queues a mastery job in the same
 transaction as the attempt.
+
+`GET /api/v1/courses/1/readiness?topic_ids=1&topic_ids=2` returns exam readiness
+for the signed-in student. Supply 1–100 `topic_ids` query parameters for topics
+in the course. Repeated IDs count once. The student must be a course member.
+
+The response includes `score`, the mean mastery across assessed topics, and
+`coverage`, the fraction of selected topics with a mastery record. Both are
+between 0 and 1. When the student has no mastery records for these topics,
+`score` is `null` and `coverage` is 0. The response also includes
+`assessed_topic_count` and `topic_count`.

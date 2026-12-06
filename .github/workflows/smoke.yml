@@ -17,7 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
-      - run: uv run --locked --python 3.12 --extra api python -m scripts.smoke_test --base-url "$STAGING_API_URL"
+      - run: >-
+          uv run --locked --python 3.12 --extra api python -m scripts.smoke_test
+          --base-url "$STAGING_API_URL" --require-upload
         env:
           STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
           SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}

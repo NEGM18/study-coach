@@ -27,12 +27,18 @@ select 2, id from auth.users where email = '<smoke email>';
 
 ## 3. Railway project `study-coach`, environment `staging`
 
-Create two services from the GitHub repo `NEGM18/study-coach`, branch `dev`, root directory `/` (repo root).
+Create empty `api` and `worker` services in the `staging` environment. Use the
+repository root (`/`) as the build context and set each service's Dockerfile
+path and health check in Railway.
 
-| Service | Settings -> Config-as-code file | Public domain |
-| --- | --- | --- |
-| `api` | `services/api/railway.json` | Generate one (this is `API_BASE_URL` for the app) |
-| `worker` | `services/worker/railway.json` | none |
+| Service | Dockerfile path | Health check | Public domain |
+| --- | --- | --- | --- |
+| `api` | `services/api/Dockerfile` | `/api/v1/health` (60 s timeout) | Generate one for the app's `API_BASE_URL` |
+| `worker` | `services/worker/Dockerfile` | — | — |
+
+For new services, set the watch paths and restart policies directly in
+Railway. Use `services/api/railway.json` and `services/worker/railway.json`
+as references for those settings. [Railway configuration migration](https://docs.railway.com/infrastructure-as-code#migrating-from-config-as-code)
 
 Variables (Settings -> Variables), from Supabase staging -> Project Settings -> API:
 
@@ -44,6 +50,10 @@ Variables (Settings -> Variables), from Supabase staging -> Project Settings -> 
 | `SUPABASE_LECTURE_BUCKET` = `lectures` | yes | yes |
 | `GEMINI_API_KEY` (staging key, with a spending alert) | | yes |
 | `KNOWLEDGE_MODEL_VERSION` / `SPEECH_MODEL_VERSION` / `TOPICS_MODEL_VERSION` = `stub` | | yes |
+
+Set the Supabase variables before deploying either service. Connect both
+services to the GitHub repository `NEGM18/study-coach` on branch `dev` and
+deploy the staging environment.
 
 The worker image is about 2.8 GB (CPU-only torch, Tesseract with Arabic, ffmpeg) and needs about 2 GB RAM; the
 API image is about 0.3 GB and fits in 512 MB. Both images were built and started in a container during PR
@@ -57,10 +67,17 @@ Repository -> Settings -> Secrets and variables -> Actions -> New repository sec
 
 ## 5. Check
 
-- Actions -> "Staging smoke test" -> Run workflow. Green means `/api/v1/health` is 200 and a one-page PDF went
-  upload -> worker -> `done`. It also runs by itself when Railway reports a successful staging deployment.
-- From a laptop: `uv run --extra api python -m scripts.smoke_test --base-url https://<api domain>` with the
-  same values in `.env` (`--env-file .env`).
+- The workflow runs when Railway reports a successful staging deployment. To run it from the Actions tab,
+  first put `.github/workflows/smoke.yml` on the repository's
+  [default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
+- A passing run requires the upload settings, a healthy API, and a lecture and worker job that both reach
+  `done` after a one-page PDF upload.
+- Run the same check from a laptop with the smoke settings in `.env`.
+
+  ```sh
+  uv run --locked --python 3.12 --extra api --env-file .env \
+    python -m scripts.smoke_test --base-url "https://<api-domain>" --require-upload
+  ```
 
 ## Rollback
 

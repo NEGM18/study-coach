@@ -10,12 +10,12 @@ CER and WER are corpus-level on `normalize_for_eval` text. Real-time factor: pro
 
 | Model | Clips | CER | WER | CER code-switched | CER Arabic-only | English-word recall | Real-time factor |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| whisper_small_zero_shot | 1416 | 0.627 | 0.893 | 0.671 | 0.470 | 0.037 | 0.523 |
-| speech_model_v1 | 1416 | 0.211 | 0.423 | 0.202 | 0.240 | 0.798 | 0.448 |
+| whisper_small_zero_shot | 1416 | 0.550 | 0.789 | 0.586 | 0.425 | 0.037 | 0.458 |
+| speech_model_v1 | 1416 | 0.191 | 0.382 | 0.180 | 0.227 | 0.794 | 0.436 |
 
 ## Gate
 
-- v1 vs zero-shot Whisper-small (all 1416 clips): CER 0.211 vs 0.627 -> better.
+- v1 vs zero-shot Whisper-small (all 1416 clips): CER 0.191 vs 0.550 -> better.
 - v1 vs Gemini stub: **not run** (no GEMINI_API_KEY). The stub stays the default until it is scored.
 
 ## Automated error categories (replaces the 30-clip listening check)
@@ -24,22 +24,22 @@ Counted over every clip, not listened to. `english_lost`: the reference has Engl
 
 | Model | exact_match | empty_output | hallucination_2x_words | english_lost | english_invented | word subs | word dels | word ins |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| whisper_small_zero_shot | 4 | 0 | 47 | 876 | 0 | 12872 | 6807 | 2898 |
-| speech_model_v1 | 71 | 0 | 6 | 97 | 35 | 7124 | 1370 | 2211 |
+| whisper_small_zero_shot | 4 | 0 | 2 | 876 | 0 | 11026 | 8627 | 304 |
+| speech_model_v1 | 71 | 0 | 0 | 98 | 35 | 6986 | 1543 | 1118 |
 
 ## Worst 12 speech_model_v1 clips
 
 | Clip | CER | Reference | speech_model_v1 |
 | --- | ---: | --- | --- |
-| S19-C03-R19_083966-086208 | 7.38 | تصرفات مش طابعي او تصرفات انا مجرد بس بعملها علشان يعني to make fun of myself في مكان معين | او ان انا يعني يعني اخلي اخلي اعمل زي عجب الناس اللي اتبقى عدى انما تبقي respect اكتر علشان انا هبقى بتصرف بتبقي بتبقي ايه و اللي هبقى عرفني عرفني بتبقي بتبقي respect ميلي الموضوع ده و تبقي هو ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب |
-| S08-C03-R08_052793-053636 | 5.90 | ال ال الجمال بتاع ال ال الهندسة زمان اللي هو الحاجات المعمارية | ال ال ال الجامال بتاع ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال ال |
-| S33-C03-R33_057188-057679 | 4.19 | يعني الموضوع ال ال hard working ال hard working شوية | يعني الموضوع ال ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال هو ال |
-| S15-C03-R15_047392-048816 | 3.54 | و given ان انتوا you categorize a school as a national، انا مش عايزاها to to receive the same education اللي انا اخدتها، despite the fact ان هي it was the best في الوقت اللي انا فيه، بس انا طلعت lacking في حاجات كتير | و given ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا you categorized your school as a national i'm not sure ان انتوا |
-| S35-C03-R35_091043-092453 | 2.71 | ليه؟ عشان يعني لو احتجت يعني let's say لو احتجت حاجة من حد او لو احتجت اوصل لحد بعيد عني ب ب ب thousands of kilometers هو هوصله ازاى، بس | ليه عشان اه لو احتاج ان يعني بتسالي لو احتاجت حاجة من حاجة او لو احتاجت اوصل لحاجة بيد عنى ب ب ب ب م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م م |
-| S36-C03-R36_018778-021144 | 2.03 | mainly كل يوم بصحى الصبح يا اما حاجة من الاتنين يا اما بصحى بكون مطبق لحد الساعة ستة الصبح و اصحى الساعة تسعة عشان certain reason يعني يا اما ببقى بس فبنام الساعة ستة و بروح بقى اصلا خلاص اقول عادي يعني هنام و اصحى و اصحى مثلا الساعة اربعة الظهر، تلاتة الظهر، اتنين الظهر، بعد الساعة اتناشر اهم حاجة يعنى | مين ييه كل يوم بصحى الصبحة؟ يامة حاجة من الاتنين، يامة بصحى بكون متبقى لحد الساعة الساعة الساعة الصبحة و اصحى الساعة تسعة عشان ال reason يعني يامة ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب ب |
-| S24-C03-R24_075386-077806 | 1.76 | هو when i was a student, it was totally different because back then i was not married. i did not have a kid and i did not have a house of my own ف اكيد being a student was much less stressing than now بس at the same time i feel دلوقت ان انا i'm having full control of my life and this is يعنى a pro against some cons يعني | هو و عندما كنت مجالة لازم كنت مختلفة لان قبل كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم كنت مجالة لازم |
+| S19-C03-R19_083966-086208 | 1.69 | تصرفات مش طابعي او تصرفات انا مجرد بس بعملها علشان يعني to make fun of myself في مكان معين | او ان انا يعني يعني اخلي اخلي اعمل زي عجب الناس اللي اتبقى عدى انما تبقي respect اكتر علشان انا هبقى بتصرف بتبقي بتبقي ايه و اللي هبقى عرفني عرفني بتبقي بتبقي respect ميلي الموضوع ده و تبقي هو ب |
 | S36-C03-R36_108178-108576 | 1.29 | اللي هو steve wozniak اه بالظبط | لو او ايه ال اوه ال steve وزنيك اوه ال ابط ال steve وزنيك |
 | S18-C03-R18_101056-101312 | 1.17 | اقتنعت | لا تستطيع |
 | S36-C03-R36_077145-077413 | 1.08 | ايه تاني مثلا؟ | انا اقعد ايه بتاعي ماسة؟ |
 | S35-C03-R35_065554-065688 | 1.00 | elon musk | المسك |
+| S35-C03-R35_045808-045957 | 1.00 | unfortunately، لا | في ونشي كده |
+| S22-C03-R22_067653-067849 | 1.00 | اعتقد سويسرا | اه اتو كده تصوره |
 | S04-C03-R04_066630-066756 | 1.00 | لا. | نه |
+| S36-C03-R36_136427-136635 | 1.00 | في ايه؟ مش فاهم يعني | فيه مش فهي يعني يعني يعني يعني |
+| S04-C03-R04_010561-010677 | 1.00 | اه جدا. | اه اه اكده |
+| S08-C03-R08_050369-050643 | 1.00 | نفسي الف اوروبا | مايه افсяلي فيوراق بقى |
+| S24-C03-R24_075386-077806 | 0.94 | هو when i was a student, it was totally different because back then i was not married. i did not have a kid and i did not have a house of my own ف اكيد being a student was much less stressing than now بس at the same time i feel دلوقت ان انا i'm having full control of my life and this is يعنى a pro against some cons يعني | هو و عندما كنت مجالة لازم كنت مختلفة لان قبل كنت مجالة لازم |

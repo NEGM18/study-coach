@@ -319,12 +319,12 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 
 ## 7. Status and roadmap
 
-### 7.0 Model status (2026-12-05)
+### 7.0 Model status (2026-12-06)
 
 | Model | Serving in the app | Best trained version | Held-out result | Model card |
 | --- | --- | --- | --- | --- |
 | A — knowledge | `stub` | `v2` (`KNOWLEDGE_MODEL_VERSION=v2`) | ASSISTments test AUC 0.7295 (stub 0.6976, PFA bar 0.7340); best accuracy, log-loss and calibration; 4 ms/call | `ml/knowledge/model_card.md` |
-| B — speech | Gemini `stub` + Gemini segment types | Whisper v1 blocked on data (#7–#10) | Segment types: CONTENT F1 0.988 on 578 reviewed units | `ml/speech/model_card.md` |
+| B — speech | Gemini `stub` + Gemini segment types | `v1` (`SPEECH_MODEL_VERSION=v1`, Whisper-small fine-tuned on public ArzEn) | ArzEn test (13 unseen speakers): CER 0.191 / WER 0.382 vs zero-shot Whisper-small 0.550 / 0.789; English-word recall 0.79; real-time factor 0.44. Gemini stub comparison waits for a key. Segment types: CONTENT F1 0.988 | `ml/speech/model_card.md` |
 | C — topics | `stub`; `v1` beats it and is ready for its staging day | `v1` (`TOPICS_MODEL_VERSION=v1`, E5 pairwise) | Human-verified OS test: accuracy 0.835 vs stub 0.400; 1.7 s per lecture | `ml/topics/model_card.md` |
 
 The app talks to the models only through `predict_mastery`, `transcribe` / `label_segments` / `content_segments`,

@@ -27,12 +27,18 @@ select 2, id from auth.users where email = '<smoke email>';
 
 ## 3. Railway project `study-coach`, environment `staging`
 
-Create two services from the GitHub repo `NEGM18/study-coach`, branch `dev`, root directory `/` (repo root).
+Create empty `api` and `worker` services in the `staging` environment. Use the
+repository root (`/`) as the build context and set each service's Dockerfile
+path and health check in Railway.
 
-| Service | Settings -> Config-as-code file | Public domain |
-| --- | --- | --- |
-| `api` | `services/api/railway.json` | Generate one (this is `API_BASE_URL` for the app) |
-| `worker` | `services/worker/railway.json` | none |
+| Service | Dockerfile path | Health check | Public domain |
+| --- | --- | --- | --- |
+| `api` | `services/api/Dockerfile` | `/api/v1/health` (60 s timeout) | Generate one for the app's `API_BASE_URL` |
+| `worker` | `services/worker/Dockerfile` | — | — |
+
+For new services, set the watch paths and restart policies directly in
+Railway. Use `services/api/railway.json` and `services/worker/railway.json`
+as references for those settings. [Railway configuration migration](https://docs.railway.com/infrastructure-as-code#migrating-from-config-as-code)
 
 Variables (Settings -> Variables), from Supabase staging -> Project Settings -> API:
 
@@ -44,6 +50,10 @@ Variables (Settings -> Variables), from Supabase staging -> Project Settings -> 
 | `SUPABASE_LECTURE_BUCKET` = `lectures` | yes | yes |
 | `GEMINI_API_KEY` (staging key, with a spending alert) | | yes |
 | `KNOWLEDGE_MODEL_VERSION` / `SPEECH_MODEL_VERSION` / `TOPICS_MODEL_VERSION` = `stub` | | yes |
+
+Set the Supabase variables before deploying either service. Connect both
+services to the GitHub repository `NEGM18/study-coach` on branch `dev` and
+deploy the staging environment.
 
 The worker image is about 2.8 GB (CPU-only torch, Tesseract with Arabic, ffmpeg) and needs about 2 GB RAM; the
 API image is about 0.3 GB and fits in 512 MB. Both images were built and started in a container during PR

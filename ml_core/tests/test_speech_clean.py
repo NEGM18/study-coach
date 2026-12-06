@@ -75,6 +75,21 @@ def test_speaker_safe_split() -> None:
     assert out.groupby("lecture_id")["split"].nunique().max() == 1
 
 
+def test_speaker_safe_split_keeps_official_public_splits() -> None:
+    df = pd.DataFrame(
+        {
+            "source": ["arzen", "arzen", "arzen", "arzen", "cv"],
+            "speaker_id": ["arzen:I01", "arzen:S20", "arzen:S30", "arzen:S20", "cv:S20"],
+            "lecture_id": ["r1", "r2", "r3", "r9", "x"],
+            "split_hint": ["train", "dev", "test", "train", None],
+        }
+    )
+    out = speaker_safe_split(df, {"dev_fraction_of_ours": 0.5}, seed=42)
+    assert out["split"].tolist() == ["train", "dev", "test", "train"]
+    assert "split_hint" not in out
+    assert "arzen:S20" not in set(out.loc[out["split"] == "train", "speaker_id"])  # leaked train row dropped
+
+
 @pytest.mark.parametrize("layers", [0, 1, 2])
 def test_repair_mojibake_undoes_each_latin1_layer(layers: int) -> None:
     original = "اخر الاسبوع ده cache"

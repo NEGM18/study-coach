@@ -1,0 +1,10 @@
+# speech_model_v1 (SPEECH_MODEL_VERSION=v1), built by ml.speech.scripts.train and tracked with DVC.
+# Paths are relative to this file. Decoding limits match ml/speech/configs/train.yaml.
+model_dir: ../../data/models/speech_model_v1
+bf16: true
+batch_size: 8
+max_tokens_per_second: 15.0
+extra_tokens: 10
+margin_frames: 25
+loop_max_period: 16  # a transcript whose tail repeats one cycle of up to 16 tokens...
+loop_max_repeats: 4  # ...more than 4 times is cut to one copy (greedy decoding loops)

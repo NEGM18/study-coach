@@ -87,20 +87,26 @@ def drop_high_cer(df: pd.DataFrame, drafts: dict[str, str], max_cer: float, log:
 
 
 def speaker_safe_split(df: pd.DataFrame, settings: dict, seed: int) -> pd.DataFrame:
-    """Public data -> train; our lectures -> dev/test by lecture; no speaker or lecture in two splits."""
+    """Assign train/dev/test so that no speaker or lecture is in two splits.
+
+    Rows with a `split_hint` (a public corpus's official, speaker-disjoint split such as ArzEn's) keep it.
+    Other public rows go to train. Our lectures go to dev/test by lecture. Train rows whose speaker is in
+    dev/test are dropped.
+    """
     out = df.copy()
-    out["split"] = "train"
+    hint = out["split_hint"] if "split_hint" in out else pd.Series(pd.NA, index=out.index)
+    out["split"] = hint.fillna("train")
     ours = out["source"] == "ours"
     lectures = np.array(sorted(out.loc[ours, "lecture_id"].astype(str).unique()))
     np.random.default_rng(seed).shuffle(lectures)
     n_dev = int(round(settings["dev_fraction_of_ours"] * len(lectures)))
     lecture_split = {lec: ("dev" if i < n_dev else "test") for i, lec in enumerate(lectures)}
     out.loc[ours, "split"] = out.loc[ours, "lecture_id"].astype(str).map(lecture_split)
-    held_out = set(out.loc[ours, "speaker_id"])
-    leaked = (~ours) & out["speaker_id"].isin(held_out)
+    held_out = set(out.loc[out["split"] != "train", "speaker_id"])
+    leaked = (out["split"] == "train") & out["speaker_id"].isin(held_out)
     if leaked.any():
-        LOGGER.info("dropping %d public rows whose speaker is in dev/test", int(leaked.sum()))
-    return out[~leaked].reset_index(drop=True)
+        LOGGER.info("dropping %d train rows whose speaker is in dev/test", int(leaked.sum()))
+    return out[~leaked].drop(columns="split_hint", errors="ignore").reset_index(drop=True)
 
 
 def repair_mojibake(text: str) -> str:

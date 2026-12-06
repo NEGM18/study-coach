@@ -1,0 +1,29 @@
+# Model B fine-tune (issue #48). Run each stage in order:
+#   python -m ml.speech.scripts.train --config ml/speech/configs/train.yaml --stage cache
+#   python -m ml.speech.scripts.train --config ml/speech/configs/train.yaml --stage fit
+seed: 42
+bf16: true  # bfloat16 autocast for the encoder, training and decoding (CPU with AMX: about 3x faster)
+base_model: openai/whisper-small
+manifests:
+  train: ml/data/processed/speech/speech_train_v1.jsonl
+  dev: ml/data/processed/speech/speech_dev_v1.jsonl
+  test: ml/data/processed/speech/speech_test_v1.jsonl
+dev_subset: 300  # dev clips scored after each epoch (random, seed 42); the full test split is scored by evaluate.py
+encoder_cache_dir: ml/data/interim/speech/whisper_small_encoder  # frozen-encoder outputs, float16
+cache_batch_size: 8
+train:
+  batch_size: 16
+  epochs: 3
+  learning_rate: 1.0e-5
+  weight_decay: 0.01
+  warmup_steps: 50
+  max_grad_norm: 1.0
+decoding:  # same limits as ml/speech/configs/predict_v1.yaml
+  batch_size: 16
+  max_tokens_per_second: 15.0  # training transcripts: median 6.1, p99 11.4 tokens per second
+  extra_tokens: 10
+  margin_frames: 25  # encoder frames kept after the audio ends (0.5 s)
+  loop_max_period: 16  # a transcript whose tail repeats one cycle of up to 16 tokens...
+  loop_max_repeats: 4  # ...more than 4 times is cut to one copy (greedy decoding loops)
+output_dir: ml/data/models/speech_model_v1
+training_log: ml/speech/training_log_v1.csv

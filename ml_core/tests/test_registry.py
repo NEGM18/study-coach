@@ -93,6 +93,13 @@ def test_speech_stub_resolves() -> None:
     assert registry.get_predictor("speech") is transcribe
 
 
+def test_speech_v1_resolves_to_whisper() -> None:
+    pytest.importorskip("transformers")
+    from ml_core.speech.whisper import transcribe_v1
+
+    assert registry.get_predictor("speech", env={"SPEECH_MODEL_VERSION": "v1"}) is transcribe_v1
+
+
 def test_every_model_has_an_env_var_and_a_stub() -> None:
     for model in registry.MODEL_ENV_VARS:
         assert registry.available_versions(model)[0] == "stub"

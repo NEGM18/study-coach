@@ -1,8 +1,8 @@
 """Build the model B dataset (issues #4, #5).
 
-Converts MGB-3 / ArzEn (Kaldi folders) and Common Voice Arabic (TSV) to our JSONL
-manifest, adds our corrected lectures, cleans with hours logged, drops public clips
-with very high zero-shot CER, and writes speaker-safe train/dev/test splits.
+Converts ArzEn (Hugging Face audiofolder, official speaker-disjoint splits), MGB-3 (Kaldi folder)
+and Common Voice Arabic (TSV) to our JSONL manifest, adds our corrected lectures, cleans with hours
+logged, drops public clips with very high zero-shot CER, and writes speaker-safe train/dev/test splits.
 
 Run: python -m ml.speech.scripts.build_dataset --config ml/speech/configs/build.yaml
 """
@@ -19,6 +19,7 @@ import yaml
 from ml_core.speech.clean import MANIFEST_COLUMNS, HoursLog, clean_manifest, drop_high_cer, speaker_safe_split
 
 LOGGER = logging.getLogger(__name__)
+AUDIOFOLDER_SPLITS = {"train": "train", "dev": "dev", "test": "test"}  # folder -> our split name
 
 
 def _kaldi_table(path: Path, columns: int) -> list[list[str]]:
@@ -55,6 +56,32 @@ def convert_common_voice(folder: Path, tsv: str, name: str) -> pd.DataFrame:
     )
 
 
+def convert_audiofolder(folder: Path, name: str) -> pd.DataFrame:
+    """Hugging Face audiofolder corpus (ArzEn): <split>/metadata.csv + <split>/audio/*.flac.
+
+    Keeps the corpus's official speaker-disjoint split as `split_hint`. Speaker and recording IDs are
+    prefixed with the source name so they cannot collide with another corpus.
+    """
+    frames = []
+    for folder_split, split in AUDIOFOLDER_SPLITS.items():
+        table = pd.read_csv(folder / folder_split / "metadata.csv")
+        frames.append(
+            pd.DataFrame(
+                {
+                    "audio_path": [str(folder / folder_split / f) for f in table["file_name"]],
+                    "start_s": 0.0,
+                    "end_s": table["duration"].astype(float),
+                    "text": table["text"],
+                    "speaker_id": name + ":" + table["speaker"].astype(str),
+                    "lecture_id": name + ":" + table["recording"].astype(str),
+                    "source": name,
+                    "split_hint": split,
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
+
+
 def load_sources(sources: list[dict]) -> pd.DataFrame:
     frames = []
     for source in sources:
@@ -66,6 +93,8 @@ def load_sources(sources: list[dict]) -> pd.DataFrame:
             continue
         if source["format"] == "kaldi":
             frames.append(convert_kaldi(path, source["name"]))
+        elif source["format"] == "audiofolder":
+            frames.append(convert_audiofolder(path, source["name"]))
         elif source["format"] == "common_voice":
             frames.append(convert_common_voice(path, source["tsv"], source["name"]))
         else:

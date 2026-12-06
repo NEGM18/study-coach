@@ -80,7 +80,6 @@ def _suppress_mask(processor: WhisperProcessor, model: WhisperForConditionalGene
     return mask
 
 
-@torch.no_grad()
 def loop_start(tokens: list[int], max_period: int, max_repeats: int) -> int | None:
     """Where a decoding loop starts, or None.
 
@@ -113,6 +112,7 @@ def _append_step(
     return looping
 
 
+@torch.no_grad()
 def greedy_decode(
     processor: WhisperProcessor,
     model: WhisperForConditionalGeneration,

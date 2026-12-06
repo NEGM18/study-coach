@@ -89,6 +89,13 @@ def test_greedy_decode_cuts_a_repetition_loop_to_one_copy() -> None:
     assert len(cut[0].split()) < len(full[0].split())
 
 
+def test_greedy_decode_keeps_no_autograd_history() -> None:
+    model, seen = tiny_model(favourite=2), []
+    model.register_forward_pre_hook(lambda module, args: seen.append(torch.is_grad_enabled()))
+    whisper.greedy_decode(FakeProcessor(), model, torch.ones(1, 30, 8), 5)
+    assert seen and not any(seen)
+
+
 def test_loop_start_finds_long_cycles_and_ignores_short_repeats() -> None:
     assert whisper.loop_start([5, 1, 2, 1, 2, 1, 2, 1, 2], max_period=4, max_repeats=3) == 3
     assert whisper.loop_start([5, 1, 2, 1, 2, 1, 2], max_period=4, max_repeats=3) is None

@@ -1,0 +1,62 @@
+{
+  "en_binary_search": {
+    "chunks": [
+      {
+        "chunk_id": "binary-requirement",
+        "course_id": 10,
+        "lecture_id": 1,
+        "text": "Today we cover binary search. Binary search requires sorted input.",
+        "lang": "en"
+      },
+      {
+        "chunk_id": "binary-step",
+        "course_id": 10,
+        "lecture_id": 1,
+        "text": "After comparing the target to the middle value, discard half of the remaining values. Repeat until the target is found or the search interval is empty.",
+        "lang": "en"
+      }
+    ],
+    "expected": {
+      "points": [
+        {
+          "chunk_id": "binary-step",
+          "text": "After comparing the target to the middle value, discard half of the remaining values."
+        },
+        {
+          "chunk_id": "binary-requirement",
+          "text": "Binary search requires sorted input."
+        }
+      ]
+    }
+  },
+  "ar_primary_key": {
+    "chunks": [
+      {
+        "chunk_id": "key-role",
+        "course_id": 10,
+        "lecture_id": 2,
+        "text": "المفتاح الأساسي يميّز كل صف في الجدول. يمكن أن يتكوّن من عمود واحد أو أكثر.",
+        "lang": "ar"
+      },
+      {
+        "chunk_id": "key-rules",
+        "course_id": 10,
+        "lecture_id": 2,
+        "text": "لا تتكرر قيمة المفتاح الأساسي بين الصفوف، ولا يجوز أن تكون فارغة.",
+        "lang": "ar"
+      }
+    ],
+    "expected": {
+      "points": [
+        {
+          "chunk_id": "key-role",
+          "text": "المفتاح الأساسي يميّز كل صف في الجدول."
+        },
+        {
+          "chunk_id": "key-rules",
+          "text": "لا تتكرر قيمة المفتاح الأساسي بين الصفوف، ولا يجوز أن تكون فارغة."
+        }
+      ]
+    }
+  }
+}

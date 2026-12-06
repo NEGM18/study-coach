@@ -49,16 +49,18 @@ def tiny_model(favourite: int) -> transformers.WhisperForConditionalGeneration:
         pad_token_id=10,
         decoder_start_token_id=11,
         eos_token_id=10,
+        tie_word_embeddings=False,
     )
     torch.manual_seed(42)
-    model = transformers.WhisperForConditionalGeneration(config).eval()
+    model = transformers.WhisperForConditionalGeneration(config)
+    model.proj_out = torch.nn.Linear(config.d_model, config.vocab_size)
     with torch.no_grad():  # always predict `favourite`, so decoding is deterministic
         model.proj_out.weight.zero_()
-        model.proj_out.weight[favourite] = 1.0
-    model.config.tie_word_embeddings = False
+        model.proj_out.bias.zero_()
+        model.proj_out.bias[favourite] = 1.0
     model.generation_config.suppress_tokens = [3]
     model.generation_config.begin_suppress_tokens = []
-    return model
+    return model.eval()
 
 
 def test_greedy_decode_stops_at_budget_and_never_emits_timestamps() -> None:

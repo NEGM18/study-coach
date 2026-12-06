@@ -26,6 +26,7 @@ study-coach/
 │   ├── schemas.py               # app-shaped rows: Attempt, Segment, Chunk, Topic, TopicPrediction
 │   ├── text_normalize.py        # shared Arabic rules (Amr)
 │   ├── cleaning_log.py          # logs rows in/out per cleaning step (Amr)
+│   ├── registry.py              # get_predictor(model): picks stub/v1/... from *_MODEL_VERSION env vars
 │   ├── knowledge/               # features.py, predict.py            (model A — Amr)
 │   ├── speech/                  # audio.py, predict.py               (model B — Omar Negm)
 │   ├── topics/                  # extract.py, clean.py, predict.py   (model C — Mariam, Omar Mustafa)
@@ -273,6 +274,8 @@ A trained model replaces its stub only when every box is ticked:
 
 **How the switch works.** The worker picks each model's version from an env var: `KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION`, `TOPICS_MODEL_VERSION`. The value is `stub`, `v1`, `v2` and so on. Releasing a model means changing that value on staging, then on production during the weekly release.
 
+To try the knowledge model locally, fetch the trusted `knowledge_model_v1` bundle from DVC and set `KNOWLEDGE_MODEL_VERSION=v1`. In a source checkout, the predictor reads `ml/knowledge/configs/predict.yaml` regardless of the working directory. Set `KNOWLEDGE_MODEL_CONFIG` to use a different YAML file or to configure an installed wheel. Relative `model_path` entries resolve from the YAML file, and `features.json` must sit beside the model. A v1 request with attempt history raises an error if the bundle cannot load or score. Empty history returns the 0.5 prior. Restart the process after replacing a successfully loaded bundle to pick up the new files.
+
 **Rollback** means setting the variable back to the previous version or `stub` and restarting the worker. No code change is needed.
 
 ### 5.5 Database changes
@@ -316,6 +319,17 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 
 ## 7. Status and roadmap
 
+### 7.0 Model status (2026-12-06)
+
+| Model | Serving in the app | Best trained version | Held-out result | Model card |
+| --- | --- | --- | --- | --- |
+| A — knowledge | `stub` | `v2` (`KNOWLEDGE_MODEL_VERSION=v2`) | ASSISTments test AUC 0.7295 (stub 0.6976, PFA bar 0.7340); best accuracy, log-loss and calibration; 4 ms/call | `ml/knowledge/model_card.md` |
+| B — speech | Gemini `stub` + Gemini segment types | `v1` (`SPEECH_MODEL_VERSION=v1`, Whisper-small fine-tuned on public ArzEn) | ArzEn test (13 unseen speakers): CER 0.191 / WER 0.382 vs zero-shot Whisper-small 0.550 / 0.789; English-word recall 0.79; real-time factor 0.44. Gemini stub comparison waits for a key. Segment types: CONTENT F1 0.988 | `ml/speech/model_card.md` |
+| C — topics | `stub`; `v1` beats it and is ready for its staging day | `v1` (`TOPICS_MODEL_VERSION=v1`, E5 pairwise) | Human-verified OS test: accuracy 0.835 vs stub 0.400; 1.7 s per lecture | `ml/topics/model_card.md` |
+
+The app talks to the models only through `predict_mastery`, `transcribe` / `label_segments` / `content_segments`,
+and `classify_chunks`; switching a version is an env var change (5.4).
+
 *Updated 2026-11-19 (end of Week 1). Full Week 2 plan with every task's steps and tests: [`docs/week2_plan.pdf`](docs/week2_plan.pdf).*
 
 ### 7.1 Week 1 — what we finished
@@ -337,7 +351,7 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 | --- | --- | --- |
 | #3, #4, #5, #6 | Omar Negm | Draft transcripts, public dataset conversion, error-rate filter + splits, Day 7 review |
 | #7, #8, #9, #10 | Fares | Permissions/MGB-3 + ArzEn access, recordings, 2 h of corrections, 30-clip check |
-| #11 | Amr | Code is merged; close it once everyone can `dvc pull` (part of W2-02) |
+| #11 | Amr | Code is merged; close it once everyone can `dvc pull` |
 
 ### 7.3 Week 1 checkup — problems found (fixed in Week 2)
 
@@ -355,7 +369,7 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 | Task | Issue | Team | Owner | Due | AI help | What |
 | --- | --- | --- | --- | --- | --- | --- |
 | W2-01 | #35 | All | Omar Negm | Day 1 | Low | Kickoff, `dev` branch + protection, carry-over |
-| W2-02 | #36 | All | Amr | Day 2 | Medium | `0001_init.sql` + RLS, `TopicMastery`, close #11 |
+| W2-02 | #36 | All | Omar Negm | Day 2 | Medium | Supabase dev project, `0001_init.sql` + RLS, `TopicMastery` |
 | W2-03 | #37 | All | Amr | Day 4 | High | FastAPI `/api/v1` with auth and tests |
 | W2-04 | #38 | All | Omar Negm | Day 5 | High | Worker + `ml_core/registry.py` (model versions from env vars) |
 | W2-05 | #39 | All | Omar Negm | Day 6 | Medium | Staging: Supabase + Railway auto-deploy + smoke test |
@@ -378,7 +392,7 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 | W2-22 | #56 | App | Omar Mustafa | Day 2 | High | Flutter project, core, Arabic RTL, CI mobile green |
 | W2-23 | #57 | App | Omar Mustafa | Day 6 | High | Auth, courses, upload screens; staging test build |
 
-**Dependencies:** W2-14 needs #4 and #5 (speech dataset) · W2-20 needs W2-17 and W2-19 · W2-10, W2-15 and W2-21 need W2-04's registry · W2-05 needs W2-02, W2-03 and W2-04 · W2-06 needs W2-05 and W2-23.
+**Dependencies:** W2-03 (API) needs W2-02's Supabase dev project · W2-14 needs #4 and #5 (speech dataset) · W2-20 needs W2-17 and W2-19 · W2-10, W2-15 and W2-21 need W2-04's registry · W2-05 needs W2-02, W2-03 and W2-04 · W2-06 needs W2-05 and W2-23.
 
 ### 7.5 Week 2 testing
 

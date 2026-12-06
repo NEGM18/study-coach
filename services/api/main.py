@@ -1,0 +1,282 @@
+"""Study Coach's authenticated /api/v1 HTTP API."""
+
+from asyncio import to_thread
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from tempfile import TemporaryFile
+from typing import Annotated, BinaryIO
+from uuid import uuid4
+
+import httpx
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import Field
+
+from ml_core.knowledge.readiness import calculate_exam_readiness
+from ml_core.schemas import TopicMastery
+from services.api.config import Settings
+from services.api.schemas import (
+    Course,
+    ExamReadinessResult,
+    Health,
+    Lecture,
+    Mastery,
+    QueuedLecture,
+    QuizAttemptRequest,
+    QuizAttemptResult,
+    SourceType,
+    Topic,
+)
+from services.api.supabase import RPC_ERRORS, Supabase, unauthorized
+
+router = APIRouter(prefix="/api/v1")
+bearer = HTTPBearer(auto_error=False)
+UPLOAD_TYPES = {
+    "pdf": {"application/pdf": "pdf"},
+    "slides": {
+        "application/vnd.ms-powerpoint": "ppt",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+    },
+    "audio": {
+        "audio/aac": "aac",
+        "audio/flac": "flac",
+        "audio/mp4": "m4a",
+        "audio/mpeg": "mp3",
+        "audio/wav": "wav",
+    },
+}
+UPLOAD_CONTENT = {
+    media_type: {"schema": {"type": "string", "format": "binary"}}
+    for formats in UPLOAD_TYPES.values()
+    for media_type in formats
+}
+DB_ID_MAX = 2_147_483_647
+
+
+@dataclass(frozen=True)
+class Caller:
+    backend: Supabase
+    user_id: str
+    bearer_token: str = field(repr=False)
+
+    async def require_membership(self, course_id: int) -> None:
+        rows = await self.backend.select(
+            "course_members",
+            self.bearer_token,
+            select="course_id",
+            course_id=f"eq.{course_id}",
+            user_id=f"eq.{self.user_id}",
+            limit="1",
+        )
+        if not rows:
+            raise HTTPException(403, "Course membership required")
+
+
+async def authenticate(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)],
+) -> Caller:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise unauthorized()
+    backend: Supabase | None = request.app.state.supabase
+    if backend is None:
+        raise HTTPException(503, "Backend is not configured")
+    token = credentials.credentials
+    return Caller(backend, await backend.verify_user(token), token)
+
+
+User = Annotated[Caller, Depends(authenticate)]
+CourseQuery = Annotated[int, Query(gt=0, le=DB_ID_MAX)]
+ReadinessTopics = Annotated[
+    list[Annotated[int, Field(gt=0, le=DB_ID_MAX)]], Query(min_length=1, max_length=100)
+]
+
+
+@router.get("/health")
+async def health() -> Health:
+    return Health(status="ok")
+
+
+@router.get("/courses", response_model=list[Course])
+async def courses(user: User) -> list[dict]:
+    return await user.backend.select(
+        "courses", user.bearer_token, select="course_id,code,name,name_ar,description", order="course_id"
+    )
+
+
+@router.get("/courses/{course_id}/topics", response_model=list[Topic])
+async def topics(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User) -> list[dict]:
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "course_topics",
+        user.bearer_token,
+        select="topic_id,course_id,name,description",
+        course_id=f"eq.{course_id}",
+        order="topic_id",
+    )
+
+
+@router.get("/courses/{course_id}/readiness")
+async def exam_readiness(
+    course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], topic_ids: ReadinessTopics, user: User
+) -> ExamReadinessResult:
+    await user.require_membership(course_id)
+    requested_topics = set(topic_ids)
+    topic_filter = "in.(" + ",".join(map(str, sorted(requested_topics))) + ")"
+    course_topics = await user.backend.select(
+        "course_topics",
+        user.bearer_token,
+        select="topic_id",
+        course_id=f"eq.{course_id}",
+        topic_id=topic_filter,
+    )
+    if requested_topics - {row["topic_id"] for row in course_topics}:
+        raise HTTPException(422, "All readiness topics must belong to the requested course")
+
+    mastery_rows = await user.backend.select(
+        "topic_mastery",
+        user.bearer_token,
+        select="user_id,topic_id,mastery,course_topics!inner(course_id)",
+        user_id=f"eq.{user.user_id}",
+        topic_id=topic_filter,
+        **{"course_topics.course_id": f"eq.{course_id}"},
+    )
+    try:
+        records = (
+            TopicMastery(user_id=row["user_id"], topic_id=row["topic_id"], mastery=row["mastery"])
+            for row in mastery_rows
+        )
+        readiness = calculate_exam_readiness(requested_topics, records, user_id=user.user_id)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(502, "Invalid response from backend") from exc
+    return ExamReadinessResult(
+        score=readiness.score,
+        coverage=readiness.coverage,
+        assessed_topic_count=readiness.assessed_topic_count,
+        topic_count=readiness.topic_count,
+    )
+
+
+async def read_upload(request: Request, body: BinaryIO, limit: int) -> int:
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            size = int(length)
+        except ValueError:
+            raise HTTPException(422, "Invalid content length") from None
+        if size < 0:
+            raise HTTPException(422, "Invalid content length")
+        if size > limit:
+            raise HTTPException(413, "Lecture exceeds the upload limit")
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > limit:
+            raise HTTPException(413, "Lecture exceeds the upload limit")
+        if chunk:
+            await to_thread(body.write, chunk)
+    if received == 0:
+        raise HTTPException(422, "Lecture content is required")
+    await to_thread(body.seek, 0)
+    return received
+
+
+@router.post(
+    "/lectures",
+    response_model=QueuedLecture,
+    status_code=202,
+    openapi_extra={"requestBody": {"required": True, "content": UPLOAD_CONTENT}},
+)
+async def upload_lecture(
+    request: Request,
+    user: User,
+    course_id: CourseQuery,
+    title: Annotated[str, Query(min_length=1, max_length=200)],
+    source_type: SourceType,
+) -> dict:
+    title = title.strip()
+    if not title:
+        raise HTTPException(422, "Lecture title is required")
+    await user.require_membership(course_id)
+    media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    extension = UPLOAD_TYPES[source_type].get(media)
+    if extension is None:
+        raise HTTPException(415, "Unsupported content type for this lecture source")
+    path = f"{course_id}/{uuid4().hex}.{extension}"
+    with TemporaryFile() as body:
+        size = await read_upload(request, body, user.backend.settings.max_upload_bytes)
+        await user.backend.upload(path, body, size, media)
+    try:
+        return await user.backend.rpc(
+            "api_enqueue_lecture",
+            {
+                "p_user_id": user.user_id,
+                "p_course_id": course_id,
+                "p_title": title,
+                "p_source_type": source_type,
+                "p_storage_path": path,
+            },
+        )
+    except HTTPException as exc:
+        # Only roll back Storage after a definite database rejection.
+        if exc.status_code in RPC_ERRORS:
+            await user.backend.remove_upload(path)
+        raise
+
+
+@router.get("/lectures/{lecture_id}", response_model=Lecture)
+async def lecture(lecture_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User) -> dict:
+    rows = await user.backend.select(
+        "lectures",
+        user.bearer_token,
+        select="lecture_id,course_id,title,source_type,status,created_at",
+        lecture_id=f"eq.{lecture_id}",
+        limit="1",
+    )
+    if not rows:
+        raise HTTPException(404, "Lecture not found")
+    return rows[0]
+
+
+@router.post("/quiz-attempts", response_model=QuizAttemptResult, status_code=201)
+async def record_attempt(attempt: QuizAttemptRequest, user: User) -> dict:
+    arguments = {f"p_{name}": value for name, value in attempt.model_dump().items()}
+    return await user.backend.rpc("api_record_quiz_attempt", {"p_user_id": user.user_id, **arguments})
+
+
+@router.get("/mastery", response_model=list[Mastery])
+async def mastery(course_id: CourseQuery, user: User) -> list[dict]:
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "topic_mastery",
+        user.bearer_token,
+        select="topic_id,mastery,updated_at,course_topics!inner(course_id)",
+        user_id=f"eq.{user.user_id}",
+        order="topic_id",
+        **{"course_topics.course_id": f"eq.{course_id}"},
+    )
+
+
+def create_app(
+    settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        config = settings or Settings.from_env()
+        app.state.supabase = None
+        if config is None:
+            yield
+            return
+        async with httpx.AsyncClient(
+            base_url=config.supabase_url, transport=transport, timeout=30.0
+        ) as client:
+            app.state.supabase = Supabase(config, client)
+            yield
+
+    app = FastAPI(title="Study Coach API", version="1.0", lifespan=lifespan)
+    app.include_router(router)
+    return app
+
+
+app = create_app()

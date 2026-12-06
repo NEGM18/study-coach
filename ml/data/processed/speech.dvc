@@ -1,0 +1,6 @@
+outs:
+- md5: 1e17ce003a9b4a34596d4556455b236d.dir
+  size: 2017558
+  nfiles: 3
+  hash: md5
+  path: speech

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "services/api/Dockerfile",
+    "watchPatterns": [
+      "services/api/**",
+      "ml_core/__init__.py",
+      "ml_core/schemas.py",
+      "ml_core/knowledge/__init__.py",
+      "ml_core/knowledge/readiness.py",
+      "pyproject.toml",
+      "uv.lock",
+      ".dockerignore"
+    ]
+  },
+  "deploy": {
+    "healthcheckPath": "/api/v1/health",
+    "healthcheckTimeout": 60,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 5
+  }
+}

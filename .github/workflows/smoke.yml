@@ -1,0 +1,29 @@
+name: Staging smoke test
+
+# Runs after Railway reports a successful staging deployment to GitHub, or by hand from the Actions tab.
+# Needs repository secrets: STAGING_API_URL, STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY, SMOKE_EMAIL,
+# SMOKE_PASSWORD, SMOKE_COURSE_ID (see docs/deploy/staging.md).
+on:
+  workflow_dispatch:
+  deployment_status:
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+       contains(github.event.deployment.environment, 'staging'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: >-
+          uv run --locked --python 3.12 --extra api python -m scripts.smoke_test
+          --base-url "$STAGING_API_URL" --require-upload
+        env:
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+          SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_COURSE_ID: ${{ secrets.SMOKE_COURSE_ID }}

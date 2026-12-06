@@ -1,0 +1,153 @@
+"""What the worker does for each job type (issue #38). All preprocessing comes from ml_core.
+
+- lecture_slides: extract_file -> topics clean_chunks -> classify_chunks -> lecture_chunks
+- lecture_audio: transcribe -> label_segments -> content_segments -> segments_to_chunks -> classify_chunks
+  -> lecture_chunks
+- quiz_attempt: the student's attempts -> predict_mastery -> topic_mastery
+
+Lecture jobs also draft a few quiz questions from the best-tagged chunks when GEMINI_API_KEY is set.
+Model versions come from the registry's env vars.
+"""
+
+import logging
+import os
+import tempfile
+from pathlib import Path
+from typing import Any, Protocol
+
+from ml_core.registry import get_predictor
+from ml_core.schemas import Attempt, Chunk, Topic, TopicPrediction
+from ml_core.speech.chunking import TimedChunk, segments_to_chunks
+from ml_core.speech.segment_type import content_segments, label_segments
+from ml_core.topics.clean import clean_chunks
+from ml_core.topics.extract import extract_file
+from ml_core.topics.predict import classify_chunks
+from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
+
+LOGGER = logging.getLogger(__name__)
+WORKER_ONLY_KEYS = ("professor_mapping_path", "cleaning_log", "cleaning_log_path")
+
+
+class Database(Protocol):
+    def lecture(self, lecture_id: int) -> dict: ...
+    def set_lecture_status(self, lecture_id: int, status: str) -> None: ...
+    def download(self, storage_path: str) -> bytes: ...
+    def course_topics(self, course_id: int) -> list[Topic]: ...
+    def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int: ...
+    def insert_questions(self, rows: list[dict]) -> None: ...
+    def attempts(self, user_id: str) -> list[Attempt]: ...
+    def upsert_mastery(self, user_id: str, topic_id: int, mastery: float) -> None: ...
+
+
+def process_job(job: dict, db: Database, settings: dict) -> str:
+    """Run one claimed job; returns a one-line summary. Raises on failure."""
+    if job["job_type"] == "quiz_attempt":
+        return update_mastery(job, db)
+    if job["job_type"] not in {"lecture_audio", "lecture_slides"}:
+        raise ValueError(f"unknown job type {job['job_type']!r}")
+    return process_lecture(job, db, settings)
+
+
+def update_mastery(job: dict, db: Database) -> str:
+    user_id, topic_id = str(job["created_by"]), int(job["payload"]["topic_id"])
+    history = db.attempts(user_id)
+    mastery = float(get_predictor("knowledge")(history, topic_id))
+    db.upsert_mastery(user_id, topic_id, mastery)
+    return f"mastery {mastery:.3f} for topic {topic_id} from {len(history)} attempts"
+
+
+def process_lecture(job: dict, db: Database, settings: dict) -> str:
+    lecture = db.lecture(int(job["lecture_id"]))
+    lecture_id, course_id = int(lecture["lecture_id"]), int(lecture["course_id"])
+    db.set_lecture_status(lecture_id, "processing")
+    topics = db.course_topics(course_id)
+    if not topics:
+        raise ValueError(f"course {course_id} has no topics to tag chunks with")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / f"upload{Path(lecture['storage_path']).suffix.lower()}"
+        path.write_bytes(db.download(lecture["storage_path"]))
+        if job["job_type"] == "lecture_audio":
+            timed = audio_chunks(path, course_id, lecture_id, settings)
+        else:
+            timed = [TimedChunk(c, None, None) for c in slide_chunks(path, course_id, lecture_id, settings)]
+    if not timed:
+        raise ValueError("no lecture text found in the upload")
+    predictions = classify_chunks([t.chunk for t in timed], topics)
+    saved = db.save_lecture_chunks(lecture_id, chunk_rows(timed, predictions))
+    drafted = draft_questions(timed, predictions, settings, db, lecture_id)
+    return f"lecture {lecture_id}: {saved} chunks saved, {drafted} quiz questions drafted"
+
+
+def slide_chunks(path: Path, course_id: int, lecture_id: int, settings: dict) -> list[Chunk]:
+    """One chunk per slide or page, cleaned with the topics pipeline (names anonymized in memory)."""
+    cleaning = {k: v for k, v in settings["topics"].items() if k not in WORKER_ONLY_KEYS}
+    raw = [
+        Chunk(f"l{lecture_id}_s{page.slide_no:03d}", course_id, lecture_id, page.text, slide_no=page.slide_no)
+        for page in extract_file(path, settings=cleaning)
+        if page.text.strip()
+    ]
+    return clean_chunks(raw, cleaning)
+
+
+def audio_chunks(path: Path, course_id: int, lecture_id: int, settings: dict) -> list[TimedChunk]:
+    """Transcribe, keep lecture content (no admin talk, students or fillers), group into chunks."""
+    segments = get_predictor("speech")(str(path))
+    kept = content_segments(segments, label_segments(segments))
+    LOGGER.info("lecture %d: %d of %d segments are lecture content", lecture_id, len(kept), len(segments))
+    return segments_to_chunks(kept, course_id, lecture_id, settings["chunking"])
+
+
+def chunk_rows(timed: list[TimedChunk], predictions: list[TopicPrediction]) -> list[dict[str, Any]]:
+    """lecture_chunks rows with each chunk's predicted topic and confidence."""
+    by_chunk = {p.chunk_id: p for p in predictions}
+    rows = []
+    for item in timed:
+        chunk, prediction = item.chunk, by_chunk.get(item.chunk.chunk_id)
+        rows.append(
+            {
+                "chunk_id": chunk.chunk_id,
+                "course_id": chunk.course_id,
+                "text": chunk.text,
+                "slide_no": chunk.slide_no,
+                "lang": chunk.lang,
+                "topic_id": prediction.topic_id if prediction else None,
+                "topic_confidence": round(prediction.confidence, 4) if prediction else None,
+                "start_s": item.start_s,
+                "end_s": item.end_s,
+            }
+        )
+    return rows
+
+
+def draft_questions(
+    timed: list[TimedChunk], predictions: list[TopicPrediction], settings: dict, db: Database, lecture_id: int
+) -> int:
+    """Quiz drafts from the most confident chunk of each topic; a failed draft is skipped, not fatal."""
+    wanted = int(settings["questions_per_lecture"])
+    if wanted <= 0 or not os.environ.get("GEMINI_API_KEY", "").strip():
+        LOGGER.info("lecture %d: quiz drafts skipped (no GEMINI_API_KEY or turned off)", lecture_id)
+        return 0
+    chunks = {t.chunk.chunk_id: t.chunk for t in timed}
+    best: dict[int, TopicPrediction] = {}
+    for p in sorted(predictions, key=lambda p: -p.confidence):
+        best.setdefault(p.topic_id, p)
+    rows = []
+    for prediction in list(best.values())[:wanted]:
+        chunk = chunks[prediction.chunk_id]
+        tagged = Chunk(
+            chunk.chunk_id,
+            chunk.course_id,
+            lecture_id,
+            chunk.text,
+            chunk.slide_no,
+            chunk.lang,
+            prediction.topic_id,
+        )
+        try:
+            question = generate_quiz_question(tagged)
+        except (QuizGenerationError, ValueError) as exc:
+            LOGGER.warning("lecture %d: quiz draft for %s skipped: %s", lecture_id, chunk.chunk_id, exc)
+            continue
+        rows.append({**question, "course_id": chunk.course_id, "lecture_id": lecture_id})
+    db.insert_questions(rows)
+    return len(rows)

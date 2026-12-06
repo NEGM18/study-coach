@@ -5,6 +5,7 @@ Thresholds come from ml/speech/configs/build.yaml and are passed in as `settings
 """
 
 import logging
+import re
 
 import numpy as np
 import pandas as pd
@@ -14,6 +15,8 @@ from ml_core.text_normalize import normalize_for_eval, normalize_for_training
 
 LOGGER = logging.getLogger(__name__)
 MANIFEST_COLUMNS = ["audio_path", "start_s", "end_s", "text", "speaker_id", "lecture_id", "source"]
+MAX_MOJIBAKE_LAYERS = 4
+_LATIN1_HIGH = re.compile(r"[\u0080-\u00ff]")
 
 
 def hours(df: pd.DataFrame) -> float:
@@ -84,17 +87,40 @@ def drop_high_cer(df: pd.DataFrame, drafts: dict[str, str], max_cer: float, log:
 
 
 def speaker_safe_split(df: pd.DataFrame, settings: dict, seed: int) -> pd.DataFrame:
-    """Public data -> train; our lectures -> dev/test by lecture; no speaker or lecture in two splits."""
+    """Assign train/dev/test so that no speaker or lecture is in two splits.
+
+    Rows with a `split_hint` (a public corpus's official, speaker-disjoint split such as ArzEn's) keep it.
+    Other public rows go to train. Our lectures go to dev/test by lecture. Train rows whose speaker is in
+    dev/test are dropped.
+    """
     out = df.copy()
-    out["split"] = "train"
+    hint = out["split_hint"] if "split_hint" in out else pd.Series(pd.NA, index=out.index)
+    out["split"] = hint.fillna("train")
     ours = out["source"] == "ours"
     lectures = np.array(sorted(out.loc[ours, "lecture_id"].astype(str).unique()))
     np.random.default_rng(seed).shuffle(lectures)
     n_dev = int(round(settings["dev_fraction_of_ours"] * len(lectures)))
     lecture_split = {lec: ("dev" if i < n_dev else "test") for i, lec in enumerate(lectures)}
     out.loc[ours, "split"] = out.loc[ours, "lecture_id"].astype(str).map(lecture_split)
-    held_out = set(out.loc[ours, "speaker_id"])
-    leaked = (~ours) & out["speaker_id"].isin(held_out)
+    held_out = set(out.loc[out["split"] != "train", "speaker_id"])
+    leaked = (out["split"] == "train") & out["speaker_id"].isin(held_out)
     if leaked.any():
-        LOGGER.info("dropping %d public rows whose speaker is in dev/test", int(leaked.sum()))
-    return out[~leaked].reset_index(drop=True)
+        LOGGER.info("dropping %d train rows whose speaker is in dev/test", int(leaked.sum()))
+    return out[~leaked].drop(columns="split_hint", errors="ignore").reset_index(drop=True)
+
+
+def repair_mojibake(text: str) -> str:
+    """Undo UTF-8 text that was decoded as Latin-1 and saved again, once or several times.
+
+    Spreadsheet exports of Arabic transcripts arrive like this ("Ø§Ø®Ø±" for "اخر"). Text with no
+    Latin-1 high characters is returned unchanged; bytes cut mid-character at the end are dropped.
+    """
+    for _ in range(MAX_MOJIBAKE_LAYERS):
+        if not _LATIN1_HIGH.search(text):
+            break
+        try:
+            raw = text.encode("latin-1")
+        except UnicodeEncodeError:
+            break  # already contains real non-Latin-1 characters
+        text = raw.decode("utf-8", errors="ignore")
+    return text

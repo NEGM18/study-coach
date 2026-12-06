@@ -1,0 +1,5 @@
+outs:
+- md5: d8d3a5b1adcaad34b0d0c41b13814c0e
+  size: 42
+  hash: md5
+  path: dvc_pull_check.txt

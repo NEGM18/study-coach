@@ -1,0 +1,3 @@
+# Trusted bundle built by ml.knowledge.scripts.train and tracked with DVC.
+# Paths are relative to this file.
+model_path: ../../data/models/knowledge_model_v1/model.pkl

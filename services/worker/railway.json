@@ -1,0 +1,11 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "services/worker/Dockerfile",
+    "watchPatterns": ["services/worker/**", "ml_core/**", "ml/*/configs/**", "pyproject.toml", "uv.lock", ".dockerignore"]
+  },
+  "deploy": {
+    "restartPolicyType": "ALWAYS"
+  }
+}

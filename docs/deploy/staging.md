@@ -45,7 +45,9 @@ Variables (Settings -> Variables), from Supabase staging -> Project Settings -> 
 | `GEMINI_API_KEY` (staging key, with a spending alert) | | yes |
 | `KNOWLEDGE_MODEL_VERSION` / `SPEECH_MODEL_VERSION` / `TOPICS_MODEL_VERSION` = `stub` | | yes |
 
-The worker needs about 2 GB RAM (torch + sentence-transformers); the API fits in 512 MB.
+The worker image is about 2.8 GB (CPU-only torch, Tesseract with Arabic, ffmpeg) and needs about 2 GB RAM; the
+API image is about 0.3 GB and fits in 512 MB. Both images were built and started in a container during PR
+review (API health 200; worker imports and exits asking for its env vars).
 
 ## 4. GitHub secrets for the smoke test
 

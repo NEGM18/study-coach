@@ -8,8 +8,8 @@
 
 | Environment | Supabase project | Applied | Date |
 | --- | --- | --- | --- |
-| dev | `study-coach-dev` (eu-west-1) | 0001, 0002, seed | 2026-11-19 |
-| staging | not created yet (#39) | — | — |
+| dev | `study-coach-dev` (eu-west-1) | 0001–0005, seed | 2026-12-08 |
+| staging | `study-coach-staging` (eu-west-1) | 0001–0005, seed | 2026-12-08 |
 | production | not created yet | — | — |
 
 Update this table in the PR that applies a migration.

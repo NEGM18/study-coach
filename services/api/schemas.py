@@ -46,6 +46,13 @@ class QueuedLecture(BaseModel):
     status: Literal["pending"]
 
 
+class QuizQuestion(BaseModel):
+    question_id: int
+    topic_id: int
+    stem: str
+    choices: list[str]
+
+
 class QuizAttemptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question_id: PositiveDbInt

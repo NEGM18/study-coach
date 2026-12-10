@@ -36,6 +36,22 @@ class SupabaseStub:
         self.mastery_rows: list[dict[str, object]] = [
             {"topic_id": 1, "user_id": USER_ID, "mastery": 0.75, "updated_at": CREATED_AT}
         ]
+        self.summary_rows = [
+            {
+                "lecture_id": 1,
+                "points": [{"chunk_id": "l1_s001", "text": "A process can be ready to run."}],
+                "updated_at": CREATED_AT,
+            }
+        ]
+        self.question_rows = [
+            {
+                "question_id": 7,
+                "topic_id": 1,
+                "stem": "Which process can run?",
+                "choices": ["Ready", "Blocked"],
+                "answer_index": 0,
+            }
+        ]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -85,6 +101,8 @@ class SupabaseStub:
             ]
             if self.has_lecture
             else [],
+            "/rest/v1/lecture_summaries": self.summary_rows if self.has_lecture else [],
+            "/rest/v1/quiz_questions": self.question_rows,
             "/rest/v1/topic_mastery": self.mastery_rows,
         }
         return httpx.Response(200, json=rows[path])
@@ -319,6 +337,8 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
         f"{PREFIX}/courses/{{course_id}}/readiness",
         f"{PREFIX}/lectures",
         f"{PREFIX}/lectures/{{lecture_id}}",
+        f"{PREFIX}/lectures/{{lecture_id}}/summary",
+        f"{PREFIX}/lectures/{{lecture_id}}/questions",
         f"{PREFIX}/quiz-attempts",
         f"{PREFIX}/mastery",
     }
@@ -329,6 +349,64 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
     topic_ids = next(parameter for parameter in readiness["parameters"] if parameter["name"] == "topic_ids")
     assert topic_ids["required"] and topic_ids["in"] == "query" and topic_ids["schema"]["type"] == "array"
     assert readiness["security"] == [{"HTTPBearer": []}]
+
+
+def test_lecture_summary_returns_cited_points(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/lectures/1/summary", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == upstream.summary_rows[0]
+    query = upstream.requests[-1]
+    assert query.url.path == "/rest/v1/lecture_summaries"
+    assert query.url.params["lecture_id"] == "eq.1"
+
+
+def test_lecture_questions_return_choices_without_answers(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/lectures/1/questions", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"question_id": 7, "topic_id": 1, "stem": "Which process can run?", "choices": ["Ready", "Blocked"]}
+    ]
+    query = upstream.requests[-1]
+    assert query.url.path == "/rest/v1/quiz_questions"
+    assert query.url.params["lecture_id"] == "eq.1"
+    assert query.url.params["course_id"] == "eq.1"
+    assert query.url.params["order"] == "question_id"
+    assert query.url.params["select"] == "question_id,topic_id,stem,choices"
+
+
+def test_lecture_without_generated_content(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.summary_rows.clear()
+    upstream.question_rows.clear()
+
+    assert client.get(f"{PREFIX}/lectures/1/summary", headers=AUTH).status_code == 404
+    response = client.get(f"{PREFIX}/lectures/1/questions", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+@pytest.mark.parametrize("resource", ["summary", "questions"])
+def test_lecture_content_hides_inaccessible_lecture(
+    client: TestClient, upstream: SupabaseStub, resource: str
+) -> None:
+    upstream.has_lecture = False
+
+    response = client.get(f"{PREFIX}/lectures/1/{resource}", headers=AUTH)
+
+    assert response.status_code == 404
+    assert not any(request.url.path == "/rest/v1/quiz_questions" for request in upstream.requests)
+
+
+@pytest.mark.parametrize("resource", ["summary", "questions"])
+@pytest.mark.parametrize("lecture_id", ["0", "2147483648", "invalid"])
+def test_lecture_content_rejects_invalid_ids(
+    client: TestClient, upstream: SupabaseStub, resource: str, lecture_id: str
+) -> None:
+    response = client.get(f"{PREFIX}/lectures/{lecture_id}/{resource}", headers=AUTH)
+
+    assert response.status_code == 422
+    assert all(not request.url.path.startswith("/rest/") for request in upstream.requests)
 
 
 def test_quiz_submission_uses_verified_student(client: TestClient, upstream: SupabaseStub) -> None:
@@ -353,6 +431,8 @@ def test_quiz_submission_uses_verified_student(client: TestClient, upstream: Sup
         ("GET", "/courses/1/topics"),
         ("GET", "/courses/1/readiness?topic_ids=1"),
         ("GET", "/lectures/1"),
+        ("GET", "/lectures/1/summary"),
+        ("GET", "/lectures/1/questions"),
         ("GET", "/mastery?course_id=1"),
         ("POST", "/lectures?course_id=1&source_type=pdf"),
         ("POST", "/quiz-attempts"),

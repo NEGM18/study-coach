@@ -1,0 +1,9 @@
+# W3-16: time transcribe() end to end and record peak RAM, the way the worker calls it.
+# Run on the staging worker (railway ssh) or locally:
+#   python -m ml.speech.scripts.measure_worker --config ml/speech/configs/measure_worker.yaml
+# The version comes from SPEECH_MODEL_VERSION (stub needs GEMINI_API_KEY; v1 needs the weights in the image).
+audio_paths:  # recordings with permission only; never commit them
+  - /tmp/measure/ds_lec03_20261102.m4a
+rtf_target: 0.5  # README 5.4: B at most half the audio's length
+ram_limit_mb: 2048  # staging worker plan
+output_md: ml/speech/worker_speed_v1.md

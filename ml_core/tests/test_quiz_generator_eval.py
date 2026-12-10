@@ -130,3 +130,27 @@ def test_example_outputs_pass_all_committed_cases() -> None:
 
     assert cases
     assert evaluate_quiz_output(cases, output) == {}
+
+
+def test_generate_scores_the_real_generator_on_each_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    from evals import quiz_generator as quiz_eval
+    from services.worker import quiz_generator
+
+    seen = []
+
+    def fake_generate(chunk, *, prompt=None):  # noqa: ANN001, ANN202
+        seen.append((chunk.chunk_id, chunk.lang, chunk.topic_id, prompt))
+        if chunk.chunk_id == "fails":
+            raise quiz_generator.QuizGenerationError("Gemini quiz output must be a JSON object")
+        return {"topic_id": chunk.topic_id, "stem": "?", "choices": ["a", "b"], "answer_index": 0}
+
+    monkeypatch.setattr(quiz_generator, "generate_quiz_question", fake_generate)
+    cases = {
+        "ok": QuizCase(topic_id=1, excerpt="SQL يساعد", prompt="p", accepted_answers=["a"]),
+        "fails": QuizCase(topic_id=2, excerpt="Sorted input", prompt="q", accepted_answers=["a"]),
+    }
+    outputs = quiz_eval.generate_outputs(cases)
+    assert seen == [("ok", "mixed", 1, "p"), ("fails", "en", 2, "q")]
+    assert outputs["fails"] == {"error": "Gemini quiz output must be a JSON object"}
+    failed = quiz_eval.evaluate_quiz_output(cases, outputs)
+    assert failed == {"fails": ["generation failed: Gemini quiz output must be a JSON object"]}

@@ -1,11 +1,18 @@
-"""Check quiz generator output against curated lecture excerpts and answers."""
+"""Check quiz generator output against curated lecture excerpts and answers.
+
+Pass a JSON file with one question per case ID, or --generate to call the worker's
+generator on every case (needs GEMINI_API_KEY) and score its real output.
+"""
 
 import argparse
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict
 
+from ml_core.schemas import Chunk
+from ml_core.speech.chunking import text_lang
 from ml_core.text_normalize import normalize_for_eval, normalize_for_training
 
 CASES_PATH = Path(__file__).with_name("fixtures") / "quiz_cases.json"
@@ -19,6 +26,8 @@ class QuizCase(TypedDict):
 
 
 def _question_problems(case: QuizCase, question: object) -> list[str]:
+    if isinstance(question, dict) and set(question) == {"error"}:
+        return [f"generation failed: {question['error']}"]
     if not isinstance(question, dict):
         return ["Question must be a JSON object"]
 
@@ -75,13 +84,42 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def generate_outputs(cases: Mapping[str, QuizCase]) -> dict[str, object]:
+    """Run the worker's real generator on each case's excerpt, prompt and topic only."""
+    from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
+
+    outputs: dict[str, object] = {}
+    for case_id, case in cases.items():
+        excerpt = case["excerpt"]
+        chunk = Chunk(case_id, 0, 0, excerpt, lang=text_lang(excerpt), topic_id=case["topic_id"])
+        try:
+            outputs[case_id] = generate_quiz_question(chunk, prompt=case["prompt"])
+        except (QuizGenerationError, ValueError) as exc:
+            outputs[case_id] = {"error": str(exc)}
+    return outputs
+
+
+def _load_output(args: argparse.Namespace, cases: Mapping[str, QuizCase]) -> object:
+    if not args.generate:
+        return json.loads(args.output.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+    if not os.environ.get("GEMINI_API_KEY", "").strip():
+        raise ValueError("--generate needs GEMINI_API_KEY (use the staging key)")
+    output = generate_outputs(cases)
+    if args.save:
+        args.save.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return output
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="JSON file with one question per case ID")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("output", nargs="?", type=Path, help="JSON file with one question per case ID")
+    source.add_argument("--generate", action="store_true", help="score live generator output")
+    parser.add_argument("--save", type=Path, help="with --generate, write the generated questions here")
     args = parser.parse_args()
     try:
         cases: dict[str, QuizCase] = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-        output = json.loads(args.output.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+        output = _load_output(args, cases)
         failed = evaluate_quiz_output(cases, output)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

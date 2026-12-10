@@ -16,6 +16,15 @@ Save one quiz question per case ID in a JSON object. Match the shape of
 command with your output file. The evaluator reports which cases failed and exits
 with a nonzero status if any case failed.
 
+To score the real generator (W3-06), set the staging `GEMINI_API_KEY` in your shell and run:
+
+```sh
+uv run python -m evals.quiz_generator --generate --save quiz_outputs.json
+```
+
+It sends only each case's excerpt, prompt and topic ID, saves the questions it got back and scores them.
+Do not commit `quiz_outputs.json` if it holds anything but the synthetic fixtures.
+
 Answer matching uses the shared evaluation normalizer to ignore punctuation
 and common Arabic spelling variants. Read the stem and distractors against the
 excerpt when reviewing question quality.

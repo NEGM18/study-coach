@@ -3,7 +3,7 @@
 - lecture_slides: extract_file -> topics clean_chunks -> classify_chunks -> lecture_chunks
 - lecture_audio: transcribe -> label_segments -> content_segments -> segments_to_chunks -> classify_chunks
   -> lecture_chunks
-- quiz_attempt: the student's attempts -> predict_mastery -> topic_mastery
+- quiz_attempt: the student's attempts -> mastery and refreshed study plan
 
 Lecture jobs also draft a few quiz questions from the best-tagged chunks when GEMINI_API_KEY is set.
 Model versions come from the registry's env vars.
@@ -15,8 +15,9 @@ import tempfile
 from pathlib import Path
 from typing import Any, Protocol
 
+from ml_core.knowledge.study_plan import StudyPlanSettings, build_study_plan
 from ml_core.registry import get_predictor
-from ml_core.schemas import Attempt, Chunk, Topic, TopicPrediction
+from ml_core.schemas import Attempt, Chunk, StudyPlanItem, Topic, TopicMastery, TopicPrediction
 from ml_core.speech.chunking import TimedChunk, segments_to_chunks
 from ml_core.speech.segment_type import content_segments, label_segments
 from ml_core.topics.clean import clean_chunks
@@ -36,24 +37,38 @@ class Database(Protocol):
     def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int: ...
     def insert_questions(self, rows: list[dict]) -> None: ...
     def attempts(self, user_id: str) -> list[Attempt]: ...
-    def upsert_mastery(self, user_id: str, topic_id: int, mastery: float) -> None: ...
+    def topic_course(self, topic_id: int) -> int: ...
+    def course_mastery(self, user_id: str, course_id: int) -> list[TopicMastery]: ...
+    def save_mastery_and_plan(
+        self, course_id: int, mastery: TopicMastery, previous: list[TopicMastery], plan: list[StudyPlanItem]
+    ) -> int: ...
 
 
 def process_job(job: dict, db: Database, settings: dict) -> str:
     """Run one claimed job; returns a one-line summary. Raises on failure."""
     if job["job_type"] == "quiz_attempt":
-        return update_mastery(job, db)
+        return update_mastery(job, db, settings["study_plan"])
     if job["job_type"] not in {"lecture_audio", "lecture_slides"}:
         raise ValueError(f"unknown job type {job['job_type']!r}")
     return process_lecture(job, db, settings)
 
 
-def update_mastery(job: dict, db: Database) -> str:
-    user_id, topic_id = str(job["created_by"]), int(job["payload"]["topic_id"])
+def update_mastery(job: dict, db: Database, settings: StudyPlanSettings) -> str:
+    payload = job["payload"]
+    user_id, topic_id = str(job["created_by"]), int(payload["topic_id"])
+    course_id = (
+        int(payload["course_id"]) if payload.get("course_id") is not None else db.topic_course(topic_id)
+    )
+    previous = db.course_mastery(user_id, course_id)
     history = db.attempts(user_id)
-    mastery = float(get_predictor("knowledge")(history, topic_id))
-    db.upsert_mastery(user_id, topic_id, mastery)
-    return f"mastery {mastery:.3f} for topic {topic_id} from {len(history)} attempts"
+    score = float(get_predictor("knowledge")(history, topic_id))
+    updated = TopicMastery(user_id, topic_id, score)
+    current = [row for row in previous if row.topic_id != topic_id] + [updated]
+    topics = db.course_topics(course_id)
+    syllabus = (topic.topic_id for topic in topics if topic.name.strip().casefold() != "other")
+    plan = build_study_plan(syllabus, current, user_id=user_id, settings=settings)
+    count = db.save_mastery_and_plan(course_id, updated, previous, plan)
+    return f"mastery {score:.3f} for topic {topic_id} from {len(history)} attempts, {count} study plan items"
 
 
 def process_lecture(job: dict, db: Database, settings: dict) -> str:

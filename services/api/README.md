@@ -2,8 +2,8 @@
 
 The API verifies a Supabase access token on each `/api/v1` request except
 `GET /api/v1/health`. Configure the process using the Supabase settings in
-`.env.example`. For live requests, use the dev Supabase project, apply
-`db/migrations/0004_api_writes.sql` after any earlier migrations, and create a
+`.env.example`. For live requests, use the dev Supabase project, apply the
+`db/migrations/` files in order, and create a
 private Storage bucket matching `SUPABASE_LECTURE_BUCKET`.
 
 From the repository root, use the `api` extra to start the server. Add the
@@ -51,3 +51,8 @@ The response includes `score`, the mean mastery across assessed topics, and
 between 0 and 1. When the student has no mastery records for these topics,
 `score` is `null` and `coverage` is 0. The response also includes
 `assessed_topic_count` and `topic_count`.
+
+`GET /api/v1/study-plan?course_id=1` returns the signed-in student's plan in
+priority order. Each activity has a topic ID, action, suggested minutes and
+its mastery estimate when available. The worker refreshes the plan when the
+quiz job completes. The list is empty before the first plan is generated.

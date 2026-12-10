@@ -29,6 +29,8 @@ def load_settings(config_path: Path) -> dict:
     settings = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     settings["topics"] = yaml.safe_load(Path(settings["topics_config"]).read_text(encoding="utf-8"))
     settings["chunking"] = yaml.safe_load(Path(settings["chunking_config"]).read_text(encoding="utf-8"))
+    plan_config = Path(settings.get("study_plan_config", "ml/knowledge/configs/study_plan.yaml"))
+    settings["study_plan"] = yaml.safe_load(plan_config.read_text(encoding="utf-8"))
     return settings
 
 

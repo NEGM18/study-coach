@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ml_core.schemas import StudyAction
+
 SourceType = Literal["audio", "slides", "pdf"]
 LectureStatus = Literal["pending", "processing", "done", "failed"]
 PositiveDbInt = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
@@ -75,6 +77,15 @@ class QuizAttemptResult(BaseModel):
 class Mastery(BaseModel):
     topic_id: int
     mastery: Fraction
+    updated_at: datetime
+
+
+class StudyPlanActivity(BaseModel):
+    topic_id: PositiveDbInt
+    position: PositiveDbInt
+    action: StudyAction
+    minutes: PositiveDbInt
+    mastery: Fraction | None
     updated_at: datetime
 
 

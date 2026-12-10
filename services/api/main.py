@@ -27,6 +27,7 @@ from services.api.schemas import (
     QuizAttemptResult,
     QuizQuestion,
     SourceType,
+    StudyPlanActivity,
     Topic,
 )
 from services.api.supabase import RPC_ERRORS, Supabase, unauthorized
@@ -283,6 +284,19 @@ async def mastery(course_id: CourseQuery, user: User) -> list[dict]:
         select="topic_id,mastery,updated_at,course_topics!inner(course_id)",
         user_id=f"eq.{user.user_id}",
         order="topic_id",
+        **{"course_topics.course_id": f"eq.{course_id}"},
+    )
+
+
+@router.get("/study-plan", response_model=list[StudyPlanActivity])
+async def study_plan(course_id: CourseQuery, user: User) -> list[dict]:
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "study_plan_items",
+        user.bearer_token,
+        select="topic_id,position,action,minutes,mastery,updated_at,course_topics!inner(course_id)",
+        user_id=f"eq.{user.user_id}",
+        order="position,topic_id",
         **{"course_topics.course_id": f"eq.{course_id}"},
     )
 

@@ -10,7 +10,7 @@ GitHub settings page named.
 
 1. supabase.com -> New project `study-coach-staging`, region eu-west-1 (same as dev).
 2. SQL Editor: run each file in order, then the seed:
-   `db/migrations/0001_init.sql` ... `0005_worker.sql`, then `db/seed/course_topics_seed.sql`.
+   `db/migrations/0001_init.sql` ... `0007_refresh_study_plan.sql`, then `db/seed/course_topics_seed.sql`.
 3. Storage -> New bucket `lectures`, **private**, file size limit 50 MB.
 4. Advisors -> Security: no warnings.
 5. Update the "Applied" table in `db/README.md` in a PR.

@@ -1,0 +1,5 @@
+target_mastery: 0.75
+minutes:
+  assess: 10
+  practice: 20
+  review: 5

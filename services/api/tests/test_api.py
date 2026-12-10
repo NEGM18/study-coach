@@ -52,6 +52,17 @@ class SupabaseStub:
                 "answer_index": 0,
             }
         ]
+        self.plan_rows = [
+            {
+                "user_id": USER_ID,
+                "topic_id": 1,
+                "position": 1,
+                "action": "assess",
+                "minutes": 10,
+                "mastery": None,
+                "updated_at": CREATED_AT,
+            }
+        ]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -104,6 +115,7 @@ class SupabaseStub:
             "/rest/v1/lecture_summaries": self.summary_rows if self.has_lecture else [],
             "/rest/v1/quiz_questions": self.question_rows,
             "/rest/v1/topic_mastery": self.mastery_rows,
+            "/rest/v1/study_plan_items": self.plan_rows,
         }
         return httpx.Response(200, json=rows[path])
 
@@ -341,6 +353,7 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
         f"{PREFIX}/lectures/{{lecture_id}}/questions",
         f"{PREFIX}/quiz-attempts",
         f"{PREFIX}/mastery",
+        f"{PREFIX}/study-plan",
     }
     assert "application/pdf" in paths[f"{PREFIX}/lectures"]["post"]["requestBody"]["content"]
     assert "security" not in paths[f"{PREFIX}/health"]["get"]
@@ -424,6 +437,33 @@ def test_quiz_submission_uses_verified_student(client: TestClient, upstream: Sup
     assert payload["p_selected_index"] == ATTEMPT["selected_index"]
 
 
+def test_study_plan_returns_ordered_course_items(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/study-plan?course_id=1", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == [{k: v for k, v in upstream.plan_rows[0].items() if k != "user_id"}]
+    query = upstream.requests[-1]
+    assert query.url.path == "/rest/v1/study_plan_items"
+    assert query.url.params["user_id"] == f"eq.{USER_ID}"
+    assert query.url.params["course_topics.course_id"] == "eq.1"
+    assert query.url.params["order"] == "position,topic_id"
+
+
+def test_study_plan_requires_course_membership(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+    response = client.get(f"{PREFIX}/study-plan?course_id=1", headers=AUTH)
+
+    assert response.status_code == 403
+    assert upstream.requests[-1].url.path == "/rest/v1/course_members"
+
+
+def test_study_plan_rejects_invalid_course_id(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/study-plan?course_id=0", headers=AUTH)
+
+    assert response.status_code == 422
+    assert [request.url.path for request in upstream.requests] == ["/auth/v1/user"]
+
+
 @pytest.mark.parametrize(
     ("method", "path"),
     [
@@ -434,6 +474,7 @@ def test_quiz_submission_uses_verified_student(client: TestClient, upstream: Sup
         ("GET", "/lectures/1/summary"),
         ("GET", "/lectures/1/questions"),
         ("GET", "/mastery?course_id=1"),
+        ("GET", "/study-plan?course_id=1"),
         ("POST", "/lectures?course_id=1&source_type=pdf"),
         ("POST", "/quiz-attempts"),
     ],

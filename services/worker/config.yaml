@@ -5,3 +5,4 @@ error_chars: 500  # longest error message stored on a failed job
 questions_per_lecture: 5  # draft quiz questions per processed lecture (needs GEMINI_API_KEY; skipped without)
 topics_config: ml/topics/configs/topics_config.yaml  # cleaning thresholds for slide text
 chunking_config: ml/speech/configs/chunking.yaml  # how lecture speech becomes chunks
+study_plan_config: ml/knowledge/configs/study_plan.yaml

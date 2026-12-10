@@ -8,7 +8,7 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Any
 
-from ml_core.schemas import Attempt, Topic
+from ml_core.schemas import Attempt, StudyPlanItem, Topic, TopicMastery
 
 LOGGER = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 60
@@ -92,11 +92,64 @@ class WorkerDB:
         columns = (
             "user_id,topic_id,question_id,attempt_order,is_correct,response_time_ms,attempt_count,hint_count"
         )
-        query = f"user_id=eq.{urllib.parse.quote(user_id)}&select={columns}&order=attempt_order.asc"
-        return [Attempt(**row) for row in self._call("GET", f"/rest/v1/quiz_attempts?{query}")]
+        history: list[Attempt] = []
+        after = 0
+        # PostgREST caps response size even when a student has more attempts.
+        while True:
+            query = (
+                f"user_id=eq.{urllib.parse.quote(user_id)}&select={columns}"
+                f"&attempt_order=gt.{after}&order=attempt_order.asc"
+            )
+            rows = self._call("GET", f"/rest/v1/quiz_attempts?{query}")
+            if not rows:
+                return history
+            history.extend(Attempt(**row) for row in rows)
+            after = history[-1].attempt_order
 
-    def upsert_mastery(self, user_id: str, topic_id: int, mastery: float) -> None:
-        row = {"user_id": user_id, "topic_id": int(topic_id), "mastery": mastery}
-        row["updated_at"] = datetime.now(UTC).isoformat()
-        prefer = "resolution=merge-duplicates,return=minimal"
-        self._call("POST", "/rest/v1/topic_mastery?on_conflict=user_id,topic_id", [row], prefer=prefer)
+    def topic_course(self, topic_id: int) -> int:
+        query = f"topic_id=eq.{int(topic_id)}&select=course_id&limit=1"
+        rows = self._call("GET", f"/rest/v1/course_topics?{query}")
+        if not rows:
+            raise BackendError(f"topic {topic_id} not found")
+        return int(rows[0]["course_id"])
+
+    def course_mastery(self, user_id: str, course_id: int) -> list[TopicMastery]:
+        query = urllib.parse.urlencode(
+            {
+                "select": "user_id,topic_id,mastery,updated_at,course_topics!inner(course_id)",
+                "user_id": f"eq.{user_id}",
+                "course_topics.course_id": f"eq.{course_id}",
+            }
+        )
+        return [
+            TopicMastery(
+                row["user_id"], row["topic_id"], row["mastery"], datetime.fromisoformat(row["updated_at"])
+            )
+            for row in self._call("GET", f"/rest/v1/topic_mastery?{query}")
+        ]
+
+    def save_mastery_and_plan(
+        self, course_id: int, mastery: TopicMastery, previous: list[TopicMastery], plan: list[StudyPlanItem]
+    ) -> int:
+        body = {
+            "p_user_id": mastery.user_id,
+            "p_course_id": course_id,
+            "p_topic_id": mastery.topic_id,
+            "p_mastery": mastery.mastery,
+            "p_seen_updates": {
+                str(row.topic_id): row.updated_at.isoformat()
+                for row in previous
+                if row.updated_at is not None
+            },
+            "p_items": [
+                {
+                    "topic_id": item.topic_id,
+                    "position": item.position,
+                    "action": item.action,
+                    "minutes": item.minutes,
+                    "mastery": item.mastery,
+                }
+                for item in plan
+            ],
+        }
+        return int(self._call("POST", "/rest/v1/rpc/worker_save_mastery_and_plan", body))

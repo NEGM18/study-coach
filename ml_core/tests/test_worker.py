@@ -1,13 +1,15 @@
 """Worker (issue #38): jobs end done or failed with rows written; a failing job does not stop the worker."""
 
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from ml_core.schemas import Attempt, Segment, Topic, TopicPrediction
+from ml_core.schemas import Attempt, Segment, StudyPlanItem, Topic, TopicMastery, TopicPrediction
 from ml_core.speech.chunking import segments_to_chunks, text_lang
 from ml_core.topics.extract import Page
 from services.worker import main, pipelines
+from services.worker.db import WorkerDB
 
 SETTINGS = {
     "poll_seconds": 0,
@@ -16,6 +18,7 @@ SETTINGS = {
     "questions_per_lecture": 2,
     "topics": {"min_words": 3, "professor_mapping_path": "never/read.json"},
     "chunking": {"max_words": 6, "max_seconds": 90},
+    "study_plan": {"target_mastery": 0.75, "minutes": {"assess": 10, "practice": 20, "review": 5}},
 }
 TOPICS = [Topic(1, 7, "Scheduling"), Topic(2, 7, "Memory")]
 
@@ -28,6 +31,8 @@ class FakeDB:
         self.chunks: dict[int, list[dict]] = {}
         self.questions: list[dict] = []
         self.mastery: dict[tuple[str, int], float] = {}
+        self.plans: dict[tuple[str, int], list[StudyPlanItem]] = {}
+        self.history = [Attempt("u1", 1, 5, i, i % 2 == 0) for i in range(1, 5)]
 
     def claim_job(self) -> dict | None:
         return self.jobs.pop(0) if self.jobs else None
@@ -61,10 +66,25 @@ class FakeDB:
         self.questions += rows
 
     def attempts(self, user_id: str) -> list[Attempt]:
-        return [Attempt(user_id, 1, 5, i, i % 2 == 0) for i in range(1, 5)]
+        return [row for row in self.history if row.user_id == user_id]
 
-    def upsert_mastery(self, user_id: str, topic_id: int, mastery: float) -> None:
-        self.mastery[(user_id, topic_id)] = mastery
+    def topic_course(self, topic_id: int) -> int:
+        return next(topic.course_id for topic in TOPICS if topic.topic_id == topic_id)
+
+    def course_mastery(self, user_id: str, course_id: int) -> list[TopicMastery]:
+        return [
+            TopicMastery(owner, topic_id, score)
+            for (owner, topic_id), score in self.mastery.items()
+            if owner == user_id and self.topic_course(topic_id) == course_id
+        ]
+
+    def save_mastery_and_plan(
+        self, course_id: int, mastery: TopicMastery, previous: list[TopicMastery], plan: list[StudyPlanItem]
+    ) -> int:
+        assert previous == self.course_mastery(mastery.user_id, course_id)
+        self.mastery[(mastery.user_id, mastery.topic_id)] = mastery.mastery
+        self.plans[(mastery.user_id, course_id)] = plan
+        return len(plan)
 
 
 def fake_classify(chunks: list, topics: list[Topic]) -> list[TopicPrediction]:
@@ -116,7 +136,7 @@ def test_audio_job_keeps_content_segments_in_timed_chunks(monkeypatch: pytest.Mo
     assert [(r["start_s"], r["end_s"], r["lang"]) for r in rows] == [(0.0, 4.0, "mixed"), (4.0, 8.0, "mixed")]
 
 
-def test_quiz_attempt_job_updates_mastery() -> None:
+def test_quiz_attempt_jobs_update_mastery_and_refresh_study_plan() -> None:
     db = FakeDB(
         [
             {
@@ -130,7 +150,44 @@ def test_quiz_attempt_job_updates_mastery() -> None:
     )
     main.run_once(db, SETTINGS)
     assert db.finished == [(3, "done", None)]
-    assert 0.0 <= db.mastery[("u1", 1)] <= 1.0
+    first_score = db.mastery[("u1", 1)]
+    first_plan = db.plans[("u1", 7)]
+    assert {item.topic_id: item.action for item in first_plan} == {1: "practice", 2: "assess"}
+
+    db.history.extend(Attempt("u1", 1, 5, i, True) for i in range(5, 25))
+    db.jobs.append(
+        {
+            "job_id": 4,
+            "job_type": "quiz_attempt",
+            "created_by": "u1",
+            "payload": {"topic_id": 1, "course_id": 7},
+            "tries": 1,
+        }
+    )
+    main.run_once(db, SETTINGS)
+
+    assert db.finished[-1] == (4, "done", None)
+    assert db.mastery[("u1", 1)] > first_score
+    assert {item.topic_id: item.action for item in db.plans[("u1", 7)]} == {1: "review", 2: "assess"}
+
+
+def test_worker_reads_quiz_history_past_the_first_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = WorkerDB("https://example.supabase.co", "test-worker-key", "lectures")
+    calls = []
+    pages = iter([[1, 2], [4], []])
+
+    def page(method: str, path: str) -> list[dict]:
+        assert method == "GET"
+        calls.append(parse_qs(urlsplit(path).query))
+        return [
+            {"user_id": "u1", "topic_id": 1, "question_id": 5, "is_correct": True, "attempt_order": order}
+            for order in next(pages)
+        ]
+
+    monkeypatch.setattr(db, "_call", page)
+
+    assert [attempt.attempt_order for attempt in db.attempts("u1")] == [1, 2, 4]
+    assert [query["attempt_order"] for query in calls] == [["gt.0"], ["gt.2"], ["gt.4"]]
 
 
 def test_failing_job_is_retried_then_failed_and_the_worker_keeps_going(
@@ -188,9 +245,12 @@ def test_text_lang(text: str, lang: str) -> None:
 def test_load_settings_reads_the_named_configs(tmp_path: Path) -> None:
     (tmp_path / "t.yaml").write_text("min_words: 5\n", encoding="utf-8")
     (tmp_path / "c.yaml").write_text("max_words: 9\n", encoding="utf-8")
+    (tmp_path / "p.yaml").write_text("target_mastery: 0.8\n", encoding="utf-8")
     config = tmp_path / "w.yaml"
     config.write_text(
         f"max_tries: 3\ntopics_config: {tmp_path / 't.yaml'}\nchunking_config: {tmp_path / 'c.yaml'}\n"
+        f"study_plan_config: {tmp_path / 'p.yaml'}\n"
     )
     settings = main.load_settings(config)
     assert settings["topics"] == {"min_words": 5} and settings["chunking"] == {"max_words": 9}
+    assert settings["study_plan"] == {"target_mastery": 0.8}

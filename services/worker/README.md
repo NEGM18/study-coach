@@ -7,7 +7,7 @@ with `ml_core`:
 | --- | --- | --- |
 | `lecture_slides` | download → `extract_file` → topics `clean_chunks` → `classify_chunks` | `lecture_chunks` (one per slide), `lectures.status`, draft `quiz_questions` |
 | `lecture_audio` | download → `transcribe` → `label_segments` → `content_segments` → `segments_to_chunks` → `classify_chunks` | `lecture_chunks` (with `start_s`/`end_s`), `lectures.status`, draft `quiz_questions` |
-| `quiz_attempt` | the student's attempts → `predict_mastery` | `topic_mastery` |
+| `quiz_attempt` | the student's attempts → `predict_mastery` → study plan | `topic_mastery`, `study_plan_items` |
 
 Model versions come from `KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION` and `TOPICS_MODEL_VERSION`
 (`ml_core/registry.py`). A failed job goes back to `pending` until it has been tried `max_tries` times
@@ -16,7 +16,7 @@ Model versions come from `KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION` and `
 
 ## Run locally
 
-Apply `db/migrations/0001`–`0005` to the Supabase dev project first. Then, with the same `.env` as the API:
+Apply the files in `db/migrations/` to the Supabase dev project in order. Then, with the same `.env` as the API:
 
 ```bash
 uv run --locked --python 3.12 --extra speech --extra topics --extra asr --env-file .env \

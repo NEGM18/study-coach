@@ -6,6 +6,7 @@ generator on every case (needs GEMINI_API_KEY) and score its real output.
 
 import argparse
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict
@@ -37,6 +38,8 @@ def _point_problems(point: object, sources: Mapping[str, str]) -> list[str]:
 
 
 def _summary_problems(case: SummaryCase, summary: object) -> list[str]:
+    if isinstance(summary, dict) and set(summary) == {"error"}:
+        return [f"generation failed: {summary['error']}"]
     if not isinstance(summary, dict) or not isinstance(summary.get("points"), list):
         return ["summary must be an object with a points list"]
     points = summary["points"]
@@ -93,6 +96,8 @@ def main() -> int:
     try:
         cases: dict[str, SummaryCase] = json.loads(CASES_PATH.read_text(encoding="utf-8"))
         if args.generate:
+            if not os.environ.get("GEMINI_API_KEY", "").strip():
+                raise ValueError("--generate needs GEMINI_API_KEY (use the staging key)")
             output = generate_outputs(cases)
             if args.save:
                 text = json.dumps(output, ensure_ascii=False, indent=2) + "\n"

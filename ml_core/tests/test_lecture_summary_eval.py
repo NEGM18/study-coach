@@ -58,3 +58,8 @@ def test_requires_cases_and_an_object() -> None:
         evaluate_summary_output({}, {})
     with pytest.raises(ValueError):
         evaluate_summary_output(CASES, [])
+
+
+def test_generation_errors_are_reported() -> None:
+    failed = evaluate_summary_output(CASES, {**EXAMPLE, "ar_primary_key": {"error": "excerpt not found"}})
+    assert failed == {"ar_primary_key": ["generation failed: excerpt not found"]}

@@ -1,16 +1,16 @@
 """App-shaped row formats shared by training and the app's worker.
 
-Field names match the app's database columns exactly. The tables are created by
-db/migrations/0001_init.sql; ml_core/tests/test_schemas.py checks every field below is a
-column there. A change to quiz_attempts, lecture_chunks, course_topics or topic_mastery
-updates this file and adds a new migration in the same PR.
+Field names match the app's database columns exactly. ml_core/tests/test_schemas.py
+checks each row against db/migrations/. Update the row and add a migration in the same
+PR when changing its columns.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, TypedDict
 
 Lang = Literal["ar", "en", "mixed"]
+StudyAction = Literal["assess", "practice", "review"]
 
 
 @dataclass(frozen=True)
@@ -74,4 +74,31 @@ class TopicMastery:
     user_id: str
     topic_id: int
     mastery: float  # 0..1, from knowledge.predict.predict_mastery
+    updated_at: datetime | None = None
+
+
+class SummaryPoint(TypedDict):
+    chunk_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class LectureSummaryRow:
+    """A lecture's grounded excerpts. Mirrors `lecture_summaries`."""
+
+    lecture_id: int
+    points: list[SummaryPoint]
+    updated_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class StudyPlanItem:
+    """One ordered activity for a student. Mirrors `study_plan_items`."""
+
+    user_id: str
+    topic_id: int
+    position: int
+    action: StudyAction
+    minutes: int
+    mastery: float | None
     updated_at: datetime | None = None

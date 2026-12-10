@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from typing import TypedDict
 
-from ml_core.schemas import Chunk
+from ml_core.schemas import Chunk, SummaryPoint
 from services.worker.gemini import GeminiError, generate_json
 
 MAX_POINTS = 4
@@ -35,11 +35,6 @@ RESPONSE_SCHEMA: dict[str, object] = {
     "required": ["points"],
     "additionalProperties": False,
 }
-
-
-class SummaryPoint(TypedDict):
-    chunk_id: str
-    text: str
 
 
 class LectureSummary(TypedDict):

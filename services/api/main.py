@@ -14,7 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field
 
 from ml_core.knowledge.readiness import calculate_exam_readiness
-from ml_core.schemas import TopicMastery
+from ml_core.schemas import LectureSummaryRow, TopicMastery
 from services.api.config import Settings
 from services.api.schemas import (
     Course,
@@ -25,6 +25,7 @@ from services.api.schemas import (
     QueuedLecture,
     QuizAttemptRequest,
     QuizAttemptResult,
+    QuizQuestion,
     SourceType,
     Topic,
 )
@@ -88,6 +89,7 @@ async def authenticate(
 
 User = Annotated[Caller, Depends(authenticate)]
 CourseQuery = Annotated[int, Query(gt=0, le=DB_ID_MAX)]
+LecturePath = Annotated[int, Path(gt=0, le=DB_ID_MAX)]
 ReadinessTopics = Annotated[
     list[Annotated[int, Field(gt=0, le=DB_ID_MAX)]], Query(min_length=1, max_length=100)
 ]
@@ -226,7 +228,7 @@ async def upload_lecture(
 
 
 @router.get("/lectures/{lecture_id}", response_model=Lecture)
-async def lecture(lecture_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User) -> dict:
+async def lecture(lecture_id: LecturePath, user: User) -> dict:
     rows = await user.backend.select(
         "lectures",
         user.bearer_token,
@@ -237,6 +239,33 @@ async def lecture(lecture_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: Us
     if not rows:
         raise HTTPException(404, "Lecture not found")
     return rows[0]
+
+
+@router.get("/lectures/{lecture_id}/summary", response_model=LectureSummaryRow)
+async def lecture_summary(lecture_id: LecturePath, user: User) -> dict:
+    rows = await user.backend.select(
+        "lecture_summaries",
+        user.bearer_token,
+        select="lecture_id,points,updated_at",
+        lecture_id=f"eq.{lecture_id}",
+        limit="1",
+    )
+    if not rows:
+        raise HTTPException(404, "Lecture summary not found")
+    return rows[0]
+
+
+@router.get("/lectures/{lecture_id}/questions", response_model=list[QuizQuestion])
+async def lecture_questions(lecture_id: LecturePath, user: User) -> list[dict]:
+    visible_lecture = await lecture(lecture_id, user)
+    return await user.backend.select(
+        "quiz_questions",
+        user.bearer_token,
+        select="question_id,topic_id,stem,choices",
+        lecture_id=f"eq.{lecture_id}",
+        course_id=f"eq.{visible_lecture['course_id']}",
+        order="question_id",
+    )
 
 
 @router.post("/quiz-attempts", response_model=QuizAttemptResult, status_code=201)

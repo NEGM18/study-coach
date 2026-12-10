@@ -36,6 +36,12 @@ concurrent uploads.
 counts. The database grades the answer and queues a mastery job in the same
 transaction as the attempt.
 
+`GET /api/v1/lectures/{lecture_id}/summary` returns the stored summary with
+source chunk IDs. It returns 404 until a summary is available.
+`GET /api/v1/lectures/{lecture_id}/questions` returns the lecture's question
+IDs, topic IDs, prompts and choices. An accessible lecture with no questions
+returns an empty list. Both routes require access to the lecture's course.
+
 `GET /api/v1/courses/1/readiness?topic_ids=1&topic_ids=2` returns exam readiness
 for the signed-in student. Supply 1–100 `topic_ids` query parameters for topics
 in the course. Repeated IDs count once. The student must be a course member.

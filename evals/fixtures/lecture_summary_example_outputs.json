@@ -1,0 +1,26 @@
+{
+  "en_binary_search": {
+    "points": [
+      {
+        "chunk_id": "binary-step",
+        "text": "After comparing the target to the middle value, discard half of the remaining values."
+      },
+      {
+        "chunk_id": "binary-requirement",
+        "text": "Binary search requires sorted input."
+      }
+    ]
+  },
+  "ar_primary_key": {
+    "points": [
+      {
+        "chunk_id": "key-role",
+        "text": "المفتاح الأساسي يميّز كل صف في الجدول."
+      },
+      {
+        "chunk_id": "key-rules",
+        "text": "لا تتكرر قيمة المفتاح الأساسي بين الصفوف، ولا يجوز أن تكون فارغة."
+      }
+    ]
+  }
+}

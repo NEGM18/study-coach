@@ -5,24 +5,27 @@
   -> lecture_chunks
 - quiz_attempt: the student's attempts -> mastery and refreshed study plan
 
-Lecture jobs also draft a few quiz questions from the best-tagged chunks when GEMINI_API_KEY is set.
+Lecture jobs also store a grounded summary and draft a few quiz questions from the best-tagged chunks
+when GEMINI_API_KEY is set. Either failing is logged and does not fail the job.
 Model versions come from the registry's env vars.
 """
 
 import logging
 import os
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
 
 from ml_core.knowledge.study_plan import StudyPlanSettings, build_study_plan
 from ml_core.registry import get_predictor
-from ml_core.schemas import Attempt, Chunk, StudyPlanItem, Topic, TopicMastery, TopicPrediction
+from ml_core.schemas import Attempt, Chunk, StudyPlanItem, SummaryPoint, Topic, TopicMastery, TopicPrediction
 from ml_core.speech.chunking import TimedChunk, segments_to_chunks
 from ml_core.speech.segment_type import content_segments, label_segments
 from ml_core.topics.clean import clean_chunks
 from ml_core.topics.extract import extract_file
 from ml_core.topics.predict import classify_chunks
+from services.worker.lecture_summary import LectureSummaryError, generate_lecture_summary
 from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
 
 LOGGER = logging.getLogger(__name__)
@@ -35,6 +38,7 @@ class Database(Protocol):
     def download(self, storage_path: str) -> bytes: ...
     def course_topics(self, course_id: int) -> list[Topic]: ...
     def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int: ...
+    def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None: ...
     def insert_questions(self, rows: list[dict]) -> None: ...
     def attempts(self, user_id: str) -> list[Attempt]: ...
     def topic_course(self, topic_id: int) -> int: ...
@@ -89,8 +93,12 @@ def process_lecture(job: dict, db: Database, settings: dict) -> str:
         raise ValueError("no lecture text found in the upload")
     predictions = classify_chunks([t.chunk for t in timed], topics)
     saved = db.save_lecture_chunks(lecture_id, chunk_rows(timed, predictions))
+    summarized = store_summary(timed, db, lecture_id)
     drafted = draft_questions(timed, predictions, settings, db, lecture_id)
-    return f"lecture {lecture_id}: {saved} chunks saved, {drafted} quiz questions drafted"
+    return (
+        f"lecture {lecture_id}: {saved} chunks saved, {summarized} summary points, "
+        f"{drafted} quiz questions drafted"
+    )
 
 
 def slide_chunks(path: Path, course_id: int, lecture_id: int, settings: dict) -> list[Chunk]:
@@ -132,6 +140,21 @@ def chunk_rows(timed: list[TimedChunk], predictions: list[TopicPrediction]) -> l
             }
         )
     return rows
+
+
+def store_summary(timed: list[TimedChunk], db: Database, lecture_id: int) -> int:
+    """Save the lecture's cited excerpts; returns the point count (0 when skipped or rejected)."""
+    if not os.environ.get("GEMINI_API_KEY", "").strip():
+        LOGGER.info("lecture %d: summary skipped (no GEMINI_API_KEY)", lecture_id)
+        return 0
+    chunks = [replace(t.chunk, lecture_id=lecture_id) for t in timed]
+    try:
+        summary = generate_lecture_summary(chunks)
+    except LectureSummaryError as exc:
+        LOGGER.warning("lecture %d: summary skipped: %s", lecture_id, exc)
+        return 0
+    db.save_summary(lecture_id, summary["points"])
+    return len(summary["points"])
 
 
 def draft_questions(

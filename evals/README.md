@@ -19,3 +19,22 @@ with a nonzero status if any case failed.
 Answer matching uses the shared evaluation normalizer to ignore punctuation
 and common Arabic spelling variants. Read the stem and distractors against the
 excerpt when reviewing question quality.
+
+# Lecture summary evaluation
+
+Score saved summaries, one per case ID in
+[lecture_summary_cases.json](fixtures/lecture_summary_cases.json), shaped like
+[lecture_summary_example_outputs.json](fixtures/lecture_summary_example_outputs.json):
+
+```sh
+uv run python -m evals.lecture_summary evals/fixtures/lecture_summary_example_outputs.json
+```
+
+Score the real generator instead (needs `GEMINI_API_KEY`; use the staging key only):
+
+```sh
+uv run python -m evals.lecture_summary --generate --save summary_outputs.json
+```
+
+A case passes when it has one to four distinct points, each excerpt is copied verbatim
+from the chunk it cites, and every chunk cited in the case's `expected` summary is cited.

@@ -30,6 +30,7 @@ class FakeDB:
         self.lecture_status: list[tuple[int, str]] = []
         self.chunks: dict[int, list[dict]] = {}
         self.questions: list[dict] = []
+        self.summaries: dict[int, list[dict]] = {}
         self.mastery: dict[tuple[str, int], float] = {}
         self.plans: dict[tuple[str, int], list[StudyPlanItem]] = {}
         self.history = [Attempt("u1", 1, 5, i, i % 2 == 0) for i in range(1, 5)]
@@ -61,6 +62,9 @@ class FakeDB:
     def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int:
         self.chunks[lecture_id] = rows
         return len(rows)
+
+    def save_summary(self, lecture_id: int, points: list[dict]) -> None:
+        self.summaries[lecture_id] = points
 
     def insert_questions(self, rows: list[dict]) -> None:
         self.questions += rows
@@ -115,6 +119,7 @@ def test_slide_job_writes_tagged_chunks_and_ends_done() -> None:
     assert rows[0]["slide_no"] == 1 and rows[0]["start_s"] is None
     assert db.lecture_status == [(10, "processing")]  # 'done' is set by worker_save_lecture_chunks
     assert db.questions == []  # no GEMINI_API_KEY: no drafts
+    assert db.summaries == {}  # and no summary
 
 
 def test_audio_job_keeps_content_segments_in_timed_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,6 +195,20 @@ def test_worker_reads_quiz_history_past_the_first_page(monkeypatch: pytest.Monke
     assert [query["attempt_order"] for query in calls] == [["gt.0"], ["gt.2"], ["gt.4"]]
 
 
+def test_worker_upserts_the_summary_by_lecture(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = WorkerDB("https://example.supabase.co", "test-worker-key", "lectures")
+    calls = []
+    monkeypatch.setattr(db, "_call", lambda *args, **kwargs: calls.append((args, kwargs)))
+    points = [{"chunk_id": "l3_s001", "text": "الذاكرة"}]
+
+    db.save_summary(3, points)
+
+    (method, path, body), kwargs = calls[0]
+    assert (method, path) == ("POST", "/rest/v1/lecture_summaries?on_conflict=lecture_id")
+    assert body["lecture_id"] == 3 and body["points"] == points and body["updated_at"]
+    assert "resolution=merge-duplicates" in kwargs["prefer"]
+
+
 def test_failing_job_is_retried_then_failed_and_the_worker_keeps_going(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -227,6 +246,41 @@ def test_quiz_drafts_take_the_best_chunk_per_topic(monkeypatch: pytest.MonkeyPat
     main.run_once(db, SETTINGS)
     assert drafted == ["l12_s001", "l12_s002"]
     assert [q["lecture_id"] for q in db.questions] == [12, 12]
+
+
+def _no_question(chunk: object) -> dict:
+    raise ValueError("quiz drafts are not under test here")
+
+
+def test_lecture_job_stores_the_grounded_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(pipelines, "generate_quiz_question", _no_question)
+    seen = []
+
+    def fake_summary(chunks):  # noqa: ANN001, ANN202
+        seen.extend((c.chunk_id, c.lecture_id) for c in chunks)
+        return {"points": [{"chunk_id": chunks[1].chunk_id, "text": "Virtual memory"}]}
+
+    monkeypatch.setattr(pipelines, "generate_lecture_summary", fake_summary)
+    db = FakeDB([{"job_id": 8, "job_type": "lecture_slides", "lecture_id": 13, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(8, "done", None)]
+    assert seen == [("l13_s001", 13), ("l13_s002", 13)]
+    assert db.summaries == {13: [{"chunk_id": "l13_s002", "text": "Virtual memory"}]}
+
+
+def test_rejected_summary_does_not_fail_the_lecture_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(pipelines, "generate_quiz_question", _no_question)
+
+    def bad_summary(chunks):  # noqa: ANN001, ANN202
+        raise pipelines.LectureSummaryError("excerpt not found in its cited chunk")
+
+    monkeypatch.setattr(pipelines, "generate_lecture_summary", bad_summary)
+    db = FakeDB([{"job_id": 9, "job_type": "lecture_slides", "lecture_id": 14, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(9, "done", None)]
+    assert db.summaries == {} and len(db.chunks[14]) == 2
 
 
 def test_segments_to_chunks_respects_word_and_time_limits() -> None:

@@ -33,6 +33,10 @@ excerpt must appear verbatim in the cited chunk. The helper uses the same server
 `GEMINI_API_KEY` and optional `GEMINI_MODEL` as quiz generation. It raises `LectureSummaryError`
 if it cannot return a grounded summary.
 
+Lecture jobs call it after the chunks are saved (W3-03) and upsert the result into
+`lecture_summaries` by `lecture_id`, so a re-processed lecture gets a fresh summary. Without
+`GEMINI_API_KEY`, or when the summary is rejected, the job logs a warning and still ends `done`.
+
 The offline tests use [synthetic Arabic and English lectures](../../evals/fixtures/lecture_summary_cases.json)
 and mocked Gemini responses.
 

@@ -8,7 +8,7 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Any
 
-from ml_core.schemas import Attempt, StudyPlanItem, Topic, TopicMastery
+from ml_core.schemas import Attempt, StudyPlanItem, SummaryPoint, Topic, TopicMastery
 
 LOGGER = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 60
@@ -87,6 +87,12 @@ class WorkerDB:
     def insert_questions(self, rows: list[dict]) -> None:
         if rows:
             self._call("POST", "/rest/v1/quiz_questions", rows, prefer="return=minimal")
+
+    def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None:
+        """Insert or replace the lecture's summary; a re-processed lecture gets a fresh one."""
+        body = {"lecture_id": int(lecture_id), "points": points, "updated_at": datetime.now(UTC).isoformat()}
+        prefer = "resolution=merge-duplicates,return=minimal"
+        self._call("POST", "/rest/v1/lecture_summaries?on_conflict=lecture_id", body, prefer=prefer)
 
     def attempts(self, user_id: str) -> list[Attempt]:
         columns = (

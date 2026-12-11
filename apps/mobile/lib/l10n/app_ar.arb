@@ -1,0 +1,36 @@
+{
+  "@@locale": "ar",
+  "appTitle": "مدرب المذاكرة الذكي",
+  "coreSwitchLanguageTooltip": "تغيير اللغة",
+  "coreLanguageArabic": "العربية",
+  "coreLanguageEnglish": "English",
+  "coreRetryButton": "إعادة المحاولة",
+  "coreLoadingLabel": "جارٍ التحميل...",
+  "coreEmptyStateTitle": "لا توجد بيانات حاليًا",
+  "coreFlavorLabel": "بيئة التشغيل: {flavor}",
+  "@coreFlavorLabel": {
+    "placeholders": {
+      "flavor": {
+        "type": "String"
+      }
+    }
+  },
+  "coreErrorNetwork": "تعذر الاتصال بالخادم. تحقق من اتصال الإنترنت وحاول مرة أخرى.",
+  "coreErrorUnauthorized": "انتهت الجلسة أو يلزم تسجيل الدخول للمتابعة.",
+  "coreErrorForbidden": "يلزم الانضمام إلى هذا المقرر أولًا للوصول إلى محتواه.",
+  "coreErrorNotFound": "العنصر المطلوب غير موجود.",
+  "coreErrorConflict": "يوجد تعارض في البيانات المرسلة.",
+  "coreErrorPayloadTooLarge": "حجم الملف يتجاوز الحد المسموح (50 ميجابايت).",
+  "coreErrorUnsupportedMedia": "نوع الملف غير مدعوم لهذا المصدر.",
+  "coreErrorValidation": "يرجى مراجعة البيانات المدخلة والمحاولة مرة أخرى.",
+  "coreErrorServer": "الخدمة غير متاحة مؤقتًا. يرجى المحاولة بعد قليل.",
+  "coreErrorUnknown": "حدث خطأ غير متوقع.",
+  "homeWelcomeTitle": "مرحبًا بك في مدرب المذاكرة الذكي",
+  "homeWelcomeSubtitle": "ارفع محاضراتك، راجع الملخصات، واختبر إتقانك للموضوعات باللغتين العربية والإنجليزية.",
+  "homeApiStatusTitle": "حالة الاتصال بالخادم",
+  "homeApiHealthy": "الخادم متصل ويعمل بنجاح",
+  "homeApiEmptyConfig": "لم يتم ضبط عنوان الخادم بعد.",
+  "homeCheckConnectionButton": "فحص الاتصال",
+  "routerNotFoundTitle": "الصفحة غير موجودة",
+  "routerBackHomeButton": "العودة إلى الرئيسية"
+}

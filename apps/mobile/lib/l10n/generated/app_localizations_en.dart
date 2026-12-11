@@ -162,6 +162,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coursesJoinButton => 'Join course';
 
   @override
+  String get coursesProgressSectionTitle => 'Progress & Study Plan';
+
+  @override
+  String get coursesNavMastery => 'Topic Mastery';
+
+  @override
+  String get coursesNavReadiness => 'Exam Readiness';
+
+  @override
+  String get coursesNavStudyPlan => 'Study Plan';
+
+  @override
   String get coursesTopicsSectionTitle => 'Course Topics';
 
   @override
@@ -278,4 +290,92 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lecturesTopicSheetClose => 'Close';
+
+  @override
+  String get masteryTitle => 'Topic Mastery';
+
+  @override
+  String get masteryEmptyTitle => 'No quiz attempts recorded yet';
+
+  @override
+  String get masteryEmptySubtitle =>
+      'Complete a short quiz on any syllabus topic to see your mastery estimate here.';
+
+  @override
+  String masterySummaryCard(int assessed, int total) {
+    return '$assessed of $total topics assessed';
+  }
+
+  @override
+  String get masteryNotStartedLabel => 'Not started';
+
+  @override
+  String masteryPercentLabel(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String masteryTopicFallback(int topicId) {
+    return 'Topic #$topicId';
+  }
+
+  @override
+  String get readinessTitle => 'Exam Readiness';
+
+  @override
+  String get readinessSelectTopicsHeading => 'Exam Topic Scope';
+
+  @override
+  String get readinessSelectTopicsHint =>
+      'Select at least one topic to compute your exam readiness score.';
+
+  @override
+  String get readinessNoTopicsEmpty =>
+      'No syllabus topics available to calculate readiness for this course.';
+
+  @override
+  String get readinessScoreLabel => 'Estimated Readiness';
+
+  @override
+  String get readinessUnassessedLabel =>
+      'Selected topics have not been assessed yet';
+
+  @override
+  String readinessCoverageLabel(int assessed, int total, int percent) {
+    return 'Assessment coverage: $assessed of $total ($percent%)';
+  }
+
+  @override
+  String get studyPlanTitle => 'Dynamic Study Plan';
+
+  @override
+  String get studyPlanEmptyTitle => 'No study plan generated yet';
+
+  @override
+  String get studyPlanEmptySubtitle =>
+      'Your study plan builds and re-plans automatically after every quiz attempt.';
+
+  @override
+  String studyPlanTotalMinutesCard(int minutes) {
+    return 'Suggested study time: $minutes min';
+  }
+
+  @override
+  String get studyPlanActionAssess => 'Initial assessment';
+
+  @override
+  String get studyPlanActionPractice => 'Focused practice';
+
+  @override
+  String get studyPlanActionReview => 'Quick review';
+
+  @override
+  String studyPlanMinutesBadge(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String studyPlanPriorityBadge(int position) {
+    return 'Priority #$position';
+  }
 }

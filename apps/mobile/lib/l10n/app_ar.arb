@@ -53,6 +53,10 @@
   "coursesJoinTitle": "انضم إلى هذا المقرر",
   "coursesJoinSubtitle": "انضم إلى المقرر لعرض موضوعات المنهج ورفع المحاضرات ومتابعة تقدمك.",
   "coursesJoinButton": "الانضمام إلى المقرر",
+  "coursesProgressSectionTitle": "التقدم وخطة المذاكرة",
+  "coursesNavMastery": "إتقان الموضوعات",
+  "coursesNavReadiness": "الاستعداد للامتحان",
+  "coursesNavStudyPlan": "خطة المذاكرة",
   "coursesTopicsSectionTitle": "موضوعات المقرر",
   "coursesTopicsEmpty": "لا توجد موضوعات مسجلة لهذا المقرر بعد.",
   "coursesLecturesSectionTitle": "المحاضرات",
@@ -114,5 +118,86 @@
   },
   "lecturesChunkReadMore": "قراءة المزيد",
   "lecturesChunkReadLess": "عرض أقل",
-  "lecturesTopicSheetClose": "إغلاق"
+  "lecturesTopicSheetClose": "إغلاق",
+  "masteryTitle": "مستوى إتقان الموضوعات",
+  "masteryEmptyTitle": "لم تبدأ أي اختبارات بعد",
+  "masteryEmptySubtitle": "أكمل اختبارًا قصيرًا في أحد موضوعات المقرر ليظهر تقدير إتقانك هنا.",
+  "masterySummaryCard": "تم تقييم {assessed} من أصل {total} موضوعات",
+  "@masterySummaryCard": {
+    "placeholders": {
+      "assessed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "masteryNotStartedLabel": "لم يبدأ بعد",
+  "masteryPercentLabel": "{percent}%",
+  "@masteryPercentLabel": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "masteryTopicFallback": "موضوع #{topicId}",
+  "@masteryTopicFallback": {
+    "placeholders": {
+      "topicId": {
+        "type": "int"
+      }
+    }
+  },
+  "readinessTitle": "الاستعداد للامتحان",
+  "readinessSelectTopicsHeading": "نطاق موضوعات الامتحان",
+  "readinessSelectTopicsHint": "اختر موضوعًا واحدًا على الأقل لحساب درجة استعدادك للامتحان.",
+  "readinessNoTopicsEmpty": "لا توجد موضوعات متاحة لحساب الاستعداد في هذا المقرر.",
+  "readinessScoreLabel": "تقدير الاستعداد",
+  "readinessUnassessedLabel": "لم يتم تقييم الموضوعات المختارة بعد",
+  "readinessCoverageLabel": "تغطية التقييم: {assessed} من {total} ({percent}%)",
+  "@readinessCoverageLabel": {
+    "placeholders": {
+      "assessed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "studyPlanTitle": "خطة المذاكرة الذكية",
+  "studyPlanEmptyTitle": "لا توجد خطة مذاكرة بعد",
+  "studyPlanEmptySubtitle": "تُبنى خطة المذاكرة وتُحدَّث تلقائيًا بعد كل محاولة اختبار لتحديد أولوياتك.",
+  "studyPlanTotalMinutesCard": "إجمالي وقت المذاكرة المقترح: {minutes} دقيقة",
+  "@studyPlanTotalMinutesCard": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "studyPlanActionAssess": "تقييم مبدئي",
+  "studyPlanActionPractice": "تدريب مكثف",
+  "studyPlanActionReview": "مراجعة سريعة",
+  "studyPlanMinutesBadge": "{minutes} دقيقة",
+  "@studyPlanMinutesBadge": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "studyPlanPriorityBadge": "أولوية #{position}",
+  "@studyPlanPriorityBadge": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -8,6 +8,9 @@ import 'package:study_coach/features/courses/presentation/course_detail_screen.d
 import 'package:study_coach/features/courses/presentation/courses_screen.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_detail_screen.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_upload_screen.dart';
+import 'package:study_coach/features/mastery/presentation/mastery_screen.dart';
+import 'package:study_coach/features/readiness/presentation/readiness_screen.dart';
+import 'package:study_coach/features/study_plan/presentation/study_plan_screen.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 abstract final class AppRoutes {
@@ -85,6 +88,42 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((ref) {
                     return const _NotFoundScreen();
                   }
                   return LectureUploadScreen(courseId: courseId);
+                },
+              ),
+              GoRoute(
+                path: 'mastery',
+                builder: (context, state) {
+                  final courseId = int.tryParse(
+                    state.pathParameters['courseId'] ?? '',
+                  );
+                  if (courseId == null || courseId <= 0) {
+                    return const _NotFoundScreen();
+                  }
+                  return MasteryScreen(courseId: courseId);
+                },
+              ),
+              GoRoute(
+                path: 'readiness',
+                builder: (context, state) {
+                  final courseId = int.tryParse(
+                    state.pathParameters['courseId'] ?? '',
+                  );
+                  if (courseId == null || courseId <= 0) {
+                    return const _NotFoundScreen();
+                  }
+                  return ReadinessScreen(courseId: courseId);
+                },
+              ),
+              GoRoute(
+                path: 'study-plan',
+                builder: (context, state) {
+                  final courseId = int.tryParse(
+                    state.pathParameters['courseId'] ?? '',
+                  );
+                  if (courseId == null || courseId <= 0) {
+                    return const _NotFoundScreen();
+                  }
+                  return StudyPlanScreen(courseId: courseId);
                 },
               ),
               GoRoute(

@@ -240,5 +240,38 @@ void main() {
       expect(mapped.kind, ApiErrorKind.network);
       expect(mapped.statusCode, isNull);
     });
+
+    test(
+      'serializes repeated query parameters as multi format for FastAPI',
+      () async {
+        final adapter = _FakeHttpClientAdapter((options, _) {
+          return _jsonResponse(<String, Object?>{
+            'score': 0.75,
+            'coverage': 1.0,
+            'assessed_topic_count': 2,
+            'topic_count': 2,
+          });
+        });
+
+        final client = ApiClient.fromConfig(
+          config: testConfig,
+          tokenReader: () => 'jwt-readiness',
+          httpClientAdapter: adapter,
+        );
+
+        final result = await client.getJson(
+          '/courses/2/readiness',
+          queryParameters: <String, Object?>{
+            'topic_ids': <int>[201, 204],
+          },
+        );
+
+        expect(result['score'], 0.75);
+        expect(
+          adapter.requests.single.uri.query,
+          'topic_ids=201&topic_ids=204',
+        );
+      },
+    );
   });
 }

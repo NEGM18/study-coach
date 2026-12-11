@@ -371,6 +371,30 @@ abstract class AppLocalizations {
   /// **'الانضمام إلى المقرر'**
   String get coursesJoinButton;
 
+  /// No description provided for @coursesProgressSectionTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'التقدم وخطة المذاكرة'**
+  String get coursesProgressSectionTitle;
+
+  /// No description provided for @coursesNavMastery.
+  ///
+  /// In ar, this message translates to:
+  /// **'إتقان الموضوعات'**
+  String get coursesNavMastery;
+
+  /// No description provided for @coursesNavReadiness.
+  ///
+  /// In ar, this message translates to:
+  /// **'الاستعداد للامتحان'**
+  String get coursesNavReadiness;
+
+  /// No description provided for @coursesNavStudyPlan.
+  ///
+  /// In ar, this message translates to:
+  /// **'خطة المذاكرة'**
+  String get coursesNavStudyPlan;
+
   /// No description provided for @coursesTopicsSectionTitle.
   ///
   /// In ar, this message translates to:
@@ -574,6 +598,144 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'إغلاق'**
   String get lecturesTopicSheetClose;
+
+  /// No description provided for @masteryTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'مستوى إتقان الموضوعات'**
+  String get masteryTitle;
+
+  /// No description provided for @masteryEmptyTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تبدأ أي اختبارات بعد'**
+  String get masteryEmptyTitle;
+
+  /// No description provided for @masteryEmptySubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'أكمل اختبارًا قصيرًا في أحد موضوعات المقرر ليظهر تقدير إتقانك هنا.'**
+  String get masteryEmptySubtitle;
+
+  /// No description provided for @masterySummaryCard.
+  ///
+  /// In ar, this message translates to:
+  /// **'تم تقييم {assessed} من أصل {total} موضوعات'**
+  String masterySummaryCard(int assessed, int total);
+
+  /// No description provided for @masteryNotStartedLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يبدأ بعد'**
+  String get masteryNotStartedLabel;
+
+  /// No description provided for @masteryPercentLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'{percent}%'**
+  String masteryPercentLabel(int percent);
+
+  /// No description provided for @masteryTopicFallback.
+  ///
+  /// In ar, this message translates to:
+  /// **'موضوع #{topicId}'**
+  String masteryTopicFallback(int topicId);
+
+  /// No description provided for @readinessTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'الاستعداد للامتحان'**
+  String get readinessTitle;
+
+  /// No description provided for @readinessSelectTopicsHeading.
+  ///
+  /// In ar, this message translates to:
+  /// **'نطاق موضوعات الامتحان'**
+  String get readinessSelectTopicsHeading;
+
+  /// No description provided for @readinessSelectTopicsHint.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر موضوعًا واحدًا على الأقل لحساب درجة استعدادك للامتحان.'**
+  String get readinessSelectTopicsHint;
+
+  /// No description provided for @readinessNoTopicsEmpty.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد موضوعات متاحة لحساب الاستعداد في هذا المقرر.'**
+  String get readinessNoTopicsEmpty;
+
+  /// No description provided for @readinessScoreLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'تقدير الاستعداد'**
+  String get readinessScoreLabel;
+
+  /// No description provided for @readinessUnassessedLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يتم تقييم الموضوعات المختارة بعد'**
+  String get readinessUnassessedLabel;
+
+  /// No description provided for @readinessCoverageLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'تغطية التقييم: {assessed} من {total} ({percent}%)'**
+  String readinessCoverageLabel(int assessed, int total, int percent);
+
+  /// No description provided for @studyPlanTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'خطة المذاكرة الذكية'**
+  String get studyPlanTitle;
+
+  /// No description provided for @studyPlanEmptyTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد خطة مذاكرة بعد'**
+  String get studyPlanEmptyTitle;
+
+  /// No description provided for @studyPlanEmptySubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'تُبنى خطة المذاكرة وتُحدَّث تلقائيًا بعد كل محاولة اختبار لتحديد أولوياتك.'**
+  String get studyPlanEmptySubtitle;
+
+  /// No description provided for @studyPlanTotalMinutesCard.
+  ///
+  /// In ar, this message translates to:
+  /// **'إجمالي وقت المذاكرة المقترح: {minutes} دقيقة'**
+  String studyPlanTotalMinutesCard(int minutes);
+
+  /// No description provided for @studyPlanActionAssess.
+  ///
+  /// In ar, this message translates to:
+  /// **'تقييم مبدئي'**
+  String get studyPlanActionAssess;
+
+  /// No description provided for @studyPlanActionPractice.
+  ///
+  /// In ar, this message translates to:
+  /// **'تدريب مكثف'**
+  String get studyPlanActionPractice;
+
+  /// No description provided for @studyPlanActionReview.
+  ///
+  /// In ar, this message translates to:
+  /// **'مراجعة سريعة'**
+  String get studyPlanActionReview;
+
+  /// No description provided for @studyPlanMinutesBadge.
+  ///
+  /// In ar, this message translates to:
+  /// **'{minutes} دقيقة'**
+  String studyPlanMinutesBadge(int minutes);
+
+  /// No description provided for @studyPlanPriorityBadge.
+  ///
+  /// In ar, this message translates to:
+  /// **'أولوية #{position}'**
+  String studyPlanPriorityBadge(int position);
 }
 
 class _AppLocalizationsDelegate

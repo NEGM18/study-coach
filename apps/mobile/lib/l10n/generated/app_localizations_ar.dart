@@ -159,6 +159,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get coursesJoinButton => 'الانضمام إلى المقرر';
 
   @override
+  String get coursesProgressSectionTitle => 'التقدم وخطة المذاكرة';
+
+  @override
+  String get coursesNavMastery => 'إتقان الموضوعات';
+
+  @override
+  String get coursesNavReadiness => 'الاستعداد للامتحان';
+
+  @override
+  String get coursesNavStudyPlan => 'خطة المذاكرة';
+
+  @override
   String get coursesTopicsSectionTitle => 'موضوعات المقرر';
 
   @override
@@ -271,4 +283,91 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get lecturesTopicSheetClose => 'إغلاق';
+
+  @override
+  String get masteryTitle => 'مستوى إتقان الموضوعات';
+
+  @override
+  String get masteryEmptyTitle => 'لم تبدأ أي اختبارات بعد';
+
+  @override
+  String get masteryEmptySubtitle =>
+      'أكمل اختبارًا قصيرًا في أحد موضوعات المقرر ليظهر تقدير إتقانك هنا.';
+
+  @override
+  String masterySummaryCard(int assessed, int total) {
+    return 'تم تقييم $assessed من أصل $total موضوعات';
+  }
+
+  @override
+  String get masteryNotStartedLabel => 'لم يبدأ بعد';
+
+  @override
+  String masteryPercentLabel(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String masteryTopicFallback(int topicId) {
+    return 'موضوع #$topicId';
+  }
+
+  @override
+  String get readinessTitle => 'الاستعداد للامتحان';
+
+  @override
+  String get readinessSelectTopicsHeading => 'نطاق موضوعات الامتحان';
+
+  @override
+  String get readinessSelectTopicsHint =>
+      'اختر موضوعًا واحدًا على الأقل لحساب درجة استعدادك للامتحان.';
+
+  @override
+  String get readinessNoTopicsEmpty =>
+      'لا توجد موضوعات متاحة لحساب الاستعداد في هذا المقرر.';
+
+  @override
+  String get readinessScoreLabel => 'تقدير الاستعداد';
+
+  @override
+  String get readinessUnassessedLabel => 'لم يتم تقييم الموضوعات المختارة بعد';
+
+  @override
+  String readinessCoverageLabel(int assessed, int total, int percent) {
+    return 'تغطية التقييم: $assessed من $total ($percent%)';
+  }
+
+  @override
+  String get studyPlanTitle => 'خطة المذاكرة الذكية';
+
+  @override
+  String get studyPlanEmptyTitle => 'لا توجد خطة مذاكرة بعد';
+
+  @override
+  String get studyPlanEmptySubtitle =>
+      'تُبنى خطة المذاكرة وتُحدَّث تلقائيًا بعد كل محاولة اختبار لتحديد أولوياتك.';
+
+  @override
+  String studyPlanTotalMinutesCard(int minutes) {
+    return 'إجمالي وقت المذاكرة المقترح: $minutes دقيقة';
+  }
+
+  @override
+  String get studyPlanActionAssess => 'تقييم مبدئي';
+
+  @override
+  String get studyPlanActionPractice => 'تدريب مكثف';
+
+  @override
+  String get studyPlanActionReview => 'مراجعة سريعة';
+
+  @override
+  String studyPlanMinutesBadge(int minutes) {
+    return '$minutes دقيقة';
+  }
+
+  @override
+  String studyPlanPriorityBadge(int position) {
+    return 'أولوية #$position';
+  }
 }

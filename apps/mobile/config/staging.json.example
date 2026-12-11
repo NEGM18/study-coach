@@ -1,0 +1,6 @@
+{
+  "FLAVOR": "staging",
+  "API_BASE_URL": "https://study-coach-api-staging.up.railway.app/api/v1",
+  "SUPABASE_URL": "",
+  "SUPABASE_ANON_KEY": ""
+}

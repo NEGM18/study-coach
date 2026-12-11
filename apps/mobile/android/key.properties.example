@@ -1,0 +1,5 @@
+# Copy to apps/mobile/android/key.properties locally (gitignored - NEVER commit real values).
+storePassword=<keystore-password>
+keyPassword=<key-password>
+keyAlias=upload
+storeFile=../../upload-keystore.jks

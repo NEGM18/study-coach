@@ -40,6 +40,7 @@ class ApiClient {
         connectTimeout: const Duration(seconds: 15),
         receiveTimeout: const Duration(seconds: 30),
         sendTimeout: const Duration(seconds: 60),
+        listFormat: ListFormat.multi,
         headers: const <String, Object?>{'Accept': 'application/json'},
       ),
     );

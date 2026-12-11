@@ -74,6 +74,39 @@ class CourseDetailScreen extends ConsumerWidget {
                 padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 96),
                 children: <Widget>[
                   Text(
+                    l10n.coursesProgressSectionTitle,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: <Widget>[
+                      FilledButton.tonalIcon(
+                        key: const Key('course_nav_mastery_button'),
+                        onPressed: () =>
+                            context.push('/courses/$courseId/mastery'),
+                        icon: const Icon(Icons.bar_chart_rounded),
+                        label: Text(l10n.coursesNavMastery),
+                      ),
+                      FilledButton.tonalIcon(
+                        key: const Key('course_nav_readiness_button'),
+                        onPressed: () =>
+                            context.push('/courses/$courseId/readiness'),
+                        icon: const Icon(Icons.verified_outlined),
+                        label: Text(l10n.coursesNavReadiness),
+                      ),
+                      FilledButton.tonalIcon(
+                        key: const Key('course_nav_study_plan_button'),
+                        onPressed: () =>
+                            context.push('/courses/$courseId/study-plan'),
+                        icon: const Icon(Icons.event_note_outlined),
+                        label: Text(l10n.coursesNavStudyPlan),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
                     l10n.coursesTopicsSectionTitle,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),

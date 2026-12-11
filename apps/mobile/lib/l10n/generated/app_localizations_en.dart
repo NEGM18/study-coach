@@ -95,4 +95,187 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get routerBackHomeButton => 'Back to home';
+
+  @override
+  String get authWelcomeHeading => 'Start Your Smart Study Journey';
+
+  @override
+  String get authWelcomeSubtitle =>
+      'Log in or create an account to access your courses and lectures.';
+
+  @override
+  String get authLoginTab => 'Log in';
+
+  @override
+  String get authSignUpTab => 'Sign up';
+
+  @override
+  String get authEmailLabel => 'Email address';
+
+  @override
+  String get authPasswordLabel => 'Password';
+
+  @override
+  String get authEmailRequiredError => 'Email address is required.';
+
+  @override
+  String get authEmailInvalidError => 'Please enter a valid email address.';
+
+  @override
+  String get authPasswordTooShortError =>
+      'Password must be at least 8 characters.';
+
+  @override
+  String get authLoginButton => 'Log in';
+
+  @override
+  String get authSignUpButton => 'Create account';
+
+  @override
+  String get authInvalidCredentialsError =>
+      'Invalid credentials. Check your email and password.';
+
+  @override
+  String get authEmailInUseError => 'This email address is already in use.';
+
+  @override
+  String get authSignOutTooltip => 'Log out';
+
+  @override
+  String get coursesTitle => 'Courses';
+
+  @override
+  String get coursesEmptyTitle => 'No courses available yet';
+
+  @override
+  String get coursesEmptySubtitle =>
+      'Seeded courses will appear here once configured.';
+
+  @override
+  String get coursesJoinTitle => 'Join this course';
+
+  @override
+  String get coursesJoinSubtitle =>
+      'Enroll in this course to view syllabus topics, upload lectures, and track progress.';
+
+  @override
+  String get coursesJoinButton => 'Join course';
+
+  @override
+  String get coursesTopicsSectionTitle => 'Course Topics';
+
+  @override
+  String get coursesTopicsEmpty =>
+      'No syllabus topics registered for this course yet.';
+
+  @override
+  String get coursesLecturesSectionTitle => 'Lectures';
+
+  @override
+  String get coursesLecturesEmpty =>
+      'No lectures uploaded for this course yet.';
+
+  @override
+  String get coursesUploadLectureButton => 'Upload lecture';
+
+  @override
+  String get lecturesUploadTitle => 'Upload New Lecture';
+
+  @override
+  String get lecturesTitleLabel => 'Lecture title';
+
+  @override
+  String get lecturesTitleRequiredError => 'Please enter a lecture title.';
+
+  @override
+  String get lecturesPickFileButton => 'Choose file (PDF, slides, or audio)';
+
+  @override
+  String get lecturesNoFileSelectedError =>
+      'Please select a lecture file first.';
+
+  @override
+  String lecturesSelectedFileLabel(String fileName) {
+    return 'Selected file: $fileName';
+  }
+
+  @override
+  String get lecturesSupportedFormatsHint =>
+      'Supported formats: PDF, PPT, PPTX, M4A, MP3, FLAC, WAV, AAC (up to 50 MB).';
+
+  @override
+  String get lecturesSubmitUploadButton => 'Upload and process';
+
+  @override
+  String lecturesUploadingProgress(int percent) {
+    return 'Uploading file... $percent%';
+  }
+
+  @override
+  String get lecturesStatusPending => 'Queued';
+
+  @override
+  String get lecturesStatusProcessing => 'Processing';
+
+  @override
+  String get lecturesStatusDone => 'Ready';
+
+  @override
+  String get lecturesStatusFailed => 'Failed';
+
+  @override
+  String get lecturesSourcePdf => 'PDF document';
+
+  @override
+  String get lecturesSourceSlides => 'Presentation slides';
+
+  @override
+  String get lecturesSourceAudio => 'Audio recording';
+
+  @override
+  String get lecturesProcessingCardTitle => 'Lecture Processing Status';
+
+  @override
+  String get lecturesProcessingPendingBody =>
+      'Your lecture is queued and waiting for the worker to start...';
+
+  @override
+  String get lecturesProcessingRunningBody =>
+      'The worker is extracting text and tagging chunks with syllabus topics...';
+
+  @override
+  String get lecturesProcessingFailedBody =>
+      'Processing failed for this lecture. Check the file and try uploading again.';
+
+  @override
+  String get lecturesRefreshStatusButton => 'Refresh status';
+
+  @override
+  String get lecturesChunksSectionTitle => 'Topic-Tagged Chunks';
+
+  @override
+  String get lecturesChunksEmpty =>
+      'No extracted chunks found for this lecture.';
+
+  @override
+  String get lecturesChunkUntagged => 'Untagged';
+
+  @override
+  String lecturesChunkSlideLabel(int slideNo) {
+    return 'Slide $slideNo';
+  }
+
+  @override
+  String lecturesChunkConfidenceLabel(int percent) {
+    return 'Confidence $percent%';
+  }
+
+  @override
+  String get lecturesChunkReadMore => 'Read more';
+
+  @override
+  String get lecturesChunkReadLess => 'Show less';
+
+  @override
+  String get lecturesTopicSheetClose => 'Close';
 }

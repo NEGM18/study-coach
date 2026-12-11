@@ -32,5 +32,87 @@
   "homeApiEmptyConfig": "لم يتم ضبط عنوان الخادم بعد.",
   "homeCheckConnectionButton": "فحص الاتصال",
   "routerNotFoundTitle": "الصفحة غير موجودة",
-  "routerBackHomeButton": "العودة إلى الرئيسية"
+  "routerBackHomeButton": "العودة إلى الرئيسية",
+  "authWelcomeHeading": "ابدأ رحلة مذاكرتك الذكية",
+  "authWelcomeSubtitle": "سجّل الدخول أو أنشئ حسابًا جديدًا للوصول إلى مقرراتك ومحاضراتك.",
+  "authLoginTab": "تسجيل الدخول",
+  "authSignUpTab": "إنشاء حساب",
+  "authEmailLabel": "البريد الإلكتروني",
+  "authPasswordLabel": "كلمة المرور",
+  "authEmailRequiredError": "البريد الإلكتروني مطلوب.",
+  "authEmailInvalidError": "يرجى إدخال بريد إلكتروني صحيح.",
+  "authPasswordTooShortError": "يجب ألا تقل كلمة المرور عن 8 أحرف.",
+  "authLoginButton": "دخول",
+  "authSignUpButton": "إنشاء الحساب",
+  "authInvalidCredentialsError": "بيانات الدخول غير صحيحة. تحقق من البريد وكلمة المرور.",
+  "authEmailInUseError": "هذا البريد الإلكتروني مستخدم بالفعل.",
+  "authSignOutTooltip": "تسجيل الخروج",
+  "coursesTitle": "المقررات الدراسية",
+  "coursesEmptyTitle": "لا توجد مقررات متاحة حاليًا",
+  "coursesEmptySubtitle": "ستظهر المقررات الدراسية هنا فور إضافتها.",
+  "coursesJoinTitle": "انضم إلى هذا المقرر",
+  "coursesJoinSubtitle": "انضم إلى المقرر لعرض موضوعات المنهج ورفع المحاضرات ومتابعة تقدمك.",
+  "coursesJoinButton": "الانضمام إلى المقرر",
+  "coursesTopicsSectionTitle": "موضوعات المقرر",
+  "coursesTopicsEmpty": "لا توجد موضوعات مسجلة لهذا المقرر بعد.",
+  "coursesLecturesSectionTitle": "المحاضرات",
+  "coursesLecturesEmpty": "لم يتم رفع أي محاضرات في هذا المقرر بعد.",
+  "coursesUploadLectureButton": "رفع محاضرة",
+  "lecturesUploadTitle": "رفع محاضرة جديدة",
+  "lecturesTitleLabel": "عنوان المحاضرة",
+  "lecturesTitleRequiredError": "يرجى إدخال عنوان المحاضرة.",
+  "lecturesPickFileButton": "اختيار ملف (PDF أو شرائح أو صوت)",
+  "lecturesNoFileSelectedError": "يرجى اختيار ملف المحاضرة أولًا.",
+  "lecturesSelectedFileLabel": "الملف المختار: {fileName}",
+  "@lecturesSelectedFileLabel": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "lecturesSupportedFormatsHint": "الصيغ المدعومة: PDF, PPT, PPTX, M4A, MP3, FLAC, WAV, AAC (بحد أقصى 50 ميجابايت).",
+  "lecturesSubmitUploadButton": "بدء الرفع والمعالجة",
+  "lecturesUploadingProgress": "جارٍ رفع الملف... {percent}%",
+  "@lecturesUploadingProgress": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "lecturesStatusPending": "في قائمة الانتظار",
+  "lecturesStatusProcessing": "جارٍ المعالجة",
+  "lecturesStatusDone": "جاهزة",
+  "lecturesStatusFailed": "فشلت المعالجة",
+  "lecturesSourcePdf": "ملف PDF",
+  "lecturesSourceSlides": "شرائح عرض",
+  "lecturesSourceAudio": "تسجيل صوتي",
+  "lecturesProcessingCardTitle": "حالة معالجة المحاضرة",
+  "lecturesProcessingPendingBody": "تم استلام المحاضرة وفي انتظار بدء المعالجة في الخادم...",
+  "lecturesProcessingRunningBody": "يقوم الخادم الآن باستخراج النص وتصنيف المقاطع حسب موضوعات المقرر...",
+  "lecturesProcessingFailedBody": "تعذرت معالجة هذه المحاضرة. يرجى التحقق من الملف والمحاولة مجددًا.",
+  "lecturesRefreshStatusButton": "تحديث الحالة",
+  "lecturesChunksSectionTitle": "مقاطع المحاضرة المصنفة بالموضوعات",
+  "lecturesChunksEmpty": "لا توجد مقاطع نصية مستخرجة لهذه المحاضرة.",
+  "lecturesChunkUntagged": "غير مصنف",
+  "lecturesChunkSlideLabel": "شريحة {slideNo}",
+  "@lecturesChunkSlideLabel": {
+    "placeholders": {
+      "slideNo": {
+        "type": "int"
+      }
+    }
+  },
+  "lecturesChunkConfidenceLabel": "ثقة التصنيف {percent}%",
+  "@lecturesChunkConfidenceLabel": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "lecturesChunkReadMore": "قراءة المزيد",
+  "lecturesChunkReadLess": "عرض أقل",
+  "lecturesTopicSheetClose": "إغلاق"
 }

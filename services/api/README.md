@@ -36,6 +36,13 @@ concurrent uploads.
 counts. The database grades the answer and queues a mastery job in the same
 transaction as the attempt.
 
+`POST /api/v1/courses/{course_id}/join` enrolls the signed-in student in the
+course (`role = "student"` under Row Level Security) and is idempotent if the
+student is already enrolled. `GET /api/v1/courses/{course_id}/lectures` lists
+the course's lectures in reverse chronological order without exposing private
+storage paths. `GET /api/v1/lectures/{lecture_id}/chunks` returns the
+topic-tagged chunks for an accessible lecture.
+
 `GET /api/v1/lectures/{lecture_id}/summary` returns the stored summary with
 source chunk IDs. It returns 404 until a summary is available.
 `GET /api/v1/lectures/{lecture_id}/questions` returns the lecture's question

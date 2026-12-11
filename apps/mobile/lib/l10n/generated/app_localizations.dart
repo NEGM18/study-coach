@@ -250,6 +250,330 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'العودة إلى الرئيسية'**
   String get routerBackHomeButton;
+
+  /// No description provided for @authWelcomeHeading.
+  ///
+  /// In ar, this message translates to:
+  /// **'ابدأ رحلة مذاكرتك الذكية'**
+  String get authWelcomeHeading;
+
+  /// No description provided for @authWelcomeSubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'سجّل الدخول أو أنشئ حسابًا جديدًا للوصول إلى مقرراتك ومحاضراتك.'**
+  String get authWelcomeSubtitle;
+
+  /// No description provided for @authLoginTab.
+  ///
+  /// In ar, this message translates to:
+  /// **'تسجيل الدخول'**
+  String get authLoginTab;
+
+  /// No description provided for @authSignUpTab.
+  ///
+  /// In ar, this message translates to:
+  /// **'إنشاء حساب'**
+  String get authSignUpTab;
+
+  /// No description provided for @authEmailLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'البريد الإلكتروني'**
+  String get authEmailLabel;
+
+  /// No description provided for @authPasswordLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'كلمة المرور'**
+  String get authPasswordLabel;
+
+  /// No description provided for @authEmailRequiredError.
+  ///
+  /// In ar, this message translates to:
+  /// **'البريد الإلكتروني مطلوب.'**
+  String get authEmailRequiredError;
+
+  /// No description provided for @authEmailInvalidError.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرجى إدخال بريد إلكتروني صحيح.'**
+  String get authEmailInvalidError;
+
+  /// No description provided for @authPasswordTooShortError.
+  ///
+  /// In ar, this message translates to:
+  /// **'يجب ألا تقل كلمة المرور عن 8 أحرف.'**
+  String get authPasswordTooShortError;
+
+  /// No description provided for @authLoginButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'دخول'**
+  String get authLoginButton;
+
+  /// No description provided for @authSignUpButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'إنشاء الحساب'**
+  String get authSignUpButton;
+
+  /// No description provided for @authInvalidCredentialsError.
+  ///
+  /// In ar, this message translates to:
+  /// **'بيانات الدخول غير صحيحة. تحقق من البريد وكلمة المرور.'**
+  String get authInvalidCredentialsError;
+
+  /// No description provided for @authEmailInUseError.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا البريد الإلكتروني مستخدم بالفعل.'**
+  String get authEmailInUseError;
+
+  /// No description provided for @authSignOutTooltip.
+  ///
+  /// In ar, this message translates to:
+  /// **'تسجيل الخروج'**
+  String get authSignOutTooltip;
+
+  /// No description provided for @coursesTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'المقررات الدراسية'**
+  String get coursesTitle;
+
+  /// No description provided for @coursesEmptyTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد مقررات متاحة حاليًا'**
+  String get coursesEmptyTitle;
+
+  /// No description provided for @coursesEmptySubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'ستظهر المقررات الدراسية هنا فور إضافتها.'**
+  String get coursesEmptySubtitle;
+
+  /// No description provided for @coursesJoinTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'انضم إلى هذا المقرر'**
+  String get coursesJoinTitle;
+
+  /// No description provided for @coursesJoinSubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'انضم إلى المقرر لعرض موضوعات المنهج ورفع المحاضرات ومتابعة تقدمك.'**
+  String get coursesJoinSubtitle;
+
+  /// No description provided for @coursesJoinButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'الانضمام إلى المقرر'**
+  String get coursesJoinButton;
+
+  /// No description provided for @coursesTopicsSectionTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'موضوعات المقرر'**
+  String get coursesTopicsSectionTitle;
+
+  /// No description provided for @coursesTopicsEmpty.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد موضوعات مسجلة لهذا المقرر بعد.'**
+  String get coursesTopicsEmpty;
+
+  /// No description provided for @coursesLecturesSectionTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'المحاضرات'**
+  String get coursesLecturesSectionTitle;
+
+  /// No description provided for @coursesLecturesEmpty.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يتم رفع أي محاضرات في هذا المقرر بعد.'**
+  String get coursesLecturesEmpty;
+
+  /// No description provided for @coursesUploadLectureButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'رفع محاضرة'**
+  String get coursesUploadLectureButton;
+
+  /// No description provided for @lecturesUploadTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'رفع محاضرة جديدة'**
+  String get lecturesUploadTitle;
+
+  /// No description provided for @lecturesTitleLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'عنوان المحاضرة'**
+  String get lecturesTitleLabel;
+
+  /// No description provided for @lecturesTitleRequiredError.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرجى إدخال عنوان المحاضرة.'**
+  String get lecturesTitleRequiredError;
+
+  /// No description provided for @lecturesPickFileButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختيار ملف (PDF أو شرائح أو صوت)'**
+  String get lecturesPickFileButton;
+
+  /// No description provided for @lecturesNoFileSelectedError.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرجى اختيار ملف المحاضرة أولًا.'**
+  String get lecturesNoFileSelectedError;
+
+  /// No description provided for @lecturesSelectedFileLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'الملف المختار: {fileName}'**
+  String lecturesSelectedFileLabel(String fileName);
+
+  /// No description provided for @lecturesSupportedFormatsHint.
+  ///
+  /// In ar, this message translates to:
+  /// **'الصيغ المدعومة: PDF, PPT, PPTX, M4A, MP3, FLAC, WAV, AAC (بحد أقصى 50 ميجابايت).'**
+  String get lecturesSupportedFormatsHint;
+
+  /// No description provided for @lecturesSubmitUploadButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'بدء الرفع والمعالجة'**
+  String get lecturesSubmitUploadButton;
+
+  /// No description provided for @lecturesUploadingProgress.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ رفع الملف... {percent}%'**
+  String lecturesUploadingProgress(int percent);
+
+  /// No description provided for @lecturesStatusPending.
+  ///
+  /// In ar, this message translates to:
+  /// **'في قائمة الانتظار'**
+  String get lecturesStatusPending;
+
+  /// No description provided for @lecturesStatusProcessing.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ المعالجة'**
+  String get lecturesStatusProcessing;
+
+  /// No description provided for @lecturesStatusDone.
+  ///
+  /// In ar, this message translates to:
+  /// **'جاهزة'**
+  String get lecturesStatusDone;
+
+  /// No description provided for @lecturesStatusFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'فشلت المعالجة'**
+  String get lecturesStatusFailed;
+
+  /// No description provided for @lecturesSourcePdf.
+  ///
+  /// In ar, this message translates to:
+  /// **'ملف PDF'**
+  String get lecturesSourcePdf;
+
+  /// No description provided for @lecturesSourceSlides.
+  ///
+  /// In ar, this message translates to:
+  /// **'شرائح عرض'**
+  String get lecturesSourceSlides;
+
+  /// No description provided for @lecturesSourceAudio.
+  ///
+  /// In ar, this message translates to:
+  /// **'تسجيل صوتي'**
+  String get lecturesSourceAudio;
+
+  /// No description provided for @lecturesProcessingCardTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'حالة معالجة المحاضرة'**
+  String get lecturesProcessingCardTitle;
+
+  /// No description provided for @lecturesProcessingPendingBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'تم استلام المحاضرة وفي انتظار بدء المعالجة في الخادم...'**
+  String get lecturesProcessingPendingBody;
+
+  /// No description provided for @lecturesProcessingRunningBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'يقوم الخادم الآن باستخراج النص وتصنيف المقاطع حسب موضوعات المقرر...'**
+  String get lecturesProcessingRunningBody;
+
+  /// No description provided for @lecturesProcessingFailedBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذرت معالجة هذه المحاضرة. يرجى التحقق من الملف والمحاولة مجددًا.'**
+  String get lecturesProcessingFailedBody;
+
+  /// No description provided for @lecturesRefreshStatusButton.
+  ///
+  /// In ar, this message translates to:
+  /// **'تحديث الحالة'**
+  String get lecturesRefreshStatusButton;
+
+  /// No description provided for @lecturesChunksSectionTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'مقاطع المحاضرة المصنفة بالموضوعات'**
+  String get lecturesChunksSectionTitle;
+
+  /// No description provided for @lecturesChunksEmpty.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد مقاطع نصية مستخرجة لهذه المحاضرة.'**
+  String get lecturesChunksEmpty;
+
+  /// No description provided for @lecturesChunkUntagged.
+  ///
+  /// In ar, this message translates to:
+  /// **'غير مصنف'**
+  String get lecturesChunkUntagged;
+
+  /// No description provided for @lecturesChunkSlideLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'شريحة {slideNo}'**
+  String lecturesChunkSlideLabel(int slideNo);
+
+  /// No description provided for @lecturesChunkConfidenceLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'ثقة التصنيف {percent}%'**
+  String lecturesChunkConfidenceLabel(int percent);
+
+  /// No description provided for @lecturesChunkReadMore.
+  ///
+  /// In ar, this message translates to:
+  /// **'قراءة المزيد'**
+  String get lecturesChunkReadMore;
+
+  /// No description provided for @lecturesChunkReadLess.
+  ///
+  /// In ar, this message translates to:
+  /// **'عرض أقل'**
+  String get lecturesChunkReadLess;
+
+  /// No description provided for @lecturesTopicSheetClose.
+  ///
+  /// In ar, this message translates to:
+  /// **'إغلاق'**
+  String get lecturesTopicSheetClose;
 }
 
 class _AppLocalizationsDelegate

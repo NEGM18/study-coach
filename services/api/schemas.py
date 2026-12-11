@@ -5,8 +5,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ml_core.schemas import StudyAction
+from ml_core.schemas import Lang, StudyAction
 
+CourseRole = Literal["student", "admin"]
 SourceType = Literal["audio", "slides", "pdf"]
 LectureStatus = Literal["pending", "processing", "done", "failed"]
 PositiveDbInt = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
@@ -24,6 +25,11 @@ class Course(BaseModel):
     name: str
     name_ar: str
     description: str
+
+
+class CourseMembership(BaseModel):
+    course_id: int
+    role: CourseRole
 
 
 class Topic(BaseModel):
@@ -46,6 +52,19 @@ class QueuedLecture(BaseModel):
     lecture_id: int
     job_id: int
     status: Literal["pending"]
+
+
+class LectureChunk(BaseModel):
+    chunk_id: str
+    course_id: int
+    lecture_id: int
+    text: str
+    slide_no: int | None = None
+    lang: Lang = "ar"
+    topic_id: int | None = None
+    topic_confidence: Fraction | None = None
+    start_s: float | None = None
+    end_s: float | None = None
 
 
 class QuizQuestion(BaseModel):

@@ -79,6 +79,24 @@ class Supabase:
             raise HTTPException(502, "Invalid response from backend")
         return rows
 
+    async def insert_ignore_duplicates(
+        self, table: str, token: str, row: dict[str, object], *, on_conflict: str
+    ) -> list[dict]:
+        response = await self.request(
+            "POST",
+            f"/rest/v1/{table}",
+            headers={
+                **self.user_headers(token),
+                "Prefer": "resolution=ignore-duplicates,return=representation",
+            },
+            params={"on_conflict": on_conflict},
+            json=row,
+        )
+        rows = self.payload(response)
+        if not isinstance(rows, list) or not all(isinstance(item, dict) for item in rows):
+            raise HTTPException(502, "Invalid response from backend")
+        return rows
+
     async def rpc(self, function: str, arguments: dict) -> dict:
         response = await self.request(
             "POST", f"/rest/v1/rpc/{function}", headers=self.server_headers, json=arguments

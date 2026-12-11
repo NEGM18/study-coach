@@ -52,6 +52,20 @@ class SupabaseStub:
                 "answer_index": 0,
             }
         ]
+        self.chunk_rows = [
+            {
+                "chunk_id": "l1_s001",
+                "course_id": 1,
+                "lecture_id": 1,
+                "text": "A process can be ready to run.",
+                "slide_no": 1,
+                "lang": "en",
+                "topic_id": 1,
+                "topic_confidence": 0.91,
+                "start_s": None,
+                "end_s": None,
+            }
+        ]
         self.plan_rows = [
             {
                 "user_id": USER_ID,
@@ -85,14 +99,27 @@ class SupabaseStub:
                 return httpx.Response(200, json=[])
             raise AssertionError(f"Unexpected privileged request: {request.method} {path}")
 
+        if path == "/rest/v1/course_members" and request.method == "POST":
+            assert request.headers["apikey"] == "anon"
+            assert request.headers["Authorization"] == AUTH["Authorization"]
+            self.is_member = True
+            body = json.loads(request.content)
+            return httpx.Response(201, json=[{"course_id": body["course_id"], "role": body["role"]}])
+
         assert request.method == "GET"
         assert request.headers["apikey"] == "anon"
         assert request.headers["Authorization"] == AUTH["Authorization"]
         rows = {
             "/rest/v1/courses": [
-                {"course_id": 1, "code": "INTRO", "name": "Intro", "name_ar": "", "description": ""}
+                row
+                for row in [
+                    {"course_id": 1, "code": "INTRO", "name": "Intro", "name_ar": "", "description": ""}
+                ]
+                if request.url.params.get("course_id") in (None, f"eq.{row['course_id']}")
             ],
-            "/rest/v1/course_members": [{"course_id": 1, "user_id": USER_ID}] if self.is_member else [],
+            "/rest/v1/course_members": [{"course_id": 1, "user_id": USER_ID, "role": "student"}]
+            if self.is_member and request.url.params.get("course_id") in (None, "eq.1")
+            else [],
             "/rest/v1/course_topics": [
                 row
                 for row in self.course_topics
@@ -112,6 +139,7 @@ class SupabaseStub:
             ]
             if self.has_lecture
             else [],
+            "/rest/v1/lecture_chunks": self.chunk_rows,
             "/rest/v1/lecture_summaries": self.summary_rows if self.has_lecture else [],
             "/rest/v1/quiz_questions": self.question_rows,
             "/rest/v1/topic_mastery": self.mastery_rows,
@@ -345,10 +373,13 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
     assert set(paths) == {
         f"{PREFIX}/health",
         f"{PREFIX}/courses",
+        f"{PREFIX}/courses/{{course_id}}/join",
+        f"{PREFIX}/courses/{{course_id}}/lectures",
         f"{PREFIX}/courses/{{course_id}}/topics",
         f"{PREFIX}/courses/{{course_id}}/readiness",
         f"{PREFIX}/lectures",
         f"{PREFIX}/lectures/{{lecture_id}}",
+        f"{PREFIX}/lectures/{{lecture_id}}/chunks",
         f"{PREFIX}/lectures/{{lecture_id}}/summary",
         f"{PREFIX}/lectures/{{lecture_id}}/questions",
         f"{PREFIX}/quiz-attempts",
@@ -399,7 +430,7 @@ def test_lecture_without_generated_content(client: TestClient, upstream: Supabas
     assert response.json() == []
 
 
-@pytest.mark.parametrize("resource", ["summary", "questions"])
+@pytest.mark.parametrize("resource", ["chunks", "summary", "questions"])
 def test_lecture_content_hides_inaccessible_lecture(
     client: TestClient, upstream: SupabaseStub, resource: str
 ) -> None:
@@ -411,7 +442,7 @@ def test_lecture_content_hides_inaccessible_lecture(
     assert not any(request.url.path == "/rest/v1/quiz_questions" for request in upstream.requests)
 
 
-@pytest.mark.parametrize("resource", ["summary", "questions"])
+@pytest.mark.parametrize("resource", ["chunks", "summary", "questions"])
 @pytest.mark.parametrize("lecture_id", ["0", "2147483648", "invalid"])
 def test_lecture_content_rejects_invalid_ids(
     client: TestClient, upstream: SupabaseStub, resource: str, lecture_id: str
@@ -468,9 +499,12 @@ def test_study_plan_rejects_invalid_course_id(client: TestClient, upstream: Supa
     ("method", "path"),
     [
         ("GET", "/courses"),
+        ("POST", "/courses/1/join"),
+        ("GET", "/courses/1/lectures"),
         ("GET", "/courses/1/topics"),
         ("GET", "/courses/1/readiness?topic_ids=1"),
         ("GET", "/lectures/1"),
+        ("GET", "/lectures/1/chunks"),
         ("GET", "/lectures/1/summary"),
         ("GET", "/lectures/1/questions"),
         ("GET", "/mastery?course_id=1"),
@@ -513,3 +547,56 @@ def test_unapproved_upload_never_reaches_storage(
 
     assert response.status_code == status
     assert all(not r.url.path.startswith(("/rest/v1/rpc/", "/storage/")) for r in upstream.requests)
+
+
+def test_join_course_enrolls_student_and_is_idempotent(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+
+    first = client.post(f"{PREFIX}/courses/1/join", headers=AUTH)
+    second = client.post(f"{PREFIX}/courses/1/join", headers=AUTH)
+
+    assert first.status_code == 200
+    assert first.json() == {"course_id": 1, "role": "student"}
+    assert second.status_code == 200
+    assert second.json() == {"course_id": 1, "role": "student"}
+    posts = [r for r in upstream.requests if r.method == "POST" and r.url.path == "/rest/v1/course_members"]
+    assert len(posts) == 1
+
+
+def test_join_unknown_course_returns_404(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+
+    response = client.post(f"{PREFIX}/courses/99/join", headers=AUTH)
+
+    assert response.status_code == 404
+
+
+def test_course_lectures_lists_visible_lectures_without_storage_path(
+    client: TestClient, upstream: SupabaseStub
+) -> None:
+    response = client.get(f"{PREFIX}/courses/1/lectures", headers=AUTH)
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 1
+    assert rows[0]["lecture_id"] == 1
+    assert "storage_path" not in rows[0]
+    assert upstream.requests[-1].url.params["order"] == "created_at.desc,lecture_id.desc"
+
+
+def test_course_lectures_requires_membership(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+
+    assert client.get(f"{PREFIX}/courses/1/lectures", headers=AUTH).status_code == 403
+
+
+def test_lecture_chunks_returns_topic_tagged_chunks(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/lectures/1/chunks", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == upstream.chunk_rows
+    query = upstream.requests[-1]
+    assert query.url.path == "/rest/v1/lecture_chunks"
+    assert query.url.params["lecture_id"] == "eq.1"
+    assert query.url.params["course_id"] == "eq.1"
+    assert query.url.params["order"] == "chunk_id"

@@ -21,6 +21,7 @@ from services.api.schemas import (
     ExamReadinessResult,
     Health,
     Lecture,
+    LectureChunk,
     Mastery,
     QueuedLecture,
     QuizAttemptRequest,
@@ -240,6 +241,33 @@ async def lecture(lecture_id: LecturePath, user: User) -> dict:
     if not rows:
         raise HTTPException(404, "Lecture not found")
     return rows[0]
+
+
+@router.get("/lectures", response_model=list[Lecture])
+async def course_lectures(course_id: CourseQuery, user: User) -> list[dict]:
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "lectures",
+        user.bearer_token,
+        select="lecture_id,course_id,title,source_type,status,created_at",
+        course_id=f"eq.{course_id}",
+        order="created_at.desc,lecture_id.desc",
+    )
+
+
+@router.get("/lectures/{lecture_id}/chunks", response_model=list[LectureChunk])
+async def lecture_chunks(lecture_id: LecturePath, user: User) -> list[dict]:
+    visible = await lecture(lecture_id, user)
+    course_id = visible["course_id"]
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "lecture_chunks",
+        user.bearer_token,
+        select="chunk_id,text,topic_id,start_s,end_s,slide_no",
+        lecture_id=f"eq.{lecture_id}",
+        course_id=f"eq.{course_id}",
+        order="slide_no.asc.nullslast,start_s.asc.nullslast,chunk_id",
+    )
 
 
 @router.get("/lectures/{lecture_id}/summary", response_model=LectureSummaryRow)

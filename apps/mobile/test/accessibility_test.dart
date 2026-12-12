@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/features/courses/presentation/library_screen.dart';
-import 'package:study_coach/l10n/generated/strings.dart';
+import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 import 'support/fake.dart';
 import 'support/flow.dart';
@@ -16,7 +16,7 @@ void main() {
       await tester.pumpWidget(fixture.app());
       await tester.pumpAndSettle();
       if (!ar) await tap(tester, find.byType(LanguageButton));
-      final t = Strings.of(tester.element(find.byType(Wordmark)));
+      final t = AppLocalizations.of(tester.element(find.byType(Wordmark)));
       await tap(tester, find.text(t.signup));
       await tester.enterText(find.byKey(const Key('email')), 'invalid');
       await tester.enterText(find.byKey(const Key('password')), 'weak');
@@ -56,7 +56,7 @@ void main() {
         await tester.pumpWidget(fixture.app(signedIn: true));
         await tester.pumpAndSettle();
         if (!ar) await tap(tester, find.byType(LanguageButton));
-        final t = Strings.of(tester.element(find.byType(Wordmark)));
+        final t = AppLocalizations.of(tester.element(find.byType(Wordmark)));
         await tap(tester, find.byType(CourseCover));
         await tap(tester, find.text(t.progress));
         expect(find.text(t.unrated), findsOneWidget);

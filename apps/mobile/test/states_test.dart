@@ -7,7 +7,7 @@ import 'package:study_coach/features/courses/data/courses.dart';
 import 'package:study_coach/features/courses/presentation/library_screen.dart';
 import 'package:study_coach/features/lectures/data/lectures.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
-import 'package:study_coach/l10n/generated/strings.dart';
+import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 import 'support/fake.dart';
 import 'support/flow.dart';
@@ -18,7 +18,7 @@ void main() {
     () async {
       final fake = Fixture()..problems['/lectures/5/summary'] = 404;
       final container = ProviderContainer.test(
-        overrides: [apiProvider.overrideWithValue(fake.api)],
+        overrides: [apiClientProvider.overrideWithValue(fake.api)],
       );
       expect((await container.read(coursesProvider.future)).first.courseId, 1);
       expect(await container.read(summaryProvider(5).future), isNull);
@@ -26,11 +26,11 @@ void main() {
   );
 
   for (final ar in [true, false]) {
-    Future<Strings> open(WidgetTester tester, Fixture fake) async {
+    Future<AppLocalizations> open(WidgetTester tester, Fixture fake) async {
       await tester.pumpWidget(fake.app(signedIn: true));
       await tester.pumpAndSettle();
       if (!ar) await tap(tester, find.byType(LanguageButton));
-      final t = Strings.of(tester.element(find.byType(Wordmark)));
+      final t = AppLocalizations.of(tester.element(find.byType(Wordmark)));
       await tap(tester, find.byType(CourseCover));
       return t;
     }

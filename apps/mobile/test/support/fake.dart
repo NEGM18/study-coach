@@ -47,9 +47,9 @@ class Fixture implements HttpClientAdapter {
   int? holdStatus;
   final uploadBytes = <int>[];
   late final api = ApiClient(
-    'https://example.invalid',
-    () => 'test-token',
-    adapter: this,
+    apiBaseUrl: 'https://example.invalid',
+    tokenGetter: () => 'test-token',
+    httpClientAdapter: this,
   );
   Widget app({bool signedIn = false}) {
     if (signedIn) session.userId = 'student';

@@ -1,16 +1,29 @@
-abstract final class AppConfig {
-  static const flavor = String.fromEnvironment('FLAVOR');
-  static const api = String.fromEnvironment('API_BASE_URL');
-  static const supabase = String.fromEnvironment('SUPABASE_URL');
-  static const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-  static String apiRoot(String base) {
-    final uri = base.replaceFirst(RegExp(r'/+$'), '');
-    return uri.endsWith('/api/v1') ? uri : '$uri/api/v1';
+class AppConfig {
+  const new({
+    required this.flavor,
+    required this.apiBaseUrl,
+    required this.supabaseUrl,
+    required this.supabaseAnonKey,
+  });
+
+  factory fromEnvironment() {
+    return const AppConfig(
+      flavor: String.fromEnvironment('FLAVOR'),
+      apiBaseUrl: String.fromEnvironment('API_BASE_URL'),
+      supabaseUrl: String.fromEnvironment('SUPABASE_URL'),
+      supabaseAnonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
+    );
   }
 
-  static bool get ready =>
-      [api, supabase].every((s) {
+  final String flavor;
+  final String apiBaseUrl;
+  final String supabaseUrl;
+  final String supabaseAnonKey;
+
+  bool get ready =>
+      [apiBaseUrl, supabaseUrl].every((s) {
         final uri = Uri.tryParse(s);
         return uri != null &&
             uri.host.isNotEmpty &&
@@ -23,6 +36,13 @@ abstract final class AppConfig {
                       '10.0.2.2',
                     ].contains(uri.host)));
       }) &&
-      anonKey.isNotEmpty &&
+      hasSupabaseConfig &&
       flavor.isNotEmpty;
+
+  bool get hasSupabaseConfig =>
+      supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;
 }
+
+final appConfigProvider = Provider<AppConfig>((ref) {
+  return AppConfig.fromEnvironment();
+});

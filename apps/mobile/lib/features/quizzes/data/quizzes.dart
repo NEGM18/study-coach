@@ -6,6 +6,6 @@ import 'package:study_coach/features/quizzes/domain/models.dart';
 final FutureProviderFamily<List<Question>, int> questionsProvider =
     FutureProvider.autoDispose.family<List<Question>, int>(
       (ref, id) => ref
-          .watch(apiProvider)
+          .watch(apiClientProvider)
           .list('/lectures/$id/questions', Question.fromJson),
     );

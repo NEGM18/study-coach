@@ -15,7 +15,7 @@ import 'package:study_coach/features/quizzes/presentation/quiz_screen.dart';
 int _id(GoRouterState state, [String name = 'course']) =>
     int.tryParse(state.pathParameters[name] ?? '') ?? 0;
 
-final Provider<GoRouter> routerProvider = Provider((ref) {
+final Provider<GoRouter> appRouterProvider = Provider((ref) {
   final auth = ref.watch(sessionProvider);
   final router = GoRouter(
     refreshListenable: auth,

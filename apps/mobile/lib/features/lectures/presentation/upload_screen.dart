@@ -19,7 +19,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   final title = TextEditingController();
   final form = GlobalKey<FormState>();
   late final upload = UploadController(
-    ref.read(apiProvider),
+    ref.read(apiClientProvider),
     ref.read(pickerProvider),
   );
   @override

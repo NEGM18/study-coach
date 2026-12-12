@@ -48,7 +48,10 @@ class _Quiz extends ConsumerStatefulWidget {
 }
 
 class _QuizState extends ConsumerState<_Quiz> {
-  late final quiz = QuizController(ref.read(apiProvider), widget.questions);
+  late final quiz = QuizController(
+    ref.read(apiClientProvider),
+    widget.questions,
+  );
   @override
   void dispose() {
     quiz.dispose();
@@ -92,11 +95,13 @@ class _QuizState extends ConsumerState<_Quiz> {
                       ),
                     if (quiz.error != null)
                       Notice(
-                        quiz.error!.status == 409
+                        quiz.error!.statusCode == 409
                             ? context.t.conflict
                             : context.t.unsaved,
                         icon: Icons.cloud_off_outlined,
-                        onRetry: quiz.error!.status == 409 ? null : quiz.send,
+                        onRetry: quiz.error!.statusCode == 409
+                            ? null
+                            : quiz.send,
                       ),
                   ],
                 ),

@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/features/courses/presentation/library_screen.dart';
-import 'package:study_coach/l10n/generated/strings.dart';
+import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 import 'fake.dart';
 
@@ -34,7 +34,7 @@ Future<void> exercise(
     Directionality.of(context),
     arabic ? TextDirection.rtl : TextDirection.ltr,
   );
-  final t = Strings.of(context);
+  final t = AppLocalizations.of(context);
   await capture?.call('login');
   await tester.enterText(
     find.byKey(const Key('email')),

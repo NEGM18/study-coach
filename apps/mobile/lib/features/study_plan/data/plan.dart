@@ -7,7 +7,7 @@ final FutureProviderFamily<List<Activity>, int> planProvider = FutureProvider
     .autoDispose
     .family<List<Activity>, int>((ref, id) async {
       final rows = await ref
-          .watch(apiProvider)
+          .watch(apiClientProvider)
           .list('/study-plan', Activity.fromJson, query: {'course_id': id});
       return rows..sort((a, b) => a.position.compareTo(b.position));
     });

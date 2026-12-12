@@ -139,3 +139,8 @@ ThemeData coachTheme(Brightness mode) {
     ),
   );
 }
+
+abstract final class AppTheme {
+  static ThemeData get light => coachTheme(Brightness.light);
+  static ThemeData get dark => coachTheme(Brightness.dark);
+}

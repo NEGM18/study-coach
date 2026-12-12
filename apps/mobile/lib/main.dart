@@ -9,19 +9,20 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!AppConfig.ready) {
+  final config = AppConfig.fromEnvironment();
+  if (!config.ready) {
     runApp(const SetupScreen());
     return;
   }
   await Supabase.initialize(
-    url: AppConfig.supabase,
-    publishableKey: AppConfig.anonKey,
+    url: config.supabaseUrl,
+    publishableKey: config.supabaseAnonKey,
     debug: false,
   );
   final session = SupabaseSession(Supabase.instance.client.auth);
   final api = ApiClient(
-    AppConfig.api,
-    () => session.token,
+    apiBaseUrl: config.apiBaseUrl,
+    tokenGetter: () => session.token,
     unauthorized: () => unawaited(session.signOut()),
   );
   runApp(StudyCoach(session: session, api: api));

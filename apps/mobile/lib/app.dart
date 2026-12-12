@@ -1,12 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/l10n/locale_provider.dart';
 import 'package:study_coach/core/network/api_client.dart';
 import 'package:study_coach/core/router/app_router.dart';
-import 'package:study_coach/core/theme/theme.dart';
+import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/features/auth/domain/session.dart';
-import 'package:study_coach/l10n/generated/strings.dart';
+import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 class StudyCoach extends StatelessWidget {
   const new({
@@ -24,24 +25,24 @@ class StudyCoach extends StatelessWidget {
     overrides: [
       ...overrides,
       sessionProvider.overrideWithValue(session),
-      apiProvider.overrideWithValue(api),
+      apiClientProvider.overrideWithValue(api),
     ],
-    child: const _App(),
+    child: const StudyCoachApp(),
   );
 }
 
-class _App extends ConsumerWidget {
-  const new();
+class StudyCoachApp extends ConsumerWidget {
+  const new({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
     debugShowCheckedModeBanner: false,
-    onGenerateTitle: (context) => Strings.of(context).app,
-    theme: coachTheme(Brightness.light),
-    darkTheme: coachTheme(Brightness.dark),
-    localizationsDelegates: Strings.localizationsDelegates,
-    supportedLocales: Strings.supportedLocales,
-    locale: ref.watch(languageProvider),
-    routerConfig: ref.watch(routerProvider),
+    onGenerateTitle: (context) => AppLocalizations.of(context).app,
+    theme: AppTheme.light,
+    darkTheme: AppTheme.dark,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: ref.watch(localeProvider),
+    routerConfig: ref.watch(appRouterProvider),
   );
 }
 
@@ -51,14 +52,14 @@ class SetupScreen extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     locale: const Locale('ar'),
-    localizationsDelegates: Strings.localizationsDelegates,
-    supportedLocales: Strings.supportedLocales,
-    theme: coachTheme(Brightness.light),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    theme: AppTheme.light,
     home: Scaffold(
       body: SafeArea(
         child: Center(
           child: Builder(
-            builder: (context) => Notice(Strings.of(context).config),
+            builder: (context) => Notice(AppLocalizations.of(context).config),
           ),
         ),
       ),

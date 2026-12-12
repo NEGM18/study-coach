@@ -6,7 +6,7 @@ import 'package:study_coach/features/readiness/domain/models.dart';
 final FutureProviderFamily<Map<int, double>, int> masteryProvider =
     FutureProvider.autoDispose.family<Map<int, double>, int>((ref, id) async {
       final rows = await ref
-          .watch(apiProvider)
+          .watch(apiClientProvider)
           .list('/mastery', Mastery.fromJson, query: {'course_id': id});
       return {for (final row in rows) row.topicId: row.mastery};
     });
@@ -18,8 +18,8 @@ final FutureProviderFamily<Readiness, Exam> readinessProvider = FutureProvider
     .family<Readiness, Exam>(
       (ref, exam) async => Readiness.fromJson(
         await ref
-            .watch(apiProvider)
-            .get(
+            .watch(apiClientProvider)
+            .getJson(
               '/courses/${exam.course}/readiness',
               query: {'topic_ids': exam.ids.split(',')},
             ),

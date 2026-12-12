@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/network/api_client.dart';
 import 'package:study_coach/features/quizzes/domain/models.dart';
 import 'package:study_coach/features/quizzes/domain/quiz.dart';
@@ -13,7 +12,7 @@ void main() {
 
   test('normalizes base URL and passes current JWT on every request', () async {
     expect(
-      AppConfig.apiRoot('https://example.org/api/v1/'),
+      normalizeApiBaseUrl('https://example.org/api/v1/'),
       'https://example.org/api/v1',
     );
     await fake.api.list('/courses', (row) => row);
@@ -26,12 +25,12 @@ void main() {
   test('typed failures do not expose the server response', () async {
     fake.problems['/courses'] = 403;
     await expectLater(
-      fake.api.get('/courses'),
-      throwsA(isA<ApiException>().having((e) => e.status, 'status', 403)),
+      fake.api.getJson('/courses'),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 403)),
     );
   });
   test('exam query repeats the topic parameter', () async {
-    await fake.api.get(
+    await fake.api.getJson(
       '/courses/1/readiness',
       query: {
         'topic_ids': ['1', '3'],
@@ -67,7 +66,7 @@ void main() {
     );
     addTearDown(quiz.dispose);
     await quiz.answer(1);
-    expect(quiz.error?.status, 409);
+    expect(quiz.error?.statusCode, 409);
     expect(quiz.grade, isNull);
     expect(fake.attempts, hasLength(1));
   });

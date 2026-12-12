@@ -51,14 +51,20 @@ class QuizController extends ChangeNotifier {
       if (!_alive) return;
       if (result.questionId != question.questionId ||
           result.attemptOrder != _body['attempt_order']) {
-        throw const ApiException();
+        throw const ApiException(
+          kind: ApiErrorKind.unknown,
+          message: 'Invalid grade',
+        );
       }
       grade = result.isCorrect;
       if (result.isCorrect) correct++;
     } on ApiException catch (e) {
       error = e;
     } on Object {
-      error = const ApiException();
+      error = const ApiException(
+        kind: ApiErrorKind.unknown,
+        message: 'Invalid grade',
+      );
     } finally {
       sending = false;
       if (_alive) notifyListeners();
@@ -67,11 +73,11 @@ class QuizController extends ChangeNotifier {
 
   Future<Grade> _submit() async {
     try {
-      return Grade.fromJson(await api.post('/quiz-attempts', _body));
+      return Grade.fromJson(await api.postJson('/quiz-attempts', _body));
     } on ApiException catch (e) {
       if (!e.network || !_alive) rethrow;
       // A lost response must not create a second record.
-      return Grade.fromJson(await api.post('/quiz-attempts', _body));
+      return Grade.fromJson(await api.postJson('/quiz-attempts', _body));
     }
   }
 

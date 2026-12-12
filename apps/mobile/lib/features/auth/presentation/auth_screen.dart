@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide Ink;
+import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/theme/illustration.dart';
-import 'package:study_coach/core/theme/theme.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/core/widgets/strings.dart';
 import 'package:study_coach/features/auth/domain/session.dart';

@@ -108,7 +108,7 @@ class UploadController extends ChangeNotifier {
       return cancel.isCancelled ? null : id;
     } on ApiException catch (e) {
       if (!cancel.isCancelled) {
-        error = switch (e.status) {
+        error = switch (e.statusCode) {
           413 => UploadError.size,
           415 => UploadError.unsupported,
           403 => UploadError.access,

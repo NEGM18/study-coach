@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Ink;
-import 'package:study_coach/core/theme/theme.dart';
+import 'package:study_coach/core/theme/app_theme.dart';
 
 /// Original line art in the same 200 × 150 coordinate system for every cover.
 class CoverArt extends StatelessWidget {

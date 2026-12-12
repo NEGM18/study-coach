@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/l10n/locale_provider.dart';
 import 'package:study_coach/core/network/api_client.dart';
 import 'package:study_coach/core/theme/illustration.dart';
 import 'package:study_coach/core/widgets/strings.dart';
@@ -23,19 +24,11 @@ class PageWidth extends StatelessWidget {
   );
 }
 
-class Language extends Notifier<Locale> {
-  @override
-  Locale build() => const Locale('ar');
-  void toggle() => state = Locale(state.languageCode == 'ar' ? 'en' : 'ar');
-}
-
-final languageProvider = NotifierProvider<Language, Locale>(Language.new);
-
 class LanguageButton extends ConsumerWidget {
   const new({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) => TextButton.icon(
-    onPressed: ref.read(languageProvider.notifier).toggle,
+    onPressed: ref.read(localeProvider.notifier).toggleLocale,
     icon: const Icon(Icons.language_rounded, size: 19),
     label: Text(context.t.language),
   );
@@ -68,8 +61,8 @@ String failureText(BuildContext context, Object error) {
   final t = context.t;
   return switch (error) {
     ApiException(network: true) => t.offline,
-    ApiException(status: 403) => t.access,
-    ApiException(status: 404) => t.missing,
+    ApiException(statusCode: 403) => t.access,
+    ApiException(statusCode: 404) => t.missing,
     _ => t.failed,
   };
 }

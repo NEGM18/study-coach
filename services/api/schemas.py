@@ -42,6 +42,15 @@ class Lecture(BaseModel):
     created_at: datetime
 
 
+class LectureChunk(BaseModel):
+    chunk_id: str
+    text: str
+    topic_id: int | None
+    start_s: float | None
+    end_s: float | None
+    slide_no: int | None
+
+
 class QueuedLecture(BaseModel):
     lecture_id: int
     job_id: int

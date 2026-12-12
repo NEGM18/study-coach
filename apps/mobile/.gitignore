@@ -43,9 +43,12 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/.kotlin/
 
 # Widget Preview related
 .widget_preview/
 
-# Generated localizations
-/lib/l10n/generated/
+# Generated from ARB and Freezed sources.
+lib/l10n/generated/
+*.freezed.dart
+*.g.dart

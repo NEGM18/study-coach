@@ -1,18 +1,71 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:study_coach/core/l10n/locale_provider.dart';
-import 'package:study_coach/l10n/generated/app_localizations.dart';
+import 'package:study_coach/core/widgets/shared.dart';
+import 'package:study_coach/core/widgets/strings.dart';
+import 'package:study_coach/features/auth/domain/session.dart';
+import 'package:study_coach/features/auth/presentation/auth_screen.dart';
+import 'package:study_coach/features/courses/data/courses.dart';
+import 'package:study_coach/features/courses/presentation/course_screen.dart';
+import 'package:study_coach/features/courses/presentation/library_screen.dart';
+import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
+import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
+import 'package:study_coach/features/quizzes/presentation/quiz_screen.dart';
 
-const String homeRoutePath = '/';
+int _id(GoRouterState state, [String name = 'course']) =>
+    int.tryParse(state.pathParameters[name] ?? '') ?? 0;
 
-final appRouterProvider = Provider<GoRouter>((ref) {
+final Provider<GoRouter> appRouterProvider = Provider((ref) {
+  final auth = ref.watch(sessionProvider);
   final router = GoRouter(
-    initialLocation: homeRoutePath,
-    routes: <RouteBase>[
+    refreshListenable: auth,
+    redirect: (_, state) {
+      if (auth.userId == null) {
+        return state.matchedLocation == '/sign-in' ? null : '/sign-in';
+      }
+      if (state.matchedLocation == '/sign-in' ||
+          state.pathParameters.values.any((s) => (int.tryParse(s) ?? 0) < 1)) {
+        return '/';
+      }
+      return null;
+    },
+    errorBuilder: (context, _) => Scaffold(
+      body: Center(
+        child: TextButton(
+          onPressed: () => context.go('/'),
+          child: Text(context.t.courses),
+        ),
+      ),
+    ),
+    routes: [
+      GoRoute(path: '/sign-in', builder: (_, _) => const AuthScreen()),
       GoRoute(
-        path: homeRoutePath,
-        builder: (context, state) => const HomePlaceholderScreen(),
+        path: '/',
+        builder: (_, _) => const LibraryScreen(),
+        routes: [
+          GoRoute(
+            path: 'courses/:course',
+            builder: (_, s) =>
+                CourseScreen(_id(s), switch (s.uri.queryParameters['tab']) {
+                  '1' => 1,
+                  '2' => 2,
+                  _ => 0,
+                }, afterQuiz: s.uri.queryParameters['refresh'] == 'quiz'),
+            routes: [
+              GoRoute(path: 'upload', builder: (_, s) => UploadScreen(_id(s))),
+              GoRoute(
+                path: 'lectures/:id',
+                builder: (_, s) => _LectureRoute(_id(s), _id(s, 'id')),
+                routes: [
+                  GoRoute(
+                    path: 'quiz',
+                    builder: (_, s) => QuizScreen(_id(s), _id(s, 'id')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
       ),
     ],
   );
@@ -20,73 +73,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
-class HomePlaceholderScreen extends ConsumerWidget {
-  const new({super.key});
-
-  static const Key languageSwitchButtonKey = ValueKey<String>(
-    'home_language_switch_button',
-  );
-
+class _LectureRoute extends ConsumerWidget {
+  const new(this.course, this.id);
+  final int course;
+  final int id;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-
+    final provider = topicsProvider(course);
+    final topics = ref.watch(provider);
+    if (topics.hasValue) return LectureScreen(course, id, topics.requireValue);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.appTitle),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: TextButton.icon(
-              key: languageSwitchButtonKey,
-              onPressed: () => ref.read(localeProvider.notifier).toggleLocale(),
-              icon: const Icon(Icons.language),
-              label: Text(l10n.switchLanguageButton),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Align(
-          alignment: AlignmentDirectional.center,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Icon(
-                        Icons.school_outlined,
-                        size: 48,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        l10n.homePlaceholderTitle,
-                        style: theme.textTheme.headlineSmall,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        l10n.homePlaceholderSubtitle,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+      appBar: AppBar(),
+      body: DataView(
+        topics,
+        (_) => const SizedBox.shrink(),
+        () => ref.invalidate(provider),
       ),
     );
   }

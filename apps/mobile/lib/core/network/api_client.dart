@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 export 'package:study_coach/core/network/api_exception.dart';
 
+typedef Json = Map<String, dynamic>;
+
 typedef AccessTokenGetter = FutureOr<String?> Function();
 
 String normalizeApiBaseUrl(String apiBaseUrl) {
@@ -28,6 +30,7 @@ class ApiClient {
   new({
     required String apiBaseUrl,
     this.tokenGetter,
+    void Function()? unauthorized,
     Dio? dio,
     HttpClientAdapter? httpClientAdapter,
   }) : _dio =
@@ -37,7 +40,9 @@ class ApiClient {
                baseUrl: normalizeApiBaseUrl(apiBaseUrl),
                connectTimeout: const Duration(seconds: 15),
                receiveTimeout: const Duration(seconds: 30),
-               sendTimeout: const Duration(seconds: 30),
+               sendTimeout: const Duration(minutes: 4),
+               followRedirects: false,
+               listFormat: ListFormat.multi,
                headers: <String, Object?>{
                  Headers.acceptHeader: Headers.jsonContentType,
                },
@@ -61,6 +66,15 @@ class ApiClient {
           }
           handler.next(options);
         },
+        onError: (error, handler) async {
+          if (unauthorized != null &&
+              error.response?.statusCode == 401 &&
+              error.requestOptions.headers['Authorization'] ==
+                  'Bearer ${await tokenGetter?.call()}') {
+            unauthorized();
+          }
+          handler.next(error);
+        },
       ),
     );
   }
@@ -69,6 +83,46 @@ class ApiClient {
   final AccessTokenGetter? tokenGetter;
 
   String get baseUrl => _dio.options.baseUrl;
+
+  void close() => _dio.close(force: true);
+
+  Future<List<T>> list<T>(
+    String path,
+    T Function(Json) decode, {
+    Json? query,
+  }) async {
+    final result = await get<List<dynamic>>(path, queryParameters: query);
+    return result.data!.cast<Json>().map(decode).toList();
+  }
+
+  Future<Json> getJson(String path, {Json? query}) async =>
+      (await get<Json>(path, queryParameters: query)).data!;
+  Future<Json> postJson(String path, Json body) async =>
+      (await post<Json>(path, data: body)).data!;
+
+  Future<int> upload({
+    required Stream<List<int>> bytes,
+    required int length,
+    required String mime,
+    required Json query,
+    required void Function(int, int) progress,
+    required CancelToken cancel,
+  }) async {
+    final response = await _guard(
+      () => _dio.post<Json>(
+        '/lectures',
+        data: bytes,
+        queryParameters: query,
+        cancelToken: cancel,
+        onSendProgress: progress,
+        options: Options(
+          contentType: mime,
+          headers: {Headers.contentLengthHeader: length},
+        ),
+      ),
+    );
+    return response.data!['lecture_id'] as int;
+  }
 
   Future<Response<T>> get<T>(
     String path, {

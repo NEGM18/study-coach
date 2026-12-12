@@ -29,11 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    val releaseEnv = listOf(
+        "ANDROID_KEYSTORE_PATH", "ANDROID_STORE_PASSWORD",
+        "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"
+    ).associateWith { System.getenv(it).orEmpty() }
+    val hasSigning = releaseEnv.values.any { it.isNotBlank() }
+    if (hasSigning) {
+        require(releaseEnv.values.all { it.isNotBlank() }) {
+            "All four Android signing variables must be supplied together."
+        }
+        signingConfigs.create("staging") {
+            storeFile = file(releaseEnv.getValue("ANDROID_KEYSTORE_PATH"))
+            storePassword = releaseEnv.getValue("ANDROID_STORE_PASSWORD")
+            keyAlias = releaseEnv.getValue("ANDROID_KEY_ALIAS")
+            keyPassword = releaseEnv.getValue("ANDROID_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasSigning) "staging" else "debug")
         }
     }
 }

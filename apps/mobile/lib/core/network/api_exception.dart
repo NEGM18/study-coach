@@ -67,6 +67,11 @@ class ApiException implements Exception {
   final Object? data;
   final Object? cause;
 
+  bool get network =>
+      kind == ApiErrorKind.timeout ||
+      (kind == ApiErrorKind.connection &&
+          cause is DioException &&
+          (cause! as DioException).type == DioExceptionType.connectionError);
   bool get isUnauthorized => statusCode == 401;
   bool get isNotFound => statusCode == 404;
   bool get isServerError => statusCode != null && statusCode! >= 500;

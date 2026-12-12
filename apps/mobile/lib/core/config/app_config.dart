@@ -22,6 +22,23 @@ class AppConfig {
   final String supabaseUrl;
   final String supabaseAnonKey;
 
+  bool get ready =>
+      [apiBaseUrl, supabaseUrl].every((s) {
+        final uri = Uri.tryParse(s);
+        return uri != null &&
+            uri.host.isNotEmpty &&
+            (uri.scheme == 'https' ||
+                (flavor == 'dev' &&
+                    uri.scheme == 'http' &&
+                    const [
+                      'localhost',
+                      '127.0.0.1',
+                      '10.0.2.2',
+                    ].contains(uri.host)));
+      }) &&
+      hasSupabaseConfig &&
+      flavor.isNotEmpty;
+
   bool get hasSupabaseConfig =>
       supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;
 }

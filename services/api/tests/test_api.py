@@ -112,6 +112,17 @@ class SupabaseStub:
             ]
             if self.has_lecture
             else [],
+            "/rest/v1/lecture_chunks": [
+                {
+                    "chunk_id": "c001",
+                    "text": "Intro",
+                    "topic_id": 1,
+                    "start_s": 0.0,
+                    "end_s": 3.5,
+                    "slide_no": None,
+                    "topic_confidence": 0.9,
+                }
+            ],
             "/rest/v1/lecture_summaries": self.summary_rows if self.has_lecture else [],
             "/rest/v1/quiz_questions": self.question_rows,
             "/rest/v1/topic_mastery": self.mastery_rows,
@@ -349,6 +360,7 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
         f"{PREFIX}/courses/{{course_id}}/readiness",
         f"{PREFIX}/lectures",
         f"{PREFIX}/lectures/{{lecture_id}}",
+        f"{PREFIX}/lectures/{{lecture_id}}/chunks",
         f"{PREFIX}/lectures/{{lecture_id}}/summary",
         f"{PREFIX}/lectures/{{lecture_id}}/questions",
         f"{PREFIX}/quiz-attempts",
@@ -513,3 +525,37 @@ def test_unapproved_upload_never_reaches_storage(
 
     assert response.status_code == status
     assert all(not r.url.path.startswith(("/rest/v1/rpc/", "/storage/")) for r in upstream.requests)
+
+
+def test_chunk_scope_and_output(client: TestClient, upstream: SupabaseStub) -> None:
+    result = client.get(f"{PREFIX}/lectures/1/chunks", headers=AUTH)
+    assert result.status_code == 200
+    assert result.json() == [
+        {"chunk_id": "c001", "text": "Intro", "topic_id": 1, "start_s": 0.0, "end_s": 3.5, "slide_no": None}
+    ]
+    params = upstream.requests[-1].url.params
+    assert params["lecture_id"] == "eq.1"
+    assert params["course_id"] == "eq.1"
+    assert params["order"].endswith("chunk_id")
+
+
+def test_list_lectures_for_course(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/lectures?course_id=1", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()[0]["lecture_id"] == 1
+    assert "storage_path" not in response.json()[0]
+    assert upstream.requests[-1].url.params["course_id"] == "eq.1"
+
+
+@pytest.mark.parametrize("route", ["/lectures/1/chunks", "/lectures?course_id=1"])
+def test_lecture_member_access(client: TestClient, upstream: SupabaseStub, route: str) -> None:
+    assert client.get(PREFIX + route).status_code == 401
+    upstream.is_member = False
+    assert client.get(PREFIX + route, headers=AUTH).status_code == 403
+    assert upstream.requests[-1].url.path == "/rest/v1/course_members"
+
+
+def test_missing_lecture_has_no_chunks(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.has_lecture = False
+    assert client.get(f"{PREFIX}/lectures/42/chunks", headers=AUTH).status_code == 404
+    assert upstream.requests[-1].url.path == "/rest/v1/lectures"

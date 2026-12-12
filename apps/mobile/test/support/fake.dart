@@ -15,7 +15,7 @@ class FakeSession extends Session {
   @override
   String? userId;
   @override
-  String get name => 'Student';
+  String get name => 'Amr';
   @override
   Future<void> signIn(String email, String password) async {
     if (problem != null) throw problem!;
@@ -44,6 +44,7 @@ class Fixture implements HttpClientAdapter {
   int networkFailures = 0;
   int statusCount = 0;
   bool uploaded = false;
+  bool previousSession = false;
   String file = 'Queues.pdf';
   int length = 3;
   int? holdStatus;
@@ -96,7 +97,7 @@ class Fixture implements HttpClientAdapter {
         );
       }
     }
-    if (holdStatus != null) {
+    if (holdStatus != null && options.path == '/courses') {
       await Future<void>.delayed(Duration(milliseconds: holdStatus!));
     }
     if (problems.containsKey(options.path)) {
@@ -123,7 +124,7 @@ class Fixture implements HttpClientAdapter {
     'created_at': '2026-12-12T08:00:00Z',
   };
   Object data(RequestOptions options) {
-    final done = attempts.isNotEmpty;
+    final done = attempts.isNotEmpty || previousSession;
     return switch (options.path) {
       '/courses' => [
         for (final (i, c) in [
@@ -144,7 +145,25 @@ class Fixture implements HttpClientAdapter {
         for (final (i, name) in ['Queues', 'Stacks', 'Linked lists'].indexed)
           {'topic_id': i + 1, 'name': name, 'description': 'Core concepts'},
       ],
-      '/lectures' => [if (uploaded) lecture('done')],
+      '/lectures' => [
+        if (uploaded) lecture('done'),
+        if (previousSession) ...[
+          {...lecture('done'), 'title': 'Stacks and queues', 'lecture_id': 4},
+          {
+            ...lecture('done'),
+            'title': 'Linked lists',
+            'lecture_id': 3,
+            'source_type': 'audio',
+            'created_at': '2026-12-09T11:00:00Z',
+          },
+          {
+            ...lecture('done'),
+            'title': 'Introduction to arrays',
+            'lecture_id': 2,
+            'created_at': '2026-12-04T10:00:00Z',
+          },
+        ],
+      ],
       '/lectures/5' => lecture(
         states[(statusCount++).clamp(0, states.length - 1)],
       ),

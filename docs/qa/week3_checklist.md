@@ -1,6 +1,6 @@
 # Week 3 mobile QA
 
-Study Coach 0.3.0+1 • Android 11 (API 30, x86_64 emulator) • December 13, 2026 • Flutter 3.50.3
+Study Coach 0.3.0 • Android 11 (API 30, x86_64 emulator) • December 13, 2026 • Flutter 3.50.3
 
 ## How to reproduce
 
@@ -11,11 +11,18 @@ flutter test
 flutter test integration_test/app_flow_test.dart
 ```
 
-The Android test runs twice. It starts in Arabic and switches to English for the second run. It uses the actual Flutter UI, router, providers and HTTP client with a test adapter, a synthetic student and an injected file picker. Both runs work offline. Widget tests also render 13 screens per language in `build/previews/`.
+The Android test runs twice. It starts in Arabic and switches to English for the second run. It uses the actual Flutter UI, router, providers and HTTP client with a test adapter, a synthetic student and an injected file picker. Both runs work offline. Widget tests also render 14 screens per language in light and dark mode in `build/previews/`.
 
 For a live run, install the staging APK, sign in as a test student with one course and topics, and use only synthetic materials. Capture the empty plan and unassessed readiness first. Upload a PDF, wait for processing, read the tagged text and summary, then answer a question. Check the attempt count, score, topic coverage and plan after the worker finishes. Clean up the test account and its data.
 
-## Results
+## Redesigned Android build (0.3.0+2)
+
+- Static analysis, all 60 Flutter tests and both Android integration runs passed locally. The integration runs used sample data on an Android 11 emulator.
+- The staging APK used the debug signing fallback. Its v2 signature verified and it [opened in Arabic](week3/release-2-login.png) after installation. Live sign-in on this build, physical devices and iOS remain unverified.
+- The 56 widget captures cover 14 screens in Arabic and English in both themes. The [home screen](week3/release-2-home.png), [focus timer](week3/release-2-timer.png) and [readiness dial](week3/release-2-progress.png) show sample course data.
+- A full staging run still requires the course lecture list and tagged excerpt endpoints described below.
+
+## Original pilot results (0.3.0+1)
 
 - Formatting, static analysis, 38 Flutter tests, both Android integration runs and 67 API tests passed locally. GitHub Actions and its APK artifact remain unverified.
 - Live checks used a temporary student, a three-topic course and a one-page PDF about queues. The existing routes ran on staging. The course lecture list and tagged excerpts ran on the local API against the staging database. These two GET routes still need deployment before a complete hosted run.

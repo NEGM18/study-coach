@@ -23,7 +23,7 @@ Future<void> exercise(
   required bool arabic,
   Capture? capture,
 }) async {
-  final fake = Fixture();
+  final fake = Fixture()..previousSession = capture != null;
   await tester.pumpWidget(
     RepaintBoundary(key: const Key('preview'), child: fake.app()),
   );
@@ -84,6 +84,10 @@ Future<void> exercise(
   await tap(tester, find.byKey(const Key('view-plan')));
   expect(find.text(t.review), findsOneWidget);
   await capture?.call('plan');
+  await tap(tester, find.text(t.focusStart));
+  expect(find.text(t.focusPause), findsOneWidget);
+  await capture?.call('timer');
+  await tap(tester, find.text(t.focusClose));
   await tap(tester, find.text(t.progress));
   expect(find.text('67%'), findsWidgets);
   await capture?.call('progress');

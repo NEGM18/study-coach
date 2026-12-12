@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 abstract final class Ink {
-  static const navy = Color(0xff17274b);
-  static const blue = Color(0xff294edb);
+  static const navy = Color(0xff16234c);
+  static const blue = Color(0xff414eeb);
   static const sky = Color(0xffdceaff);
-  static const sun = Color(0xffffd75b);
+  static const sun = Color(0xffffcd56);
   static const peach = Color(0xffff986f);
   static const mint = Color(0xff9ae4cd);
   static const purple = Color(0xffb8a9ff);
@@ -19,8 +19,9 @@ abstract final class Ink {
 
 ThemeData coachTheme(Brightness mode) {
   final dark = mode == Brightness.dark;
-  final surface = dark ? const Color(0xff11192d) : Colors.white;
+  final surface = dark ? const Color(0xff192340) : Colors.white;
   final ink = dark ? const Color(0xfff5f7ff) : Ink.navy;
+  final canvas = dark ? const Color(0xff0f162d) : const Color(0xfff6f7fc);
   final scheme = ColorScheme.fromSeed(seedColor: Ink.blue, brightness: mode)
       .copyWith(
         primary: dark ? const Color(0xffb6c6ff) : Ink.blue,
@@ -30,16 +31,16 @@ ThemeData coachTheme(Brightness mode) {
         onSurface: ink,
         onSurfaceVariant: dark
             ? const Color(0xffbac4dc)
-            : const Color(0xff52617b),
+            : const Color(0xff56617e),
         surfaceContainerLow: dark
             ? const Color(0xff1b2841)
-            : const Color(0xfff1f5fc),
+            : const Color(0xffedf0fa),
         surfaceContainerHighest: dark
             ? const Color(0xff283959)
-            : const Color(0xffe6edfe),
+            : const Color(0xffe6e9ff),
         outlineVariant: dark
             ? const Color(0xff3f5174)
-            : const Color(0xffdfe6f3),
+            : const Color(0xffe2e5f1),
       );
   const fallback = ['Alexandria'];
   final theme = ThemeData(
@@ -80,9 +81,9 @@ ThemeData coachTheme(Brightness mode) {
   const size = Size(48, 54);
   return theme.copyWith(
     textTheme: styles,
-    scaffoldBackgroundColor: surface,
+    scaffoldBackgroundColor: canvas,
     appBarTheme: AppBarThemeData(
-      backgroundColor: surface,
+      backgroundColor: canvas,
       foregroundColor: ink,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -92,11 +93,19 @@ ThemeData coachTheme(Brightness mode) {
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: scheme.surfaceContainerLow,
+      fillColor: surface,
+      contentPadding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 18,
+        vertical: 18,
+      ),
       errorMaxLines: 3,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: scheme.outlineVariant),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: scheme.outlineVariant),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
@@ -125,10 +134,25 @@ ThemeData coachTheme(Brightness mode) {
         textStyle: styles.labelLarge,
       ),
     ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
       indicatorColor: scheme.surfaceContainerHighest,
-      labelTextStyle: WidgetStatePropertyAll(styles.labelMedium),
+      height: 74,
+      elevation: 0,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => styles.labelMedium!.copyWith(
+          fontSize: 12,
+          color: s.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+        ),
+      ),
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(
           color: s.contains(WidgetState.selected)

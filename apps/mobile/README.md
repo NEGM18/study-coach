@@ -31,7 +31,7 @@ flutter test
 flutter test integration_test/app_flow_test.dart
 ```
 
-The final command requires a connected device or running emulator. It uses a fake HTTP adapter, account and file picker. It needs no credentials or network. Widget tests write bilingual, synthetic screenshots to `build/previews`. See [the QA checklist](../../docs/qa/week3_checklist.md) for live checks and their results.
+The final command requires a connected device or running emulator. It uses a fake HTTP adapter, account and file picker. It needs no credentials or network. Widget tests save 14 screens in Arabic and English for both themes to `build/previews` using sample data. See [the QA checklist](../../docs/qa/week3_checklist.md) for live checks and their results.
 
 ## Staging builds
 
@@ -47,7 +47,9 @@ The workflow decodes the keystore to a temporary file and provides `ANDROID_KEYS
 
 ## Design and code
 
-Course covers and the book mark are drawn in Flutter. Plus Jakarta Sans and Alexandria are bundled for offline Latin and Arabic text, with their SIL Open Font Licenses in `assets/fonts`. Use the semantic colors from the light and dark themes and directional layouts. Only the translated ARB sources and model definitions are versioned. Regenerate the localization and JSON files after editing those sources.
+The home screen remembers the last enrolled course on this device for each student. It offers a timed task from the plan, the latest ready lecture or a first upload. The focus timer uses a local deadline and makes no changes to grades.
+
+The original owl and course illustrations are bundled in the app. The book mark, orbit and readiness dial are drawn in Flutter. Plus Jakarta Sans and Alexandria are bundled for offline Latin and Arabic text, with their SIL Open Font Licenses in `assets/fonts`. Use the semantic colors from the light and dark themes and directional layouts. Only the translated ARB sources and model definitions are versioned. Regenerate the localization and JSON files after editing those sources.
 
 - `lib/core` contains the API client, configuration, routing, theme and shared widgets.
 - `lib/features` groups authentication, courses, lectures, quizzes, readiness and study plans.

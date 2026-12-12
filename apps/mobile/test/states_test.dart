@@ -92,6 +92,10 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       await tester.pumpAndSettle();
       expect(find.byType(CourseCover), findsWidgets);
+      // The course library next resolves the plan, then the most recent lecture.
+      await tester.pumpAndSettle();
+      final t = AppLocalizations.of(tester.element(find.byType(Wordmark)));
+      expect(find.text(t.addFirst), findsOneWidget);
     });
     testWidgets('file type feedback $ar', (tester) async {
       final fake = Fixture()..file = 'bad.exe';

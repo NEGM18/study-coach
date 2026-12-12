@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/core/widgets/strings.dart';
 import 'package:study_coach/features/courses/data/courses.dart';
+import 'package:study_coach/features/courses/data/focus.dart';
 import 'package:study_coach/features/courses/domain/models.dart';
 import 'package:study_coach/features/courses/presentation/library_screen.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_list.dart';
@@ -18,36 +19,62 @@ class CourseScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.t;
+    final courses = ref.watch(coursesProvider).value ?? const <Course>[];
+    final active = courses.where((c) => c.courseId == id).firstOrNull;
     return Scaffold(
       appBar: AppBar(
-        title: Text(t.courses),
+        titleSpacing: 0,
+        title: active == null
+            ? Text(t.courses)
+            : PopupMenuButton<Course>(
+                tooltip: t.switchCourse,
+                initialValue: active,
+                onSelected: (course) {
+                  if (course.courseId == id) return;
+                  ref
+                      .read(courseFocusProvider.notifier)
+                      .remember(course.courseId);
+                  context.go('/courses/${course.courseId}?tab=$page');
+                },
+                itemBuilder: (context) => [
+                  for (final course in courses)
+                    PopupMenuItem(
+                      value: course,
+                      child: Text(courseName(context, course)),
+                    ),
+                ],
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          active.code,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                      const Icon(Icons.expand_more_rounded, size: 19),
+                    ],
+                  ),
+                ),
+              ),
         actions: const [LanguageButton(), SizedBox(width: 8)],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: page,
-        onDestinationSelected: (n) => context.go('/courses/$id?tab=$n'),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.auto_stories_outlined),
-            label: t.course,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.insights_rounded),
-            label: t.progress,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.event_note_outlined),
-            label: t.plan,
-          ),
-        ],
-      ),
+      bottomNavigationBar: StudyNavigation(id: id, page: page),
       body: PageWidth(
         DataView(
           ref.watch(topicsProvider(id)),
           (topics) => switch (page) {
-            1 => ProgressScreen(id, topics),
-            2 => PlanScreen(id, topics, afterQuiz: afterQuiz),
-            _ => CourseContents(id, topics),
+            1 => ProgressScreen(id, topics, key: ValueKey(id)),
+            2 => PlanScreen(
+              id,
+              topics,
+              afterQuiz: afterQuiz,
+              key: ValueKey((id, afterQuiz)),
+            ),
+            _ => CourseContents(id, topics, key: ValueKey(id)),
           },
           () => ref.invalidate(topicsProvider(id)),
         ),

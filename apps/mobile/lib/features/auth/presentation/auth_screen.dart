@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart' hide Ink;
-import 'package:study_coach/core/theme/app_theme.dart';
-import 'package:study_coach/core/theme/illustration.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/theme/coach_art.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/core/widgets/strings.dart';
 import 'package:study_coach/features/auth/domain/session.dart';
@@ -48,70 +47,87 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         builder: (context, _) => AutofillGroup(
           child: Form(
             key: form,
-            child: ListView(
+            child: SingleChildScrollView(
               padding: gutters,
-              children: [
-                if (MediaQuery.sizeOf(context).height >= 620 &&
-                    !controller.registering) ...[
-                  Container(
-                    height: 164,
-                    alignment: AlignmentDirectional.center,
-                    decoration: BoxDecoration(
-                      color: Ink.sky,
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                    child: const CoverArt(0, width: 214),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (MediaQuery.sizeOf(context).height >= 590)
+                    _WelcomeArt(small: controller.registering),
+                  Text(
+                    controller.registering
+                        ? context.t.signup
+                        : context.t.welcome,
+                    textAlign: TextAlign.center,
+                    style: context.fonts.headlineLarge,
                   ),
+                  const SizedBox(height: 6),
+                  Text(
+                    controller.registering
+                        ? context.t.registerHint
+                        : context.t.loginHint,
+                    textAlign: TextAlign.center,
+                    style: context.fonts.bodyMedium?.copyWith(
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  ...fields(context),
+                  if (controller.problem != null || controller.sent)
+                    message(context),
                   const SizedBox(height: 24),
-                ],
-                Heading(
-                  controller.registering ? context.t.signup : context.t.welcome,
-                ),
-                ...fields(context),
-                if (controller.problem != null || controller.sent)
-                  message(context),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('submit-auth'),
-                  onPressed: controller.busy ? null : submit,
-                  child: controller.busy
-                      ? const SizedBox.square(
-                          dimension: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(
-                          controller.registering
-                              ? context.t.signup
-                              : context.t.signin,
-                        ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      controller.registering
-                          ? context.t.hasAccount
-                          : context.t.newHere,
-                    ),
-                    TextButton(
-                      onPressed: controller.busy
-                          ? null
-                          : () {
-                              form.currentState?.reset();
-                              password.clear();
-                              controller.toggle();
-                            },
-                      child: Text(
+                  FilledButton(
+                    key: const Key('submit-auth'),
+                    onPressed: controller.busy ? null : submit,
+                    child: controller.busy
+                        ? const SizedBox.square(
+                            dimension: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  controller.registering
+                                      ? context.t.signup
+                                      : context.t.signin,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Icon(Icons.arrow_forward_rounded, size: 20),
+                            ],
+                          ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
                         controller.registering
-                            ? context.t.signin
-                            : context.t.signup,
+                            ? context.t.hasAccount
+                            : context.t.newHere,
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                      TextButton(
+                        onPressed: controller.busy
+                            ? null
+                            : () {
+                                form.currentState?.reset();
+                                password.clear();
+                                controller.toggle();
+                              },
+                        child: Text(
+                          controller.registering
+                              ? context.t.signin
+                              : context.t.signup,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -207,6 +223,35 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 ? context.colors.secondary
                 : context.colors.error,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomeArt extends StatelessWidget {
+  const new({required this.small});
+  final bool small;
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    final extent = (height * (small ? .18 : .29)).clamp(108.0, 260.0);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 20),
+      child: SizedBox(
+        height: extent,
+        child: Stack(
+          alignment: AlignmentDirectional.center,
+          children: [
+            const Positioned.fill(child: Orbit()),
+            TweenAnimationBuilder<double>(
+              duration: context.motion(520),
+              curve: Curves.easeOutCubic,
+              tween: Tween(begin: .92, end: 1),
+              builder: (_, v, child) => Transform.scale(scale: v, child: child),
+              child: CoachArt(size: extent * .92),
+            ),
+          ],
         ),
       ),
     );

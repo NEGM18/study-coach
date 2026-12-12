@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide Ink;
 import 'package:study_coach/core/theme/app_theme.dart';
@@ -22,6 +24,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
       .take(100)
       .map((t) => t.topicId)
       .toSet();
+
   Future<void> choose() async {
     final selection = await showModalBottomSheet<Set<int>>(
       context: context,
@@ -58,20 +61,49 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
         children: [
           Heading(t.readiness),
           DataView(ref.watch(score), _Score.new, () => ref.invalidate(score)),
-          TextButton.icon(
-            onPressed: choose,
-            label: Text(t.scope),
-            icon: const Icon(Icons.tune_rounded),
+          const SizedBox(height: 20),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(
+                t.mastery,
+                style: context.fonts.titleLarge?.copyWith(fontSize: 19),
+              ),
+              TextButton.icon(
+                onPressed: choose,
+                style: TextButton.styleFrom(
+                  textStyle: context.fonts.titleSmall,
+                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+                ),
+                label: Text(t.scope),
+                icon: const Icon(Icons.tune_rounded, size: 19),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Text(t.mastery, style: context.fonts.titleLarge),
+          const SizedBox(height: 8),
           DataView(
             ref.watch(mastery),
-            (rows) => Column(
-              children: [
-                for (final topic in widget.topics)
-                  bar(context, topic.name, rows[topic.topicId]),
-              ],
+            (rows) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: context.colors.surface,
+                border: Border.all(color: context.colors.outlineVariant),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 18,
+                  vertical: 4,
+                ),
+                child: Column(
+                  children: [
+                    for (final topic in widget.topics)
+                      if (selected.contains(topic.topicId))
+                        _TopicMeter(topic.name, rows[topic.topicId]),
+                  ],
+                ),
+              ),
             ),
             () => ref.invalidate(mastery),
           ),
@@ -79,35 +111,58 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen> {
       ),
     );
   }
+}
 
-  Widget bar(BuildContext context, String name, double? value) => Padding(
-    padding: const EdgeInsetsDirectional.only(top: 20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 12,
+class _TopicMeter extends StatelessWidget {
+  const new(this.name, this.value);
+  final String name;
+  final double? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = value;
+    final color = context.colors;
+    final label = amount == null ? context.t.notStarted : _pct(amount);
+    return Semantics(
+      label: name,
+      value: label,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(name, style: context.fonts.titleMedium),
-            Text(
-              value == null ? context.t.notStarted : _pct(value),
-              style: context.fonts.labelLarge,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              children: [
+                Text(name, style: context.fonts.titleMedium),
+                Text(
+                  label,
+                  style: amount == null
+                      ? context.fonts.bodySmall?.copyWith(
+                          color: color.onSurfaceVariant,
+                        )
+                      : context.fonts.titleMedium?.copyWith(
+                          color: color.primary,
+                        ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            LinearProgressIndicator(
+              minHeight: 7,
+              borderRadius: BorderRadius.circular(8),
+              value: amount ?? 0,
+              color: color.primary,
+              backgroundColor: color.surfaceContainerHighest,
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        LinearProgressIndicator(
-          minHeight: 8,
-          borderRadius: BorderRadius.circular(8),
-          value: value ?? 0,
-          color: context.colors.secondary,
-          backgroundColor: context.colors.surfaceContainerHighest,
-          semanticsLabel: name,
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class _Score extends StatelessWidget {
@@ -118,67 +173,176 @@ class _Score extends StatelessWidget {
     final t = context.t;
     final score = result.score;
     return Container(
-      padding: const EdgeInsetsDirectional.all(24),
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 22, 20, 18),
       decoration: BoxDecoration(
-        color: Ink.navy,
-        borderRadius: BorderRadius.circular(24),
+        gradient: RadialGradient(
+          center: AlignmentDirectional.topEnd,
+          radius: 1.25,
+          colors: [Color.lerp(Ink.navy, Ink.blue, .46)!, Ink.navy],
+        ),
+        borderRadius: BorderRadius.circular(28),
       ),
       child: Column(
         children: [
-          if (score == null)
+          if (score == null) ...[
+            const Icon(Icons.speed_rounded, color: Ink.sun, size: 40),
+            const SizedBox(height: 12),
             Text(
               t.unrated,
               textAlign: TextAlign.center,
               style: context.fonts.titleMedium?.copyWith(color: Colors.white),
-            )
-          else
-            RepaintBoundary(
-              child: TweenAnimationBuilder<double>(
-                duration: context.motion(520),
-                tween: Tween(begin: 0, end: score),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) => SizedBox.square(
-                  dimension: 150,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      CircularProgressIndicator(
-                        value: value,
-                        strokeCap: StrokeCap.round,
-                        strokeWidth: 12,
-                        color: Ink.sun,
-                        backgroundColor: const Color(0xff40547f),
-                        semanticsLabel: t.readiness,
-                      ),
-                      Center(
-                        child: FittedBox(
-                          child: Text(
-                            _pct(score),
-                            style: context.fonts.headlineLarge?.copyWith(
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+            ),
+          ] else ...[
+            _Dial(score),
+            const SizedBox(height: 4),
+            ExcludeSemantics(
+              child: Text(
+                t.meanMastery,
+                textAlign: TextAlign.center,
+                style: context.fonts.labelLarge?.copyWith(color: Colors.white),
               ),
             ),
-          const SizedBox(height: 24),
-          Text(
-            '${t.coverage}  \u2066${_pct(result.coverage)}\u2069',
-            style: context.fonts.titleMedium?.copyWith(color: Ink.mint),
-          ),
-          Text(
-            '${t.assessed}  \u2066${result.assessedTopicCount} / ${result.topicCount}\u2069',
-            textAlign: TextAlign.center,
-            style: context.fonts.bodyMedium?.copyWith(color: Colors.white),
+          ],
+          const SizedBox(height: 20),
+          const Divider(color: Colors.white24),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 20,
+              runSpacing: 12,
+              alignment: WrapAlignment.spaceAround,
+              children: [
+                _Metric(t.coverage, _pct(result.coverage), Ink.mint),
+                _Metric(
+                  t.assessed,
+                  '${result.assessedTopicCount} / ${result.topicCount}',
+                  Colors.white,
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+class _Metric extends StatelessWidget {
+  const new(this.name, this.value, this.color);
+  final String name;
+  final String value;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        name,
+        textAlign: TextAlign.center,
+        style: context.fonts.bodySmall?.copyWith(color: Colors.white),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        value,
+        textDirection: TextDirection.ltr,
+        style: context.fonts.titleLarge?.copyWith(color: color),
+      ),
+    ],
+  );
+}
+
+class _Dial extends StatelessWidget {
+  const new(this.score);
+  final double score;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: context.t.meanMastery,
+    value: _pct(score),
+    excludeSemantics: true,
+    child: RepaintBoundary(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 254),
+        child: AspectRatio(
+          aspectRatio: 1.82,
+          child: TweenAnimationBuilder<double>(
+            duration: context.motion(650),
+            curve: Curves.easeOutCubic,
+            tween: Tween(begin: 0, end: score),
+            builder: (context, value, child) => CustomPaint(
+              painter: _DialPainter(value, Directionality.of(context)),
+              child: child,
+            ),
+            child: FractionallySizedBox(
+              alignment: Alignment.bottomCenter,
+              widthFactor: .62,
+              heightFactor: .53,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _pct(score),
+                  textDirection: TextDirection.ltr,
+                  style: context.fonts.headlineLarge?.copyWith(
+                    color: Colors.white,
+                    fontSize: 50,
+                    letterSpacing: -1.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// The arc sweeps from the reading edge, just like the topic bars below it.
+class _DialPainter extends CustomPainter {
+  const new(this.value, this.direction);
+  final double value;
+  final TextDirection direction;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2;
+    final center = Offset(r, r);
+    final start = direction == TextDirection.ltr ? math.pi : 0.0;
+    final sweep = direction == TextDirection.ltr ? math.pi : -math.pi;
+    final ring = Rect.fromCircle(center: center, radius: r * .885);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = r * .135
+      ..color = Colors.white.withValues(alpha: .16);
+    canvas.drawArc(ring, start, sweep, false, paint);
+    if (value > 0) {
+      canvas.drawArc(ring, start, sweep * value, false, paint..color = Ink.sun);
+    }
+    for (var i = 0; i <= 40; i++) {
+      final angle = start + sweep * i / 40;
+      final tick = i % 4 == 0;
+      paint
+        ..strokeWidth = tick ? 2 : 1
+        ..color = i / 40 <= value ? Ink.sun : Colors.white38;
+      canvas.drawLine(
+        center + Offset.fromDirection(angle, r * (tick ? .69 : .73)),
+        center + Offset.fromDirection(angle, r * .76),
+        paint,
+      );
+    }
+    final point =
+        center + Offset.fromDirection(start + sweep * value, ring.width / 2);
+    paint.style = PaintingStyle.fill;
+    canvas
+      ..drawCircle(point, r * .106, paint..color = Ink.sun)
+      ..drawCircle(point, r * .066, paint..color = Ink.navy)
+      ..drawCircle(point, r * .034, paint..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_DialPainter oldDelegate) =>
+      value != oldDelegate.value || direction != oldDelegate.direction;
 }
 
 class _Topics extends StatefulWidget {
@@ -192,18 +356,29 @@ class _Topics extends StatefulWidget {
 class _TopicsState extends State<_Topics> {
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
-    heightFactor: .8,
+    heightFactor: .88,
     child: Column(
       children: [
-        Heading(context.t.scope),
-        Text(context.t.pickLimit),
         Expanded(
           child: ListView.builder(
-            itemCount: widget.topics.length,
+            padding: gutters,
+            itemCount: widget.topics.length + 1,
             itemBuilder: (context, index) {
-              final topic = widget.topics[index];
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.t.scope, style: context.fonts.headlineMedium),
+                    const SizedBox(height: 8),
+                    Text(context.t.pickLimit, style: context.fonts.bodyMedium),
+                    const SizedBox(height: 16),
+                  ],
+                );
+              }
+              final topic = widget.topics[index - 1];
               final checked = widget.chosen.contains(topic.topicId);
               return CheckboxListTile(
+                contentPadding: EdgeInsetsDirectional.zero,
                 title: Text(topic.name),
                 value: checked,
                 onChanged: !checked && widget.chosen.length >= 100

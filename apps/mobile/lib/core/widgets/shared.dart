@@ -28,9 +28,18 @@ class LanguageButton extends ConsumerWidget {
   const new({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) => TextButton.icon(
+    style: TextButton.styleFrom(
+      textStyle: context.fonts.titleSmall,
+      foregroundColor: context.colors.onSurface,
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+    ),
     onPressed: ref.read(localeProvider.notifier).toggleLocale,
-    icon: const Icon(Icons.language_rounded, size: 19),
-    label: Text(context.t.language),
+    icon: const Icon(Icons.language_rounded, size: 18),
+    label: Text(
+      context.t.language,
+      maxLines: 1,
+      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.25),
+    ),
   );
 }
 
@@ -49,7 +58,10 @@ class Wordmark extends StatelessWidget {
             context.t.app,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: context.fonts.titleLarge?.copyWith(letterSpacing: -.9),
+            style: context.fonts.titleLarge?.copyWith(
+              letterSpacing: -.9,
+              fontSize: 20,
+            ),
           ),
         ),
       ],

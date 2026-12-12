@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/network/api_client.dart';
-import 'package:study_coach/core/theme/illustration.dart';
+import 'package:study_coach/core/theme/coach_art.dart';
 import 'package:study_coach/core/widgets/shared.dart';
 import 'package:study_coach/core/widgets/strings.dart';
 import 'package:study_coach/features/lectures/data/lectures.dart';
@@ -57,39 +57,96 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
             child: ListView(
               padding: gutters,
               children: [
+                Text(
+                  upload.file == null ? t.findLecture : t.fileReady,
+                  style: context.fonts.headlineMedium,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  t.uploadHint,
+                  style: context.fonts.bodyMedium?.copyWith(
+                    color: context.colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 24),
                 DecoratedBox(
                   decoration: BoxDecoration(
+                    color: context.colors.surface,
                     borderRadius: BorderRadius.circular(24),
-                    color: context.colors.surfaceContainerLow,
+                    border: Border.all(color: context.colors.outlineVariant),
                   ),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.all(20),
                     child: Column(
                       children: [
-                        const CoverArt(2, width: 160),
-                        const SizedBox(height: 12),
-                        if (upload.file != null)
-                          Text(
-                            upload.file!.name,
-                            style: context.fonts.titleMedium,
-                            textAlign: TextAlign.center,
+                        SizedBox(
+                          height: 144,
+                          child: Stack(
+                            alignment: AlignmentDirectional.center,
+                            children: [
+                              const Positioned.fill(child: Orbit()),
+                              const SubjectArt(1, size: 140),
+                              if (upload.file != null)
+                                Align(
+                                  alignment: const AlignmentDirectional(
+                                    .47,
+                                    .88,
+                                  ),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: context.colors.secondary,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: context.colors.surface,
+                                        width: 3,
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsetsDirectional.all(
+                                        5,
+                                      ),
+                                      child: Icon(
+                                        Icons.check_rounded,
+                                        size: 19,
+                                        color: context.colors.onSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                        Text(
-                          t.formats,
-                          style: context.fonts.bodyMedium,
-                          textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 16),
-                        OutlinedButton.icon(
-                          key: const Key('choose-file'),
-                          icon: const Icon(Icons.attach_file_rounded),
-                          onPressed: upload.busy || upload.picking
-                              ? null
-                              : choose,
-                          label: Text(
-                            upload.file == null ? t.choose : t.change,
+                        if (upload.file != null) ...[
+                          Text(
+                            upload.file!.name,
+                            textAlign: TextAlign.center,
+                            style: context.fonts.titleMedium,
                           ),
+                          const SizedBox(height: 4),
+                        ],
+                        Text(
+                          t.formats,
+                          style: context.fonts.bodySmall,
+                          textAlign: TextAlign.center,
                         ),
+                        const SizedBox(height: 18),
+                        if (upload.file == null)
+                          FilledButton.icon(
+                            key: const Key('choose-file'),
+                            onPressed: upload.picking ? null : choose,
+                            icon: const Icon(Icons.attach_file_rounded),
+                            label: Text(t.choose),
+                          )
+                        else
+                          TextButton.icon(
+                            key: const Key('choose-file'),
+                            onPressed: upload.picking || upload.busy
+                                ? null
+                                : choose,
+                            icon: const Icon(Icons.swap_horiz_rounded),
+                            label: Text(t.change),
+                          ),
                       ],
                     ),
                   ),

@@ -4,7 +4,7 @@ Flutter student app for Android and iOS. Arabic is the initial language. Switch 
 
 ## Run locally
 
-Use Flutter stable with Dart 3.14.3 or later, Android SDK 36 and JDK 17. Run these commands from `apps/mobile`.
+Use Flutter stable with Dart 3.14.3 or later, Android SDK 36 and JDK 21. Run these commands from `apps/mobile`.
 
 ```sh
 flutter pub get

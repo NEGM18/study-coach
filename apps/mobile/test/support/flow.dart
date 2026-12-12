@@ -36,6 +36,10 @@ Future<void> exercise(
   );
   final t = AppLocalizations.of(context);
   await capture?.call('login');
+  await tap(tester, find.text(t.signup));
+  expect(find.byKey(const Key('name')), findsOneWidget);
+  await capture?.call('signup');
+  await tap(tester, find.text(t.signin));
   await tester.enterText(
     find.byKey(const Key('email')),
     'test@example.invalid',
@@ -47,6 +51,7 @@ Future<void> exercise(
   await capture?.call('course');
   await tap(tester, find.text(t.topics));
   expect(find.text('Queues'), findsOneWidget);
+  await capture?.call('topics');
   await tap(tester, find.text(t.lectures));
   await tap(tester, find.byKey(const Key('open-upload')));
   await tap(tester, find.byKey(const Key('choose-file')));
@@ -66,11 +71,13 @@ Future<void> exercise(
   await capture?.call('summary');
   await tap(tester, find.text(t.excerpts));
   expect(find.text('First in, first out.'), findsOneWidget);
+  await capture?.call('excerpts');
   await tap(tester, find.byKey(const Key('open-quiz')));
   await capture?.call('quiz');
   await tap(tester, find.byKey(const Key('choice-0')));
   expect(find.text(t.correct), findsOneWidget);
   expect(fake.attempts.single['selected_index'], 0);
+  await capture?.call('grade');
   await tap(tester, find.byKey(const Key('next')));
   expect(find.text('1 / 1'), findsOneWidget);
   await capture?.call('result');

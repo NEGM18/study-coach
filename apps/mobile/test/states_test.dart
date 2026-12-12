@@ -40,6 +40,10 @@ void main() {
       final t = await open(tester, fake);
       await tap(tester, find.text(t.plan));
       expect(find.text(t.emptyPlan), findsOneWidget);
+      expect(fake.calls.where((r) => r.path == '/study-plan'), hasLength(1));
+      await tester.drag(find.text(t.emptyPlan), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(fake.calls.where((r) => r.path == '/study-plan'), hasLength(2));
       await tap(tester, find.text(t.progress));
       expect(find.text(t.unrated), findsOneWidget);
       await tap(tester, find.text(t.scope));

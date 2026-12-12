@@ -5,6 +5,7 @@ version: 0.3.0+1
 environment:
   sdk: ^3.14.3
 dependencies:
+  cupertino_icons: ^1.0.8
   dio: ^5.11.1
   file_selector: ^1.1.0
   flutter:

@@ -11,12 +11,14 @@ import 'package:study_coach/features/lectures/data/lectures.dart';
 import 'package:study_coach/features/lectures/domain/upload.dart';
 
 class FakeSession extends Session {
+  AuthProblem? problem;
   @override
   String? userId;
   @override
   String get name => 'Student';
   @override
   Future<void> signIn(String email, String password) async {
+    if (problem != null) throw problem!;
     userId = 'student';
     notifyListeners();
   }

@@ -1,0 +1,68 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/widgets/shared.dart';
+import 'package:study_coach/features/courses/presentation/library_screen.dart';
+import 'package:study_coach/l10n/generated/strings.dart';
+
+import 'support/fake.dart';
+import 'support/flow.dart';
+
+void main() {
+  for (final ar in [true, false]) {
+    testWidgets('Registration validates before calling auth $ar', (
+      tester,
+    ) async {
+      final fixture = Fixture();
+      await tester.pumpWidget(fixture.app());
+      await tester.pumpAndSettle();
+      if (!ar) await tap(tester, find.byType(LanguageButton));
+      final t = Strings.of(tester.element(find.byType(Wordmark)));
+      await tap(tester, find.text(t.signup));
+      await tester.enterText(find.byKey(const Key('email')), 'invalid');
+      await tester.enterText(find.byKey(const Key('password')), 'weak');
+      await tap(tester, find.byKey(const Key('submit-auth')));
+      expect(find.text(t.badEmail), findsOneWidget);
+      expect(find.text(t.badPassword), findsOneWidget);
+      expect(fixture.session.userId, isNull);
+      await tester.enterText(find.byKey(const Key('name')), 'Student');
+      await tester.enterText(
+        find.byKey(const Key('email')),
+        'test@example.invalid',
+      );
+      await tester.enterText(find.byKey(const Key('password')), 'test-only');
+      await tap(tester, find.byKey(const Key('submit-auth')));
+      expect(find.text(t.courses), findsOneWidget);
+      await fixture.session.signOut();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('submit-auth')), findsOneWidget);
+    });
+
+    for (final size in [const Size(320, 640), const Size(812, 375)]) {
+      testWidgets('Dark mode, large text and reduced motion $ar $size', (
+        tester,
+      ) async {
+        final platform = tester.platformDispatcher
+          ..platformBrightnessTestValue = Brightness.dark
+          ..textScaleFactorTestValue = 2
+          ..accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+            disableAnimations: true,
+          );
+        tester.view
+          ..physicalSize = size
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        addTearDown(platform.clearAllTestValues);
+        final fixture = Fixture();
+        await tester.pumpWidget(fixture.app(signedIn: true));
+        await tester.pumpAndSettle();
+        if (!ar) await tap(tester, find.byType(LanguageButton));
+        final t = Strings.of(tester.element(find.byType(Wordmark)));
+        await tap(tester, find.byType(CourseCover));
+        await tap(tester, find.text(t.progress));
+        expect(find.text(t.unrated), findsOneWidget);
+        await tap(tester, find.text(t.plan));
+        expect(find.text(t.emptyPlan), findsOneWidget);
+      });
+    }
+  }
+}

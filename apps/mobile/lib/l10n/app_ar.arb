@@ -1,0 +1,19 @@
+{
+  "@@locale": "ar",
+  "appTitle": "مدرب الدراسة الذكي",
+  "@appTitle": {
+    "description": "Application title shown in the app bar and OS switcher."
+  },
+  "homePlaceholderTitle": "مرحباً بك في مدرب الدراسة الذكي",
+  "@homePlaceholderTitle": {
+    "description": "Heading shown on the initial placeholder home screen."
+  },
+  "homePlaceholderSubtitle": "رفيقك الذكي للمذاكرة ومراجعة المحاضرات والاستعداد للامتحانات.",
+  "@homePlaceholderSubtitle": {
+    "description": "Subtitle shown on the initial placeholder home screen."
+  },
+  "switchLanguageButton": "English",
+  "@switchLanguageButton": {
+    "description": "Button label to switch the interface language from Arabic to English."
+  }
+}

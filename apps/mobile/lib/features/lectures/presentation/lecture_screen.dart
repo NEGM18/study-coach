@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,18 +11,67 @@ import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Lecture: Summary and Content tabs, plus quick starts for cards and quiz.
-class LectureScreen extends ConsumerWidget {
+class LectureScreen extends ConsumerStatefulWidget {
   const new({required this.lectureId, super.key});
 
   final int lectureId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LectureScreen> createState() => _LectureScreenState();
+}
+
+class _LectureScreenState extends ConsumerState<LectureScreen> {
+  static const Duration _pollEvery = Duration(seconds: 3);
+  Timer? _poll;
+
+  int get lectureId => widget.lectureId;
+
+  @override
+  void initState() {
+    super.initState();
+    // Re-reads the status while the server works, so the tracker moves and
+    // the screen switches to the summary as soon as processing is done.
+    _poll = Timer.periodic(_pollEvery, (_) {
+      final current = ref.read(lectureProvider(lectureId)).value;
+      final stage = current?.effectiveStage;
+      if (stage == LectureStage.done || stage == LectureStage.failed) {
+        return;
+      }
+      ref.invalidate(lectureProvider(lectureId));
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    ref.listen<AsyncValue<Lecture>>(lectureProvider(lectureId), (
+      previous,
+      next,
+    ) {
+      final before = previous?.value?.status;
+      final now = next.value;
+      if (now != null &&
+          before != null &&
+          before != LectureStatus.done &&
+          now.status == LectureStatus.done) {
+        ref
+          ..invalidate(summaryProvider(lectureId))
+          ..invalidate(transcriptProvider(lectureId))
+          ..invalidate(questionsProvider(lectureId))
+          ..invalidate(lecturesProvider(now.courseId));
+      }
+    });
     final lecture = ref.watch(lectureProvider(lectureId));
     return AppScaffold(
       floatingActionButton: const AskCoachButton(),
       body: lecture.when(
+        skipLoadingOnRefresh: true,
         loading: () => const LoadingView(),
         error: (_, _) => ErrorView(
           onRetry: () => ref.invalidate(lectureProvider(lectureId)),
@@ -134,6 +185,14 @@ class _SummaryTab extends ConsumerWidget {
       data: (points) => ListView(
         padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 96),
         children: <Widget>[
+          if (lecture.isFallback) ...<Widget>[
+            InfoBanner(
+              title: l10n.fallbackContentTitle,
+              text: l10n.fallbackContentBody,
+              color: AppColors.warning,
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: <Widget>[
               Expanded(
@@ -284,17 +343,22 @@ class _ProcessingTracker extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
-    final isFailed = lecture.status == LectureStatus.failed;
-    final steps = <(String, bool)>[
-      (l10n.stepUploaded, true),
-      (l10n.stepRead, lecture.status == LectureStatus.processing),
-      (l10n.stepTopics, false),
-      (l10n.stepSummary, false),
+    final stage = lecture.effectiveStage;
+    final isAudio = lecture.sourceType == SourceType.audio;
+    final readLabel = isAudio ? l10n.stepTranscribe : l10n.stepRead;
+    final steps = <(String, LectureStage)>[
+      (l10n.stepUploaded, LectureStage.queued),
+      (readLabel, LectureStage.reading),
+      (l10n.stepTopics, LectureStage.topics),
+      (l10n.stepSummary, LectureStage.summary),
     ];
+    final current = stage.index;
+    final transcribed = lecture.stageProgress;
+    final duration = lecture.durationSeconds;
     return ListView(
       padding: const EdgeInsetsDirectional.all(20),
       children: <Widget>[
-        if (isFailed)
+        if (stage == LectureStage.failed)
           InfoBanner(
             title: l10n.processingFailedTitle,
             text: l10n.processingFailedBody,
@@ -304,26 +368,37 @@ class _ProcessingTracker extends StatelessWidget {
         else
           GlassCard(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (final (index, (label, isDone)) in steps.indexed)
-                  ListTile(
-                    contentPadding: EdgeInsetsDirectional.zero,
-                    leading: CircleAvatar(
-                      radius: 14,
-                      backgroundColor: isDone
-                          ? AppColors.success
-                          : AppColors.glassStrong,
-                      child: isDone
-                          ? const Icon(
-                              Icons.check_rounded,
-                              size: 16,
-                              color: AppColors.background,
-                            )
-                          : Text('${index + 1}', style: textTheme.labelMedium),
-                    ),
-                    title: Text(label, style: textTheme.labelLarge),
+                for (final (index, (label, step)) in steps.indexed)
+                  _StepRow(
+                    number: index + 1,
+                    label: label,
+                    // "Uploaded" is done once the server has the file.
+                    isDone: step == LectureStage.queued || current > step.index,
+                    isActive:
+                        step != LectureStage.queued && current == step.index,
+                    detail:
+                        step == LectureStage.reading &&
+                            isAudio &&
+                            current == step.index &&
+                            duration != null
+                        ? l10n.transcribedOf(
+                            formatClock((transcribed ?? 0) * duration),
+                            formatClock(duration),
+                          )
+                        : null,
                   ),
-                const ThinBar(value: 0.45),
+                const SizedBox(height: 8),
+                ThinBar(value: lecture.progress ?? 0.05),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.stepOf(current.clamp(1, steps.length), steps.length),
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
@@ -340,6 +415,71 @@ class _ProcessingTracker extends StatelessWidget {
           onPressed: () => context.go('/'),
         ),
       ],
+    );
+  }
+}
+
+class _StepRow extends StatelessWidget {
+  const new({
+    required this.number,
+    required this.label,
+    required this.isDone,
+    required this.isActive,
+    this.detail,
+  });
+
+  final int number;
+  final String label;
+  final bool isDone;
+  final bool isActive;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final Widget leading;
+    if (isDone) {
+      leading = const CircleAvatar(
+        radius: 14,
+        backgroundColor: AppColors.success,
+        child: Icon(Icons.check_rounded, size: 16, color: AppColors.background),
+      );
+    } else if (isActive) {
+      leading = const SizedBox(
+        width: 28,
+        height: 28,
+        child: Padding(
+          padding: EdgeInsetsDirectional.all(4),
+          child: CircularProgressIndicator(
+            strokeWidth: 2.5,
+            color: AppColors.accent,
+          ),
+        ),
+      );
+    } else {
+      leading = CircleAvatar(
+        radius: 14,
+        backgroundColor: AppColors.glassStrong,
+        child: Text('$number', style: textTheme.labelMedium),
+      );
+    }
+    return ListTile(
+      contentPadding: EdgeInsetsDirectional.zero,
+      leading: leading,
+      title: Text(
+        label,
+        style: textTheme.labelLarge?.copyWith(
+          color: isDone || isActive ? null : AppColors.textSecondary,
+        ),
+      ),
+      subtitle: detail == null
+          ? null
+          : Text(
+              detail!,
+              style: textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
     );
   }
 }

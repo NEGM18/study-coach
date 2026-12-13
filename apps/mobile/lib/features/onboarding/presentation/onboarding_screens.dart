@@ -7,6 +7,7 @@ import 'package:study_coach/core/l10n/language_toggle.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/auth/presentation/auth_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Splash: the logo, the name, and a short loading bar.
@@ -27,9 +28,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       if (!mounted) {
         return;
       }
+      // A saved Supabase session signs the user straight back in.
+      final isRestored = ref.read(authControllerProvider).restore();
       final session = ref.read(sessionProvider);
       context.go(
-        session.isSignedIn
+        isRestored || session.isSignedIn
             ? '/'
             : session.isOnboarded
             ? '/welcome'

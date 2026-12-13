@@ -57,6 +57,28 @@ flutter run --dart-define-from-file=config/dev.json
 flutter analyze && flutter test
 ```
 
+## Accounts (Supabase Auth)
+
+Sign up, log in, log out and "forgot password" use Supabase Auth through
+`lib/features/auth/data/auth_repository.dart`. The app holds only
+`SUPABASE_URL` and the anon (publishable) key; the session is saved on the
+phone, so the app opens signed in next time. A new account gets a `users` row
+from the `on_auth_user_created` trigger (`db/migrations/0001_init.sql`), and
+the name typed at sign-up is stored as `full_name` in the account's metadata.
+
+| Config | Sign-in |
+| --- | --- |
+| `SUPABASE_URL` and `SUPABASE_ANON_KEY` set | Real accounts in Supabase. Wrong password, taken email and unconfirmed email show a message. |
+| either one empty, or `DEMO_MODE=offline` | On this device only, any email and password; nothing is saved. |
+| `DEMO_MODE=fallback` and Supabase unreachable | Signs in on this device only and says so in a snackbar. Wrong passwords still fail. |
+
+Choosing courses in setup joins them on the server (`POST /courses/{id}/join`),
+because the API shows a course's topics, lectures and plan only to members.
+Logging in restores the joined courses from `GET /courses` (`is_member`).
+
+If "Confirm email" is on in the Supabase project (Authentication -> Sign In /
+Providers -> Email), sign-up asks the user to open the link before logging in.
+
 ## Demo mode (temporary, for the final review and showcase week)
 
 Demo mode keeps every flow tappable when the API or a model is slow, down or
@@ -71,7 +93,7 @@ flutter run --dart-define-from-file=config/demo.json
 | `DEMO_MODE` | What happens |
 | --- | --- |
 | `off` (default) | Real API only; errors reach the screens. |
-| `fallback` | Try the real API first. If it takes longer than `DEMO_API_TIMEOUT_MS` (default 4000) or fails, show simulated data. After a failure, the app skips the API for 60 s so a dead backend costs one wait, not one per screen. |
+| `fallback` | Try the real API first. A 4xx answer (e.g. no summary yet) simulates only that call. If it takes longer than `DEMO_API_TIMEOUT_MS` (default 4000) or fails, show simulated data. After a failure, the app skips the API for 60 s so a dead backend costs one wait, not one per screen. |
 | `offline` | Never call the API. Every response is simulated. Use this if there is no network at the venue. |
 
 While demo mode is on, a corner ribbon says **تجريبي / DEMO**. It turns red once
@@ -95,9 +117,9 @@ answers in time is live. The simulated side (`lib/core/demo/demo_store.dart`,
 | Piece | Simulated behaviour |
 | --- | --- |
 | Courses, topics | Four sample courses (Data Structures, Operating Systems, AI & ML, Embedded Systems). |
-| Lecture list | **Always simulated**: the API has no endpoint for it yet. |
+| Lecture list | `GET /lectures?course_id=`; simulated only when the API fails. A new account has no lectures until one is uploaded. |
 | Upload | Accepts the file, then the lecture goes pending → processing (after 4 s) → done (after 14 s). Nothing is transcribed. |
-| Transcript (model B) | **Always simulated**: a hand-written Egyptian Arabic/English sample for "Lecture 3: Binary Search Trees". |
+| Transcript (model B) | `GET /lectures/{id}/chunks`; when the API fails, a hand-written Egyptian Arabic/English sample for "Lecture 3: Binary Search Trees". |
 | Summary | Six hand-written points for the same lecture, shown for every finished lecture. |
 | Quiz | Five hand-written questions, graded on the device. |
 | Mastery (model A) | Smoothed accuracy, `(correct + 1) / (answered + 2)`, not the trained model. |

@@ -39,7 +39,23 @@ class DemoStore {
   int _nextAttemptId = 1;
   int _nextJobId = 5001;
 
-  List<Json> courses() => demoCourses;
+  final List<Json> _extraCourses = <Json>[];
+
+  List<Json> courses() => <Json>[...demoCourses, ..._extraCourses];
+
+  /// A subject the student added while the API was unreachable.
+  Json createCourse(String name) {
+    final course = <String, Object?>{
+      'course_id': 100 + _extraCourses.length,
+      'code': 'NEW${_extraCourses.length + 1}',
+      'name': name.trim(),
+      'name_ar': name.trim(),
+      'description': '',
+      'is_member': true,
+    };
+    _extraCourses.add(course);
+    return course;
+  }
 
   List<Json> topics(int courseId) => demoTopics(courseId);
 

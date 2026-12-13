@@ -28,9 +28,45 @@ class CoachReply extends StatelessWidget {
       CoachReplyKind.quiz => _QuizReply(courseId: courseId),
       CoachReplyKind.flashcards => _FlashcardsReply(courseId: courseId),
       CoachReplyKind.upload => const _UploadReply(),
-      CoachReplyKind.grounded ||
-      null => _GroundedReply(courseId: courseId, query: message.query ?? ''),
+      CoachReplyKind.grounded || null => _answerOrQuote(courseId),
     };
+  }
+
+  Widget _answerOrQuote(int courseId) {
+    final answer = message.answer;
+    if (answer == null) {
+      return _GroundedReply(courseId: courseId, query: message.query ?? '');
+    }
+    return _AnswerReply(answer: answer, lectureId: message.lectureId);
+  }
+}
+
+/// The AI coach's own answer, with a link to the lecture it draws on.
+class _AnswerReply extends StatelessWidget {
+  const new({required this.answer, this.lectureId});
+
+  final String answer;
+  final int? lectureId;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final id = lectureId;
+    return _ReplyColumn(
+      text: answer,
+      card: id == null
+          ? null
+          : Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton(
+                label: l10n.openLecture,
+                kind: AppButtonKind.ghost,
+                isSmall: true,
+                icon: Icons.chevron_left_rounded,
+                onPressed: () => context.push('/lectures/$id'),
+              ),
+            ),
+    );
   }
 }
 

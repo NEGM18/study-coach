@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/course_membership.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -56,6 +59,27 @@ class PickCoursesScreen extends ConsumerStatefulWidget {
 
 class _PickCoursesScreenState extends ConsumerState<PickCoursesScreen> {
   String _query = '';
+  bool _isCreating = false;
+
+  Future<void> _addSubject() async {
+    final l10n = AppLocalizations.of(context);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => const _NewSubjectDialog(),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _isCreating = true);
+    final id = await ref.read(courseMembershipProvider).createCourse(name);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isCreating = false);
+    if (id == null) {
+      showAppSnack(context, l10n.subjectCreateFailed);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +104,16 @@ class _PickCoursesScreenState extends ConsumerState<PickCoursesScreen> {
                 hintText: l10n.searchCourses,
                 prefixIcon: const Icon(Icons.search_rounded),
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 0),
+            child: AppButton(
+              label: l10n.addSubject,
+              kind: AppButtonKind.ghost,
+              icon: Icons.add_rounded,
+              isLoading: _isCreating,
+              onPressed: _addSubject,
             ),
           ),
           Expanded(
@@ -151,7 +185,14 @@ class _PickCoursesScreenState extends ConsumerState<PickCoursesScreen> {
               label: l10n.continueWithCourses(selected.length),
               onPressed: selected.isEmpty
                   ? null
-                  : () => context.push('/setup/exams'),
+                  : () {
+                      // Join on the server in the background; the next
+                      // screens don't need the result.
+                      unawaited(
+                        ref.read(courseMembershipProvider).joinSelected(),
+                      );
+                      unawaited(context.push('/setup/exams'));
+                    },
             ),
           ),
         ],
@@ -349,6 +390,52 @@ class DailyTimeScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _NewSubjectDialog extends StatefulWidget {
+  const new();
+
+  @override
+  State<_NewSubjectDialog> createState() => _NewSubjectDialogState();
+}
+
+class _NewSubjectDialogState extends State<_NewSubjectDialog> {
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      backgroundColor: AppColors.sheet,
+      title: Text(l10n.addSubject),
+      content: TextField(
+        controller: _name,
+        autofocus: true,
+        maxLength: 120,
+        decoration: InputDecoration(
+          labelText: l10n.newSubjectName,
+          hintText: l10n.newSubjectHint,
+        ),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_name.text),
+          child: Text(l10n.createSubject),
+        ),
+      ],
     );
   }
 }

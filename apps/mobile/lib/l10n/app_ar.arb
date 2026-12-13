@@ -327,7 +327,7 @@
   "prefPlanUpdated": "الخطة اتحدثت",
   "processingFailedBody": "مقدرناش نقرا الملف ده. جرّب ترفعه تاني.",
   "processingFailedTitle": "المعالجة فشلت",
-  "processingNote": "ممكن تقفل التطبيق، هنبعتلك إشعار لما تخلص.",
+  "processingNote": "ممكن تقفل الشاشة دي، المعالجة شغالة على السيرفر وهتلاقيها جاهزة لما ترجع.",
   "questionCount": "عدد الأسئلة",
   "questionNumber": "سؤال {n}",
   "@questionNumber": {
@@ -584,5 +584,51 @@
   },
   "yourAnswer": "إجابتك",
   "newChat": "محادثة جديدة",
-  "askCoach": "اسأل المدرب"
+  "askCoach": "اسأل المدرب",
+  "authConfirmEmail": "اتعمل الحساب. بعتنا لينك تأكيد على {email}. افتحه وبعدين سجّل دخول.",
+  "@authConfirmEmail": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "authDeviceOnly": "مش قادرين نوصل للسيرفر، فدخلت على الجهاز ده بس.",
+  "authEmailNotConfirmed": "أكّد إيميلك الأول: افتح اللينك اللي بعتناهولك.",
+  "authEmailTaken": "فيه حساب بالإيميل ده. سجّل دخول بدل كده.",
+  "authInvalidCredentials": "الإيميل أو كلمة السر غلط.",
+  "authNetworkError": "مش قادرين نوصل للسيرفر. اتأكد من النت وجرّب تاني.",
+  "authRateLimited": "محاولات كتير. استنى دقيقة وجرّب تاني.",
+  "authUnknownError": "حصلت مشكلة. جرّب تاني.",
+  "authWeakPassword": "اختار كلمة سر أقوى.",
+  "uploadUnsupported": "نوع الملف ده مش مدعوم للنوع ده من المحاضرات.",
+  "recordedLectureTitle": "محاضرة متسجلة",
+  "micPermissionNeeded": "اسمح بالوصول للميكروفون علشان تسجل المحاضرة.",
+  "stopRecording": "بيسجل {time} · دوس علشان توقف",
+  "@stopRecording": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "addSubject": "ضيف مادة جديدة",
+  "newSubjectName": "اسم المادة",
+  "newSubjectHint": "مثلاً: شبكات الحاسب",
+  "createSubject": "ضيف",
+  "subjectCreateFailed": "مقدرناش نضيف المادة. جرّب تاني.",
+  "stepTranscribe": "تفريغ التسجيل لنص",
+  "transcribedOf": "اتفرّغ {done} من {total}",
+  "fallbackContentTitle": "جزء من المحتوى مؤقت",
+  "fallbackContentBody": "الذكاء الاصطناعي مقدرش يعالج جزء من المحاضرة دي، فبعض النقاط والأسئلة هنا مؤقتة. جرّب ترفعها تاني.",
+  "@transcribedOf": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  }
 }

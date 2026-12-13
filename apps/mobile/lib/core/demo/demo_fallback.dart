@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:study_coach/core/demo/demo_mode.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 
 /// Called each time a simulated response is served.
 typedef SimulatedListener = void Function(String operation, Object? reason);
@@ -84,7 +85,11 @@ class DemoFallback {
       _skipLiveUntil = null;
       return result;
     } on Object catch (error) {
-      _skipLiveUntil = _clock().add(retryLiveAfter);
+      // A 4xx answer (e.g. no summary yet) means the backend is up, so
+      // only this call is simulated; outages skip the API for a while.
+      if (!_isClientError(error)) {
+        _skipLiveUntil = _clock().add(retryLiveAfter);
+      }
       return await _simulate(operation, simulated, error);
     }
   }
@@ -102,4 +107,17 @@ class DemoFallback {
     scheduleMicrotask(() => onSimulated?.call(operation, reason));
     return simulated();
   }
+}
+
+bool _isClientError(Object error) {
+  if (error is! ApiException) {
+    return false;
+  }
+  final status = error.statusCode;
+  return status != null &&
+      status >= 400 &&
+      status < 500 &&
+      status != 401 &&
+      status != 408 &&
+      status != 429;
 }

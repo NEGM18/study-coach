@@ -31,6 +31,28 @@ class CourseMembership {
     _ref.invalidate(coursesProvider);
   }
 
+  /// Adds a new subject on the server (which also joins it) and selects it.
+  /// Returns null when it could not be created.
+  Future<int?> createCourse(String name) async {
+    try {
+      final row = await _ref.read(studyCoachApiProvider).createCourse(name);
+      final id = (row['course_id'] as num?)?.toInt();
+      if (id == null) {
+        return null;
+      }
+      final selected = _ref.read(sessionProvider).selectedCourseIds;
+      _ref.read(sessionProvider.notifier).setSelectedCourses(<int>{
+        ...selected,
+        id,
+      });
+      _ref.invalidate(coursesProvider);
+      return id;
+    } on Object catch (error) {
+      _warn('Could not create course: $error');
+      return null;
+    }
+  }
+
   /// After sign-in, uses the server's memberships as the selected courses.
   /// Keeps the local choice when the student has joined nothing yet.
   Future<void> loadFromServer() async {

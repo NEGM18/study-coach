@@ -35,6 +35,15 @@ class StudyCoachApi {
     simulated: () => store.topics(courseId),
   );
 
+  /// Adds a subject that isn't in the catalog; the server drafts its topics
+  /// and joins the student to it.
+  Future<Json> createCourse(String name) => fallback.run(
+    operation: 'POST /courses',
+    timeout: const Duration(seconds: 45),
+    live: () => _post('/courses', data: <String, Object?>{'name': name}),
+    simulated: () => store.createCourse(name),
+  );
+
   /// Joins the signed-in student to a course, so its topics, lectures and
   /// plan become readable. Safe to repeat.
   Future<Json> joinCourse(int courseId) => fallback.run(
@@ -74,7 +83,8 @@ class StudyCoachApi {
     required String contentType,
   }) => fallback.run(
     operation: 'POST /lectures',
-    timeout: fallback.liveTimeout * 5,
+    // Real uploads of long recordings take a while on mobile data.
+    timeout: const Duration(minutes: 5),
     live: () => _post(
       '/lectures',
       data: Stream<List<int>>.value(bytes),

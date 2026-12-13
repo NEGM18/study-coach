@@ -287,5 +287,21 @@
   "authNetworkError": "Can't reach the server. Check your internet and try again.",
   "authRateLimited": "Too many tries. Wait a minute and try again.",
   "authUnknownError": "Something went wrong. Try again.",
-  "authWeakPassword": "Choose a stronger password."
+  "authWeakPassword": "Choose a stronger password.",
+  "uploadUnsupported": "That file type isn't supported for this lecture type.",
+  "recordedLectureTitle": "Recorded lecture",
+  "micPermissionNeeded": "Allow microphone access to record the lecture.",
+  "stopRecording": "Recording {time} · tap to stop",
+  "@stopRecording": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "addSubject": "Add a new subject",
+  "newSubjectName": "Subject name",
+  "newSubjectHint": "e.g. Computer Networks",
+  "createSubject": "Add",
+  "subjectCreateFailed": "Couldn't add the subject. Try again."
 }

@@ -600,5 +600,21 @@
   "authNetworkError": "مش قادرين نوصل للسيرفر. اتأكد من النت وجرّب تاني.",
   "authRateLimited": "محاولات كتير. استنى دقيقة وجرّب تاني.",
   "authUnknownError": "حصلت مشكلة. جرّب تاني.",
-  "authWeakPassword": "اختار كلمة سر أقوى."
+  "authWeakPassword": "اختار كلمة سر أقوى.",
+  "uploadUnsupported": "نوع الملف ده مش مدعوم للنوع ده من المحاضرات.",
+  "recordedLectureTitle": "محاضرة متسجلة",
+  "micPermissionNeeded": "اسمح بالوصول للميكروفون علشان تسجل المحاضرة.",
+  "stopRecording": "بيسجل {time} · دوس علشان توقف",
+  "@stopRecording": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "addSubject": "ضيف مادة جديدة",
+  "newSubjectName": "اسم المادة",
+  "newSubjectHint": "مثلاً: شبكات الحاسب",
+  "createSubject": "ضيف",
+  "subjectCreateFailed": "مقدرناش نضيف المادة. جرّب تاني."
 }

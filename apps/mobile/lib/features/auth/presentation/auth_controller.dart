@@ -90,11 +90,13 @@ class AuthController {
   }
 
   void _apply(AuthUser user, {String fallbackName = ''}) {
-    final name = user.name.isNotEmpty ? user.name : fallbackName.trim();
-    _session.signIn(
-      name: name.isNotEmpty ? name : user.email.split('@').first,
-      email: user.email,
-    );
+    final trimmed = (user.name.isNotEmpty ? user.name : fallbackName).trim();
+    final name = trimmed.isNotEmpty ? trimmed : user.email.split('@').first;
+    if (_repository.isRemote && user.id != 'device') {
+      _session.startAccount(name: name, email: user.email);
+    } else {
+      _session.signIn(name: name, email: user.email);
+    }
   }
 }
 

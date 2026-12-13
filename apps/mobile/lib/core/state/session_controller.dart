@@ -168,6 +168,26 @@ class SessionController extends Notifier<SessionState> {
   @override
   SessionState build() => SessionState.initial();
 
+  /// A real account starts empty: no sample courses, quizzes, streak or
+  /// exam dates. Login then restores the joined courses from the server.
+  void startAccount({required String name, required String email}) {
+    state = SessionState(
+      isOnboarded: true,
+      isSignedIn: true,
+      userName: name,
+      email: email,
+      selectedCourseIds: const <int>{},
+      examDates: <int, DateTime>{},
+      dailyMinutes: 60,
+      streakDays: 1,
+      doneTaskKeys: const <String>{},
+      quizHistory: const <QuizRecord>[],
+      weeklyMinutes: List<int>.filled(7, 0),
+      unreadNotifications: 0,
+      notificationPrefs: state.notificationPrefs,
+    );
+  }
+
   void finishOnboarding() => state = state.copyWith(isOnboarded: true);
 
   void signIn({String? name, String? email}) => state = state.copyWith(

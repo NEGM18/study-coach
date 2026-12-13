@@ -644,7 +644,7 @@ function pptxSegments(bytes: Uint8Array): Segment[] {
       const lines = xml.split("</a:p>").map((p) => [...p.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => decode(m[1])).join(""))
         .map((l) => l.trim()).filter(Boolean);
       const text = lines.join("\n");
-      return { start_s: null, end_s: null, slide_no: n, text, lang: /[؀-ۿ]/.test(text) ? (/[a-z]/i.test(text) ? "mixed" : "ar") : "en" };
+      return { start_s: null, end_s: null, slide_no: n, text, lang: /[\u0600-\u06FF]/.test(text) ? (/[a-z]/i.test(text) ? "mixed" : "ar") : "en" };
     });
 }
 

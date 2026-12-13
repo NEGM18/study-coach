@@ -50,7 +50,10 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    ref.listen<AsyncValue<Lecture>>(lectureProvider(lectureId), (previous, next) {
+    ref.listen<AsyncValue<Lecture>>(lectureProvider(lectureId), (
+      previous,
+      next,
+    ) {
       final before = previous?.value?.status;
       final now = next.value;
       if (now != null &&
@@ -391,10 +394,7 @@ class _ProcessingTracker extends StatelessWidget {
                 ThinBar(value: lecture.progress ?? 0.05),
                 const SizedBox(height: 6),
                 Text(
-                  l10n.stepOf(
-                    current.clamp(1, steps.length),
-                    steps.length,
-                  ),
+                  l10n.stepOf(current.clamp(1, steps.length), steps.length),
                   textAlign: TextAlign.center,
                   style: textTheme.bodySmall?.copyWith(
                     color: AppColors.textSecondary,
@@ -443,11 +443,7 @@ class _StepRow extends StatelessWidget {
       leading = const CircleAvatar(
         radius: 14,
         backgroundColor: AppColors.success,
-        child: Icon(
-          Icons.check_rounded,
-          size: 16,
-          color: AppColors.background,
-        ),
+        child: Icon(Icons.check_rounded, size: 16, color: AppColors.background),
       );
     } else if (isActive) {
       leading = const SizedBox(

@@ -40,8 +40,9 @@ final FutureProviderFamily<List<Lecture>, int> lecturesProvider =
 
 /// Auto-disposed so opening a lecture always fetches its current status
 /// instead of a cached "processing" from earlier.
-final FutureProviderFamily<Lecture, int> lectureProvider =
-    FutureProvider.autoDispose.family<Lecture, int>((ref, lectureId) async {
+final FutureProviderFamily<Lecture, int> lectureProvider = FutureProvider
+    .autoDispose
+    .family<Lecture, int>((ref, lectureId) async {
       final row = await ref.watch(studyCoachApiProvider).getLecture(lectureId);
       return Lecture.fromJson(row);
     });

@@ -319,103 +319,57 @@ Daily async standup in the team chat by 10 pm: done, next, blocked. Stuck for mo
 
 ## 7. Status and roadmap
 
-### 7.0 Model status (2026-12-06)
+*Updated 2026-12-13 (Week 3 in progress on `dev`; `main` is at `release: week-2`, PR #110).*
+
+### 7.0 Model status (2026-12-13)
 
 | Model | Serving in the app | Best trained version | Held-out result | Model card |
 | --- | --- | --- | --- | --- |
-| A — knowledge | `stub` | `v2` (`KNOWLEDGE_MODEL_VERSION=v2`) | ASSISTments test AUC 0.7295 (stub 0.6976, PFA bar 0.7340); best accuracy, log-loss and calibration; 4 ms/call | `ml/knowledge/model_card.md` |
-| B — speech | Gemini `stub` + Gemini segment types | `v1` (`SPEECH_MODEL_VERSION=v1`, Whisper-small fine-tuned on public ArzEn) | ArzEn test (13 unseen speakers): CER 0.191 / WER 0.382 vs zero-shot Whisper-small 0.550 / 0.789; English-word recall 0.79; real-time factor 0.44. Gemini stub comparison waits for a key. Segment types: CONTENT F1 0.988 | `ml/speech/model_card.md` |
-| C — topics | `stub`; `v1` beats it and is ready for its staging day | `v1` (`TOPICS_MODEL_VERSION=v1`, E5 pairwise) | Human-verified OS test: accuracy 0.835 vs stub 0.400; 1.7 s per lecture | `ml/topics/model_card.md` |
+| A — knowledge | `stub` | `v2` (`KNOWLEDGE_MODEL_VERSION=v2`) | ASSISTments test AUC 0.7295 (stub 0.6976, PFA bar 0.7340); best accuracy (0.7156), log-loss (0.5651) and calibration (ECE 0.0063); EdNet transfer AUC 0.6531; 4.1 ms/call | `ml/knowledge/model_card.md` |
+| B — speech | Gemini `stub` + Gemini segment types | `v1` (`SPEECH_MODEL_VERSION=v1`, Whisper-small fine-tuned on public ArzEn) | ArzEn test (1,416 clips, 13 unseen speakers): CER 0.191 / WER 0.382 vs zero-shot Whisper-small 0.550 / 0.789; English-word recall 0.794; RTF 0.436. Gemini stub comparison and worker RTF/RAM run (`measure_worker.py`) wait for a key / benchmark run. Segment types: CONTENT F1 0.988 | `ml/speech/model_card.md` |
+| C — topics | `stub`; `v1` beats it and is ready for its staging day | `v1` (`TOPICS_MODEL_VERSION=v1`, E5 pairwise) | Human-verified OS test (`n=85`): accuracy 0.8353 / macro-F1 0.4170 vs stub 0.4000 / 0.1044 (overall active courses `n=274`: 0.8394 / 0.5133); 1.72 s per 40-chunk lecture | `ml/topics/model_card.md` |
 
 The app talks to the models only through `predict_mastery`, `transcribe` / `label_segments` / `content_segments`,
 and `classify_chunks`; switching a version is an env var change (5.4).
 
-*Updated 2026-11-19 (end of Week 1). Full Week 2 plan with every task's steps and tests: [`docs/week2_plan.pdf`](docs/week2_plan.pdf).*
+### 7.1 Week 1 — finished (2026-11-19)
 
-### 7.1 Week 1 — what we finished
+- **Shared:** `schemas.py`, `cleaning_log.py`, `text_normalize.py` (one test per rule), DVC remote (`docs/dvc_setup.md`), CI (83 tests initially).
+- **A — knowledge:** ASSISTments (`346,860 -> 253,278`) and EdNet sample (`652,345 -> 638,684`) in DVC, student splits, `features.py`, `predict_mastery()` stub, 20/20 spot check.
+- **B — speech:** `audio.py` (16 kHz FLAC, loudness, VAD), `transcribe()` Gemini stub, `build_dataset.py` pipeline.
+- **C — topics:** Topic lists, labeling guide, seed, `extract.py` (PDF/PPTX/OCR), `clean.py`, Label Studio pre-labels, `classify_chunks()` stub (`654 -> 557` OS chunks).
 
-**Repo health:** `uv run pytest` 83 passed · `ruff check` and `ruff format --check` clean · CI green on `main`.
+### 7.2 Week 2 — finished (`release: week-2`, PR #110 on `main`)
 
-| Area | Done | Key numbers | Issues |
-| --- | --- | --- | --- |
-| Shared | `schemas.py`, `cleaning_log.py`, `text_normalize.py` (one test per rule), DVC remote, CI | 83 tests | #1, #12 (#11 still open) |
-| A — knowledge | ASSISTments + EdNet in DVC, EDA, cleaning, app columns, student splits, `features.py`, `predict_mastery()` stub, spot check | ASSISTments 346,860 -> **253,278** rows; EdNet sample 652,345 -> **638,684**; 20/20 spot check | #13–#19 |
-| B — speech | `audio.py` (16 kHz FLAC, loudness, VAD), `transcribe()` Gemini stub, `build_dataset.py`, Whisper draft script | Pipeline ready; **dataset not built yet** (no audio in DVC) | #2 (#3–#5, #7–#10 open) |
-| C — topics | Topic lists + labeling guide + seed, `extract.py` (PDF/PPTX/OCR), 7-step `clean.py`, Label Studio + Gemini pre-labels, `classify_chunks()` stub, lecture splits | 654 -> **557** chunks; 390 / 87 / 80 split by lecture | #20–#28 |
+All Week 1 checkup issues (circular C evaluation, kappa check, professor anonymization, YAML config for keywords, re-measured PFA baseline, `db/migrations/`) were resolved in Week 2:
 
-**Week 1 gate:** A ✅ and C ✅ (dataset + data card + stub passing contract tests). B: stub ✅, dataset ⏳ — waiting on recordings, corrections and MGB-3/ArzEn access.
+- **Backend & Staging (`dev` -> Railway + Supabase):** Created `dev` branch, Supabase `dev` & `staging` projects (`0001_init.sql`–`0005_worker.sql` + `course_topics_seed.sql`), FastAPI `/api/v1` service (`services/api/` — auth, 50 MB chunked lecture upload staging, quiz attempts, mastery), worker (`services/worker/` — `lecture_slides`, `lecture_audio`, `quiz_attempt` jobs + `ml_core/registry.py`), Dockerfiles, and staging smoke workflow (`.github/workflows/smoke.yml`, `scripts/smoke_test.py`, `docs/deploy/staging.md`).
+- **Model A — knowledge:** Trained and evaluated `knowledge_model_v1` and `knowledge_model_v2` (`ml/knowledge/eval_v1.md`, `model_card.md`); re-measured PFA bar at `0.7340` AUC; added runtime loader (`KNOWLEDGE_MODEL_VERSION=v1|v2`).
+- **Model B — speech:** Built ArzEn v1 dataset (`5,920` clips / `11.30 h`), fine-tuned `speech_model_v1` (`CER 0.191`, `WER 0.382`, `RTF 0.436`), and added Gemini segment-type filtering (`label_segments`, `content_segments`; `CONTENT F1 0.988` on 578 reviewed units). Replaced the people-dependent recording/MGB-3 tasks with public CC BY-SA 4.0 ArzEn and automated error checks (`ml/speech/data_card.md`).
+- **Model C — topics:** Completed 200-slide blind double annotation (`kappa = 0.9338`), anonymized professor names (`P1`, `P2`…), expanded corpus to courses `4` (`embedded_systems`) & `5` (`software`) (`0003_add_embedded_software_topics.sql`, `topics_processed_v2.parquet`, `1,832` active chunks), and trained `topics_model_v1` (E5 pairwise ranker, `0.8353` OS test accuracy, `1.72 s` per 40-chunk lecture).
+- **QA docs:** Added `docs/qa/week2_checklist.md`.
+- **Carried into Week 3:** `v0.2.0` git tag on `main`, Flutter app screens & staging build (W2-22/W2-23), real-phone QA, and model production gates.
 
-### 7.2 Still open from Week 1 (carried into Week 2)
+### 7.3 Week 3 — in progress on `dev` (target release `v0.3.0`, Day 7 = 2026-12-15)
 
-| Issue | Owner | Note |
-| --- | --- | --- |
-| #3, #4, #5, #6 | Omar Negm | Draft transcripts, public dataset conversion, error-rate filter + splits, Day 7 review |
-| #7, #8, #9, #10 | Fares | Permissions/MGB-3 + ArzEn access, recordings, 2 h of corrections, 30-clip check |
-| #11 | Amr | Code is merged; close it once everyone can `dvc pull` |
+**Merged to `dev`:**
+- **Database (`db/`):** `0006_summary_and_study_plan.sql` (`lecture_summaries`, `study_plan_items`) and `0007_refresh_study_plan.sql` (`refresh_study_plan` RPC) applied to Supabase `dev` and `staging` on 2026-12-10 (`db/README.md`, PRs #87, #86, #113).
+- **API (`services/api/`):** Added `GET /api/v1/courses/{course_id}/readiness` (PR #83), `GET /api/v1/lectures/{lecture_id}/summary` and `/questions` (PR #88), and `GET /api/v1/study-plan` (PR #89).
+- **Worker (`services/worker/`):** Added grounded Gemini lecture summary generation (`generate_lecture_summary`, up to 4 verbatim-cited excerpts; PR #82, #111), Gemini quiz draft generation, and automatic rule-based study-plan refresh on `quiz_attempt` jobs (`ml_core/knowledge/study_plan.py`, PR #89).
+- **Evals & Speech benchmark (`evals/`, `ml/speech/`):** Added offline + live `--generate` evaluators for `evals.lecture_summary` (PR #111) and `evals.quiz_generator` (PR #75, #76, #112), plus worker RTF and peak-RAM benchmarking script `ml/speech/scripts/measure_worker.py` (W3-16, PR #112).
+- **Mobile app (`apps/mobile/`):** Scaffolded Flutter project (`0.2.0+1`) with `AppConfig`, Dio `ApiClient`, `go_router`, theme, Arabic RTL default (`app_ar.arb`, `app_en.arb`), unit tests, and the `mobile` CI job (`dart format`, `flutter analyze --fatal-infos`, `flutter test`) (PR #125).
+- **Pilot & Release prep (`docs/pilot/`):** Added AR/EN pilot consent text, Google Play internal testing setup, keystore backup instructions, decision table (`docs/pilot/README.md`, W3-19), and Day 7 checklist (`docs/pilot/week3_release.md`, W3-20) (PR #112).
 
-### 7.3 Week 1 checkup — problems found (fixed in Week 2)
+**Remaining before Week 3 release (`docs/pilot/week3_release.md`):**
+- [ ] Tag `v0.2.0` on `main` (W3-01) if required before `v0.3.0` (`release: week-2` PR #110 is merged on `main`, untagged)
+- [ ] Merge Flutter feature screens (auth, courses, upload/chunks/summary, quiz, mastery, readiness, study plan) into `dev` and distribute staging APK via Firebase App Distribution (W3-08 to W3-10)
+- [ ] Run live `--generate` evals for summaries and quizzes, Model B Gemini vs `v1` + `measure_worker.py` on the worker, and Model C `TOPICS_MODEL_VERSION=v1` for a full day on staging (W3-06, W3-16, W3-18)
+- [ ] Record written decisions on Model A's release gate (W3-12) and iOS/TestFlight (W3-19)
+- [ ] Complete pilot prep (20 students, signed consent, Google Play internal testing) and run manual QA on a real Android phone in AR and EN
+- [ ] Merge `release: week-3` from `dev` to `main`, apply migrations + `*_MODEL_VERSION` updates to production, and tag `v0.3.0`
 
-1. **Model C stub accuracy 1.0000 is circular.** `ml/topics/scripts/build_dataset.py` uses `predicted_topic_id` (the stub's own output) as the true label. There is no real baseline yet -> **W2-17 (#51)**.
-2. **Model C kappa 1.0000 is not credible.** 200/200 labels agree, and both annotator columns were committed by the same person -> **W2-18 (#52)**.
-3. **Professor names are committed** in `ml/topics/verified_labels.json`, `label_studio_tasks.json` and `spot_check_30.md`, which breaks the "P1, P2…" rule -> **W2-19 (#53)**.
-4. `TOPIC_KEYWORDS` and the 0.05 threshold are hard-coded in `ml_core/topics/predict.py`; they belong in YAML -> **W2-17 (#51)**.
-5. The PFA baseline (AUC 0.717) was measured on the original 525,534-row file, but we now use the corrected file. Re-measure it before comparing -> **W2-09 (#43)**.
-6. `schemas.py` still says "Draft v0" and has no `TopicMastery` row; `db/migrations/` is empty -> **W2-02 (#36)**.
+**Repo health (`dev`, checked 2026-12-13):** `pytest` `329 passed, 1 skipped` (Windows run excluding `ml_core/tests/test_speech_measure_worker.py`, which uses POSIX `resource` and runs on Linux CI) · `services/api/tests` `62 passed` · `ruff check .` and `ruff format --check .` clean.
 
-### 7.4 Week 2 — Train v1 models and stand up the app on staging
+### 7.4 Week 4 (next)
 
-**Goal:** each model has a trained v1 compared honestly against its stub on the test set, and the app runs end to end on staging (sign up -> upload a lecture -> topic-tagged chunks -> quiz attempt -> mastery) with the stubs behind the same `predict()` functions. From Week 2 app work branches from and merges into **`dev`**.
-
-| Task | Issue | Team | Owner | Due | AI help | What |
-| --- | --- | --- | --- | --- | --- | --- |
-| W2-01 | #35 | All | Omar Negm | Day 1 | Low | Kickoff, `dev` branch + protection, carry-over |
-| W2-02 | #36 | All | Omar Negm | Day 2 | Medium | Supabase dev project, `0001_init.sql` + RLS, `TopicMastery` |
-| W2-03 | #37 | All | Amr | Day 4 | High | FastAPI `/api/v1` with auth and tests |
-| W2-04 | #38 | All | Omar Negm | Day 5 | High | Worker + `ml_core/registry.py` (model versions from env vars) |
-| W2-05 | #39 | All | Omar Negm | Day 6 | Medium | Staging: Supabase + Railway auto-deploy + smoke test |
-| W2-06 | #40 | All | Hager | Day 7 | Medium | QA checklist, run on staging, file bugs |
-| W2-07 | #41 | All | Omar Negm | Day 7 | Low | Reviews, demo, gate, release `v0.2.0` |
-| W2-08 | #42 | A | Amr | Day 3 | High | `train.py` -> `knowledge_model_v1` |
-| W2-09 | #43 | A | Hager | Day 4 | High | `evaluate.py`: stub vs PFA vs v1, EdNet transfer |
-| W2-10 | #44 | A | Amr | Day 5 | Medium | `predict_mastery()` versioned, < 100 ms |
-| W2-11 | #45 | A | Hager | Day 6 | Medium | Model card, edge-case tests, `dvc push` |
-| W2-12 | #46 | B | Fares | Day 3 | Low | 10+ recordings, 3+ professors |
-| W2-13 | #47 | B | Fares | Day 5 | Low | 4+ hours corrected |
-| W2-14 | #48 | B | Omar Negm | Day 5 | Medium | Fine-tune Whisper-small -> `speech_model_v1` |
-| W2-15 | #49 | B | Omar Negm | Day 6 | Medium | CER/WER, code-switch breakdown, RTF, model card |
-| W2-16 | #50 | B | Fares | Day 7 | Low | Listen to 30 v1 outputs; error report |
-| W2-17 | #51 | C | Omar Mustafa | Day 2 | Medium | Fix circular evaluation; config for keywords |
-| W2-18 | #52 | C | Mariam | Day 2 | Low | Redo blind 200 labels; real kappa |
-| W2-19 | #53 | C | Mariam | Day 3 | High | Anonymize names; `topics_processed_v2` |
-| W2-20 | #54 | C | Mariam | Day 5 | High | `train.py` -> `topics_model_v1` |
-| W2-21 | #55 | C | Omar Mustafa | Day 6 | Medium | `evaluate.py`, versioned `classify_chunks()`, < 5 s/lecture |
-| W2-22 | #56 | App | Omar Mustafa | Day 2 | High | Flutter project, core, Arabic RTL, CI mobile green |
-| W2-23 | #57 | App | Omar Mustafa | Day 6 | High | Auth, courses, upload screens; staging test build |
-
-**Dependencies:** W2-03 (API) needs W2-02's Supabase dev project · W2-14 needs #4 and #5 (speech dataset) · W2-20 needs W2-17 and W2-19 · W2-10, W2-15 and W2-21 need W2-04's registry · W2-05 needs W2-02, W2-03 and W2-04 · W2-06 needs W2-05 and W2-23.
-
-### 7.5 Week 2 testing
-
-| Layer | Test | Where |
-| --- | --- | --- |
-| Unit | Every new cleaning / feature / metric / registry function | `ml_core/tests/`, CI |
-| Contract | Each `predict()` parametrized over `stub` and `v1` | `ml_core/tests/test_contracts.py`, CI |
-| Speed | A < 100 ms/call · C < 5 s/lecture · B real-time factor <= 0.5 | Tests + model cards |
-| Model eval | Test split only: A AUC/log-loss/calibration · B CER/WER (`normalize_for_eval`) · C accuracy/macro-F1 | `ml/<model>/scripts/evaluate.py` |
-| API | Each route: happy path, 401, 422 | `services/api/tests/`, CI |
-| Worker | Fake slide/audio/quiz jobs end `done`; failures end `failed` | `services/worker/tests/`, CI |
-| App | Widget tests in Arabic (RTL) and English; provider tests; integration test on staging | `apps/mobile/test/`, `integration_test/`, CI |
-| Manual | QA checklist on a real Android phone | `docs/qa/week2_checklist.md` |
-
-### 7.6 Week 2 gate (Day 7)
-
-- [ ] `dev` exists; API + worker auto-deploy to staging; smoke test green
-- [ ] App test build: sign up -> upload -> chunks -> quiz -> mastery works on staging in Arabic and English
-- [ ] Each model: v1 in DVC with a model card and an honest test-set comparison against its stub (and A against the re-measured PFA)
-- [ ] No professor names or student data in Git; real kappa >= 0.80 for model C
-- [ ] A model goes live on staging only if it passes every box in 5.4; otherwise it stays `stub`
-- [ ] Release `week-2` merged to `main`, tagged `v0.2.0`
-
-### 7.7 After Week 2 (tentative — check against the 4-week build plan)
-
-Week 3: quizzes, study plan and readiness screens; the summaries and quiz generator (Gemini, server-side) with evals in `evals/`; a model goes to production after its full day on staging; decide on iOS/TestFlight. Week 4: the 20-student pilot on Google Play internal testing.
+20-student pilot on Google Play internal testing (`0.3.0+n`, `config/prod.json`), monitoring real uploads, quizzes, study plans, and model quality on production.

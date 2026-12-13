@@ -2,39 +2,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/app.dart';
-import 'package:study_coach/core/router/app_router.dart';
+import 'package:study_coach/core/l10n/language_toggle.dart';
+import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 
 void main() {
   testWidgets(
-    'starts in Arabic RTL by default and switches cleanly to English LTR',
+    'opens onboarding in Arabic RTL and switches cleanly to English LTR',
     (tester) async {
       await tester.pumpWidget(const ProviderScope(child: StudyCoachApp()));
-      await tester.pumpAndSettle();
+      await tester.pump();
 
       final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(materialApp.locale, const Locale('ar'));
-
-      final homeContext = tester.element(find.byType(HomePlaceholderScreen));
-      expect(Directionality.of(homeContext), TextDirection.rtl);
       expect(find.text('مدرب الدراسة الذكي'), findsOneWidget);
-      expect(find.text('مرحباً بك في مدرب الدراسة الذكي'), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(HomePlaceholderScreen.languageSwitchButtonKey),
-      );
-      await tester.pumpAndSettle();
+      // The splash hands over to onboarding.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 600));
 
-      final updatedMaterialApp = tester.widget<MaterialApp>(
-        find.byType(MaterialApp),
-      );
-      expect(updatedMaterialApp.locale, const Locale('en'));
+      final onboarding = tester.element(find.byType(OnboardingScreen));
+      expect(Directionality.of(onboarding), TextDirection.rtl);
+      expect(find.text('ارفع المحاضرة'), findsOneWidget);
 
-      final updatedHomeContext = tester.element(
-        find.byType(HomePlaceholderScreen),
-      );
-      expect(Directionality.of(updatedHomeContext), TextDirection.ltr);
-      expect(find.text('AI Study Coach'), findsOneWidget);
-      expect(find.text('Welcome to AI Study Coach'), findsOneWidget);
+      await tester.tap(find.byKey(LanguageToggle.englishKey));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      final updatedApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(updatedApp.locale, const Locale('en'));
+      final updated = tester.element(find.byType(OnboardingScreen));
+      expect(Directionality.of(updated), TextDirection.ltr);
+      expect(find.text('Upload the lecture'), findsOneWidget);
     },
   );
 }

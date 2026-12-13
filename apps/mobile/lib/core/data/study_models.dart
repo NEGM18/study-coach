@@ -1,0 +1,228 @@
+import 'package:study_coach/core/network/study_coach_api.dart';
+
+/// Typed views over the `/api/v1` JSON (snake_case on the wire).
+///
+/// Hand-written for the review build; they read the same fields the API's
+/// pydantic schemas send, so a later freezed version can drop in behind them.
+
+String? _string(Object? value) => value is String ? value : null;
+
+double? _double(Object? value) => value is num ? value.toDouble() : null;
+
+int _int(Object? value) => value is num ? value.toInt() : 0;
+
+class Course {
+  const new({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.nameAr,
+  });
+
+  factory fromJson(Json json) => Course(
+    id: _int(json['course_id']),
+    code: _string(json['code']) ?? '',
+    name: _string(json['name']) ?? '',
+    nameAr: _string(json['name_ar']),
+  );
+
+  final int id;
+  final String code;
+  final String name;
+  final String? nameAr;
+
+  String displayName({required bool isArabic}) =>
+      isArabic ? (nameAr ?? name) : name;
+}
+
+class Topic {
+  const new({
+    required this.id,
+    required this.courseId,
+    required this.name,
+    this.nameAr,
+  });
+
+  factory fromJson(Json json) => Topic(
+    id: _int(json['topic_id']),
+    courseId: _int(json['course_id']),
+    name: _string(json['name']) ?? '',
+    nameAr: _string(json['name_ar']),
+  );
+
+  final int id;
+  final int courseId;
+  final String name;
+  final String? nameAr;
+
+  String displayName({required bool isArabic}) =>
+      isArabic ? (nameAr ?? name) : name;
+}
+
+enum LectureStatus { pending, processing, done, failed }
+
+enum SourceType { audio, slides, pdf }
+
+class Lecture {
+  const new({
+    required this.id,
+    required this.courseId,
+    required this.title,
+    required this.sourceType,
+    required this.status,
+    required this.createdAt,
+    this.titleAr,
+  });
+
+  factory fromJson(Json json) => Lecture(
+    id: _int(json['lecture_id']),
+    courseId: _int(json['course_id']),
+    title: _string(json['title']) ?? '',
+    titleAr: _string(json['title_ar']),
+    sourceType: SourceType.values.firstWhere(
+      (type) => type.name == json['source_type'],
+      orElse: () => SourceType.pdf,
+    ),
+    status: LectureStatus.values.firstWhere(
+      (status) => status.name == json['status'],
+      orElse: () => LectureStatus.pending,
+    ),
+    createdAt:
+        DateTime.tryParse(_string(json['created_at']) ?? '')?.toLocal() ??
+        DateTime.now(),
+  );
+
+  final int id;
+  final int courseId;
+  final String title;
+  final String? titleAr;
+  final SourceType sourceType;
+  final LectureStatus status;
+  final DateTime createdAt;
+
+  String displayTitle({required bool isArabic}) =>
+      isArabic ? (titleAr ?? title) : title;
+}
+
+/// Course readiness. [score] is null when no topic is assessed yet.
+class Readiness {
+  const new({
+    required this.score,
+    required this.coverage,
+    required this.assessedTopicCount,
+    required this.topicCount,
+  });
+
+  factory fromJson(Json json) => Readiness(
+    score: _double(json['score']),
+    coverage: _double(json['coverage']) ?? 0,
+    assessedTopicCount: _int(json['assessed_topic_count']),
+    topicCount: _int(json['topic_count']),
+  );
+
+  final double? score;
+  final double coverage;
+  final int assessedTopicCount;
+  final int topicCount;
+
+  bool get hasScore => score != null;
+}
+
+enum PlanAction { assess, practice, review }
+
+class PlanItem {
+  const new({
+    required this.topicId,
+    required this.position,
+    required this.action,
+    required this.minutes,
+    required this.mastery,
+  });
+
+  factory fromJson(Json json) => PlanItem(
+    topicId: _int(json['topic_id']),
+    position: _int(json['position']),
+    action: PlanAction.values.firstWhere(
+      (action) => action.name == json['action'],
+      orElse: () => PlanAction.practice,
+    ),
+    minutes: _int(json['minutes']),
+    mastery: _double(json['mastery']),
+  );
+
+  final int topicId;
+  final int position;
+  final PlanAction action;
+  final int minutes;
+  final double? mastery;
+}
+
+class TopicMastery {
+  const new({required this.topicId, required this.mastery});
+
+  factory fromJson(Json json) => TopicMastery(
+    topicId: _int(json['topic_id']),
+    mastery: _double(json['mastery']) ?? 0,
+  );
+
+  final int topicId;
+  final double mastery;
+}
+
+class SummaryPoint {
+  const new({required this.chunkId, required this.text});
+
+  factory fromJson(Json json) => SummaryPoint(
+    chunkId: _string(json['chunk_id']) ?? '',
+    text: _string(json['text']) ?? '',
+  );
+
+  final String chunkId;
+  final String text;
+}
+
+class TranscriptSegment {
+  const new({required this.start, required this.end, required this.text});
+
+  factory fromJson(Json json) => TranscriptSegment(
+    start: _double(json['start_s']) ?? 0,
+    end: _double(json['end_s']) ?? 0,
+    text: _string(json['text']) ?? '',
+  );
+
+  final double start;
+  final double end;
+  final String text;
+}
+
+class QuizQuestion {
+  const new({
+    required this.id,
+    required this.topicId,
+    required this.stem,
+    required this.choices,
+  });
+
+  factory fromJson(Json json) => QuizQuestion(
+    id: _int(json['question_id']),
+    topicId: _int(json['topic_id']),
+    stem: _string(json['stem']) ?? '',
+    choices: <String>[
+      for (final choice in (json['choices'] as List<Object?>?) ?? <Object?>[])
+        '$choice',
+    ],
+  );
+
+  final int id;
+  final int topicId;
+  final String stem;
+  final List<String> choices;
+}
+
+/// `mm:ss` for a time in seconds.
+String formatClock(double seconds) {
+  final total = seconds.round();
+  final minutes = (total ~/ 60).toString().padLeft(2, '0');
+  final rest = (total % 60).toString().padLeft(2, '0');
+  return '$minutes:$rest';
+}

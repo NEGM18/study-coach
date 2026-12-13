@@ -1,0 +1,64 @@
+name: iOS simulator
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [dev]
+    paths:
+      - apps/mobile/**
+      - .github/workflows/ios-simulator.yml
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - name: Prepare Flutter
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          dart run build_runner build
+      - name: Build for iPhone simulator
+        run: |
+          jq '.DEMO_MODE = "offline" | .API_BASE_URL = "http://127.0.0.1:8000/api/v1"' \
+            config/demo.json.example > "$RUNNER_TEMP/ios-demo.json"
+          flutter build ios --simulator --debug --dart-define-from-file="$RUNNER_TEMP/ios-demo.json"
+      - name: Launch on an iPhone simulator
+        run: |
+          device_id="$(xcrun simctl list devices available --json | jq -er '
+            first(.devices | to_entries | sort_by(.key) | reverse | .[].value[]
+              | select(.name | startswith("iPhone")) | .udid)
+          ')"
+          app_path="build/ios/iphonesimulator/Runner.app"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Info.plist")"
+
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl install "$device_id" "$app_path"
+          xcrun simctl launch "$device_id" "$bundle_id"
+          sleep 5
+
+          mkdir -p "$RUNNER_TEMP/ios-simulator"
+          xcrun simctl io "$device_id" screenshot "$RUNNER_TEMP/ios-simulator/launch.png"
+          xcrun simctl spawn "$device_id" launchctl list | awk -v bundle_id="$bundle_id" '
+            $1 ~ /^[0-9]+$/ && index($3, bundle_id) { print; running = 1 }
+            END { if (!running) exit 1 }
+          '
+          ditto -c -k --keepParent "$app_path" "$RUNNER_TEMP/ios-simulator/Study-Coach-Simulator.zip"
+      - name: Upload simulator build and screenshot
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: study-coach-ios-simulator
+          path: ${{ runner.temp }}/ios-simulator/
+          if-no-files-found: ignore

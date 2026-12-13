@@ -371,6 +371,8 @@ const SLICE_BUDGET_MS = 95_000;
 const GIVE_UP_MS = 25 * 60_000;
 const AUDIO_WINDOW_S = 600;
 const AUDIO_PARALLEL = 3;
+const AUDIO_GAP_S = 20; // a window whose transcript ends this far before the window end is asked again from there
+const AUDIO_GAP_TRIES = 3;
 const MAX_STAGE_ERRORS = 2;
 
 type Job = { job_id: number; lecture_id: number; status: string; tries: number; payload: Json; updated_at: string; created_at: string };
@@ -546,25 +548,32 @@ async function transcribeAudio(work: Work): Promise<void> {
   const duration = Math.max(1, Number(work.job.payload.duration_s) || AUDIO_WINDOW_S);
   const file = { file_data: { mime_type: work.job.payload.file_mime, file_uri: work.job.payload.file_uri } };
   let next = Number(work.job.payload.next_s) || 0;
-  while (next < duration) {
+  // gaps: [start, end, tries] parts of a window the model stopped short of; asked again before moving on.
+  const gaps = ((work.job.payload.gaps as number[][]) ?? []).map((g) => [...g]);
+  while (next < duration || gaps.length) {
     if (Date.now() - work.started > SLICE_BUDGET_MS) return;
-    const starts: number[] = [];
-    for (let s = next; s < duration && starts.length < AUDIO_PARALLEL; s += AUDIO_WINDOW_S) starts.push(s);
-    const results = await Promise.all(starts.map((s) => transcribeWindow(work, file, s, duration)));
-    for (const [k, segments] of results.entries()) {
-      const w = Math.round(starts[k] / AUDIO_WINDOW_S);
-      await replaceChunks(work, segments, (i) => `l${work.lecture.lecture_id}_s${String(w).padStart(3, "0")}${String(i + 1).padStart(3, "0")}`,
-        `l${work.lecture.lecture_id}_s${String(w).padStart(3, "0")}`);
+    const tasks: number[][] = gaps.splice(0, AUDIO_PARALLEL);
+    for (let s = next; s < duration && tasks.length < AUDIO_PARALLEL; s += AUDIO_WINDOW_S) {
+      tasks.push([s, Math.min(s + AUDIO_WINDOW_S, duration), 0]);
+      next = Math.min(s + AUDIO_WINDOW_S, duration);
     }
-    next = starts[starts.length - 1] + AUDIO_WINDOW_S;
-    await savePayload(work, { next_s: Math.min(next, duration), stage_errors: 0 });
+    const results = await Promise.all(tasks.map(([a, b]) => transcribeWindow(work, file, a, b, duration)));
+    for (const [k, segments] of results.entries()) {
+      const [a, b, tries] = tasks[k];
+      const prefix = `l${work.lecture.lecture_id}_s${String(Math.floor(a)).padStart(5, "0")}`;
+      await replaceChunks(work, segments, (i) => `${prefix}${String(i + 1).padStart(3, "0")}`, prefix);
+      const covered = Math.max(a, ...segments.map((s) => Number(s.end_s) || a));
+      if (segments.length && b - covered > AUDIO_GAP_S && covered > a + 5 && tries < AUDIO_GAP_TRIES) {
+        gaps.push([Math.floor(covered), b, tries + 1]);
+      }
+    }
+    await savePayload(work, { next_s: next, gaps, stage_errors: 0 });
   }
   if (!(await lectureChunks(work.lecture.lecture_id)).length) throw new Error("No speech found in the recording");
   await setStage(work, "topics");
 }
 
-async function transcribeWindow(work: Work, file: Json, start: number, duration: number): Promise<Segment[]> {
-  const end = Math.min(start + AUDIO_WINDOW_S, duration);
+async function transcribeWindow(work: Work, file: Json, start: number, end: number, duration: number): Promise<Segment[]> {
   const whole = start === 0 && end >= duration;
   const range = whole ? "the whole recording" : `only the part from ${clock(start)} to ${clock(end)} (MM:SS)`;
   const out = await gemini([file, {
@@ -572,6 +581,7 @@ async function transcribeWindow(work: Work, file: Json, start: number, duration:
       `This is a recorded university lecture titled "${work.lecture.title}", often Egyptian Arabic mixed with English terms.`,
       `Transcribe ${range}.`,
       "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
+      `Transcribe every sentence up to ${clock(end)}; do not summarise, skip parts or stop early.`,
       "Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the whole recording.",
       "slide_no is null. lang is 'ar', 'en' or 'mixed'. If there is no speech in this part, return no segments. Return JSON only.",
     ].join("\n"),
@@ -705,6 +715,7 @@ async function tagTopics(work: Work): Promise<void> {
     text: [
       `Excerpts of the university lecture "${work.lecture.title}" are below, numbered [i].`,
       "Tag each excerpt with the topic_id of the course syllabus topic it teaches, or null if none fits (title slides, admin, small talk).",
+      "Give every excerpt an entry with i, topic_id and confidence. Pick the closest topic whenever the excerpt teaches course material.",
       "Syllabus:", topicList, "", excerptList(chunks),
       "Return JSON {\"tags\": [{\"i\": number, \"topic_id\": number|null, \"confidence\": number 0-1}]} with one entry per excerpt.",
     ].join("\n"),
@@ -719,6 +730,9 @@ async function tagTopics(work: Work): Promise<void> {
     }
   }
   if (!tags.size) throw new Error("No topic tags returned");
+  // Every excerpt untagged is almost always a bad answer; ask once more before accepting it.
+  const untagged = [...tags.values()].every((t) => t.topic == null);
+  if (untagged && chunks.length > 1 && !work.job.payload.stage_errors) throw new Error("No excerpt matched a topic");
   await saveTags(work, chunks, (i) => tags.get(i) ?? { topic: null, conf: 0 });
   await setStage(work, "summary");
 }
@@ -744,7 +758,7 @@ const TAGS_SCHEMA = {
       items: {
         type: "object",
         properties: { i: { type: "integer" }, topic_id: { type: "integer", nullable: true }, confidence: { type: "number" } },
-        required: ["i"],
+        required: ["i", "topic_id", "confidence"],
       },
     },
   },

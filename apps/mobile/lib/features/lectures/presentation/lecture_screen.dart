@@ -190,7 +190,6 @@ class _SummaryTab extends ConsumerWidget {
               title: l10n.fallbackContentTitle,
               text: l10n.fallbackContentBody,
               color: AppColors.warning,
-              icon: Icons.info_outline_rounded,
             ),
             const SizedBox(height: 12),
           ],

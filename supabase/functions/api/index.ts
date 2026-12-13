@@ -600,6 +600,70 @@ async function gemini(parts: Json[], schema?: Json): Promise<Json> {
   throw new Error(`Gemini failed: ${lastError}`);
 }
 
+// ------------------------------------------------------------------ chat
+
+const CHAT_CONTEXT_CHARS = 24_000;
+const CHAT_SCHEMA = {
+  type: "OBJECT",
+  properties: { answer: { type: "STRING" }, lecture_id: { type: "INTEGER", nullable: true } },
+  required: ["answer"],
+};
+
+/** Answers a student's question with Gemini, grounded in the course's processed lectures. */
+async function chat(uid: string, body: Json): Promise<Json> {
+  const courseId = positiveInt(String(body.course_id ?? ""), "course_id");
+  const message = String(body.message ?? "").trim().slice(0, 2000);
+  if (!message) throw new HttpError(422, "message is required");
+  await requireMember(uid, courseId);
+  const course = (must(await db.from("courses").select("name,name_ar").eq("course_id", courseId).limit(1)) as Json[])[0] ?? {};
+  const topics = await courseTopics(courseId);
+  const lectures = must(
+    await db.from("lectures").select("lecture_id,title,status").eq("course_id", courseId).eq("status", "done")
+      .order("created_at", { ascending: false }).limit(5),
+  ) as Json[];
+  const ids = lectures.map((l) => l.lecture_id as number);
+  const [chunks, summaries] = ids.length
+    ? await Promise.all([
+      db.from("lecture_chunks").select("lecture_id,chunk_id,text").in("lecture_id", ids).order("chunk_id"),
+      db.from("lecture_summaries").select("lecture_id,points").in("lecture_id", ids),
+    ])
+    : [{ data: [] }, { data: [] }];
+  let context = "";
+  for (const lecture of lectures) {
+    const points = ((summaries.data ?? []) as Json[]).find((s) => s.lecture_id === lecture.lecture_id)?.points as Json[] | undefined;
+    const text = ((chunks.data ?? []) as Json[]).filter((c) => c.lecture_id === lecture.lecture_id).map((c) => c.text).join("\n");
+    context += `\n### Lecture ${lecture.lecture_id}: ${lecture.title}\nSummary: ${(points ?? []).map((p) => p.text ?? p).join(" | ")}\n${text}\n`;
+    if (context.length > CHAT_CONTEXT_CHARS) break;
+  }
+  context = context.slice(0, CHAT_CONTEXT_CHARS);
+  const history = (Array.isArray(body.history) ? body.history as Json[] : []).slice(-8)
+    .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
+  const prompt = `You are Study Coach, a friendly study tutor for an Egyptian university student in the course "${course.name ?? ""}".\n` +
+    `Course topics: ${topics.map((t) => t.name).join(", ")}.\n` +
+    (context ? `Lecture material the student uploaded:\n${context}\n` : "The student has not uploaded lectures for this course yet.\n") +
+    (history ? `Conversation so far:\n${history}\n` : "") +
+    `Student: ${message}\n\n` +
+    `Answer clearly and helpfully in the same language and dialect the student used (Egyptian Arabic, English, or a mix). ` +
+    `Prefer the lecture material when it is relevant and say which lecture it comes from; otherwise use your own knowledge of the subject. ` +
+    `Keep it under 180 words, use short paragraphs or bullet points, no markdown headings. ` +
+    `Return JSON {"answer": string, "lecture_id": the lecture you used or null}.`;
+  try {
+    const out = await gemini([{ text: prompt }], CHAT_SCHEMA);
+    const lectureId = ids.includes(Number(out.lecture_id)) ? Number(out.lecture_id) : null;
+    const lecture = lectures.find((l) => l.lecture_id === lectureId);
+    return { answer: String(out.answer ?? "").trim(), lecture_id: lectureId, lecture_title: lecture?.title ?? null, source: "gemini" };
+  } catch (error) {
+    console.error("chat failed", error);
+    const lecture = lectures[0];
+    const points = ((summaries.data ?? []) as Json[]).find((s) => s.lecture_id === lecture?.lecture_id)?.points as Json[] | undefined;
+    const answer = lecture && points?.length
+      ? `From "${lecture.title}":\n` + points.slice(0, 3).map((p) => `• ${p.text ?? p}`).join("\n")
+      : `Let's work on ${course.name ?? "this course"} together. Start with ${topics[0]?.name ?? "the first topic"}, ` +
+        `then upload a lecture and I'll summarise it and quiz you on it.`;
+    return { answer, lecture_id: lecture?.lecture_id ?? null, lecture_title: lecture?.title ?? null, source: "fallback" };
+  }
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -668,6 +732,7 @@ async function route(req: Request): Promise<Response> {
     );
     return json(rows);
   }
+  if (path === "/chat" && method === "POST") return json(await chat(uid, await req.json()));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
   if (path === "/mastery" && method === "GET") {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");

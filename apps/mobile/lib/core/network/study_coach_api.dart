@@ -55,6 +55,27 @@ class StudyCoachApi {
     },
   );
 
+  /// Asks the coach a free question about [courseId]. The server answers
+  /// with Gemini, grounded in the course's lectures. An empty `answer` means
+  /// no live answer: the chat then quotes the closest lecture line itself.
+  Future<Json> askCoach({
+    required int courseId,
+    required String message,
+    List<Json> history = const <Json>[],
+  }) => fallback.run(
+    operation: 'POST /chat',
+    timeout: const Duration(seconds: 45),
+    live: () => _post(
+      '/chat',
+      data: <String, Object?>{
+        'course_id': courseId,
+        'message': message,
+        'history': history,
+      },
+    ),
+    simulated: () => <String, Object?>{'answer': ''},
+  );
+
   /// `score` is null when no topic is assessed: show "No score yet", not 0%.
   Future<Json> getReadiness(int courseId, List<int> topicIds) => fallback.run(
     operation: 'GET /courses/$courseId/readiness',

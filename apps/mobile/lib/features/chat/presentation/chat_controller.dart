@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:study_coach/core/network/study_coach_api.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/features/chat/domain/chat_message.dart';
 
@@ -43,13 +45,27 @@ class ChatController extends Notifier<ChatState> {
     if (trimmed.isEmpty) {
       return;
     }
-    ask(trimmed, detectIntent(trimmed));
+    final words = trimmed.split(RegExp(r'\s+')).length;
+    ask(
+      trimmed,
+      words > maxShortcutWords
+          ? CoachReplyKind.grounded
+          : detectIntent(trimmed),
+    );
   }
 
-  /// Sends [text] as the user and answers with a [reply] card.
+  /// Sends [text] as the user and answers with a [reply] card. A
+  /// [CoachReplyKind.grounded] reply asks the AI coach on the server first.
   void ask(String text, CoachReplyKind reply) {
     final courseId = ref.read(sessionProvider).focusCourseId;
     final conversation = _conversation;
+    final history = <Json>[
+      for (final message in state.messages)
+        <String, Object?>{
+          'is_user': message.isUser,
+          'text': message.isUser ? message.text : (message.answer ?? ''),
+        },
+    ];
     state = state.copyWith(
       messages: <ChatMessage>[
         ...state.messages,
@@ -62,26 +78,50 @@ class ChatController extends Notifier<ChatState> {
       ],
       isCoachTyping: true,
     );
-    unawaited(
-      Future<void>.delayed(typingDelay, () {
-        if (!ref.mounted || conversation != _conversation) {
-          return;
-        }
-        state = state.copyWith(
-          messages: <ChatMessage>[
-            ...state.messages,
-            ChatMessage(
-              id: _nextId++,
-              isUser: false,
-              reply: reply,
-              courseId: courseId,
-              query: text,
-              sentAt: DateTime.now(),
-            ),
-          ],
-          isCoachTyping: false,
-        );
-      }),
+    unawaited(_reply(text, reply, courseId, conversation, history));
+  }
+
+  Future<void> _reply(
+    String text,
+    CoachReplyKind reply,
+    int courseId,
+    int conversation,
+    List<Json> history,
+  ) async {
+    String? answer;
+    int? lectureId;
+    if (reply == CoachReplyKind.grounded) {
+      try {
+        final row = await ref
+            .read(studyCoachApiProvider)
+            .askCoach(courseId: courseId, message: text, history: history);
+        final value = (row['answer'] as String? ?? '').trim();
+        answer = value.isEmpty ? null : value;
+        lectureId = (row['lecture_id'] as num?)?.toInt();
+      } on Object catch (error) {
+        developer.log('coach answer failed: $error', name: 'chat');
+      }
+    } else {
+      await Future<void>.delayed(typingDelay);
+    }
+    if (!ref.mounted || conversation != _conversation) {
+      return;
+    }
+    state = state.copyWith(
+      messages: <ChatMessage>[
+        ...state.messages,
+        ChatMessage(
+          id: _nextId++,
+          isUser: false,
+          reply: reply,
+          courseId: courseId,
+          query: text,
+          answer: answer,
+          lectureId: lectureId,
+          sentAt: DateTime.now(),
+        ),
+      ],
+      isCoachTyping: false,
     );
   }
 }

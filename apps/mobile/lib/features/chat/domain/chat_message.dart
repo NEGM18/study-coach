@@ -19,6 +19,8 @@ class ChatMessage {
     this.reply,
     this.courseId,
     this.query,
+    this.answer,
+    this.lectureId,
   });
 
   final int id;
@@ -34,7 +36,18 @@ class ChatMessage {
 
   /// The question a [CoachReplyKind.grounded] reply answers.
   final String? query;
+
+  /// The coach's own words for a [CoachReplyKind.grounded] reply, written by
+  /// the server; null when only the lecture quote is shown.
+  final String? answer;
+
+  /// The lecture the [answer] draws on, if any.
+  final int? lectureId;
 }
+
+/// Typed messages longer than this many words always go to the AI coach,
+/// even when they contain a card keyword.
+const int maxShortcutWords = 6;
 
 /// Picks a reply for a typed question by keyword, in Arabic or English.
 ///

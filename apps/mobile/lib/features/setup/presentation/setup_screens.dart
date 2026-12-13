@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/course_membership.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -151,7 +154,14 @@ class _PickCoursesScreenState extends ConsumerState<PickCoursesScreen> {
               label: l10n.continueWithCourses(selected.length),
               onPressed: selected.isEmpty
                   ? null
-                  : () => context.push('/setup/exams'),
+                  : () {
+                      // Join on the server in the background; the next
+                      // screens don't need the result.
+                      unawaited(
+                        ref.read(courseMembershipProvider).joinSelected(),
+                      );
+                      unawaited(context.push('/setup/exams'));
+                    },
             ),
           ),
         ],

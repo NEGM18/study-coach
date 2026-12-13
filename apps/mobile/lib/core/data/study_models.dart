@@ -17,6 +17,7 @@ class Course {
     required this.code,
     required this.name,
     this.nameAr,
+    this.isMember = false,
   });
 
   factory fromJson(Json json) => Course(
@@ -24,12 +25,16 @@ class Course {
     code: _string(json['code']) ?? '',
     name: _string(json['name']) ?? '',
     nameAr: _string(json['name_ar']),
+    isMember: json['is_member'] == true,
   );
 
   final int id;
   final String code;
   final String name;
   final String? nameAr;
+
+  /// Whether the signed-in student has joined this course on the server.
+  final bool isMember;
 
   String displayName({required bool isArabic}) =>
       isArabic ? (nameAr ?? name) : name;

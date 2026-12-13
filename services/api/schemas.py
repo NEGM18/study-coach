@@ -24,6 +24,12 @@ class Course(BaseModel):
     name: str
     name_ar: str
     description: str
+    is_member: bool = False
+
+
+class CourseMembership(BaseModel):
+    course_id: int
+    role: Literal["student", "admin"]
 
 
 class Topic(BaseModel):

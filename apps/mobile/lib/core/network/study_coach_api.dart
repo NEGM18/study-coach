@@ -35,6 +35,17 @@ class StudyCoachApi {
     simulated: () => store.topics(courseId),
   );
 
+  /// Joins the signed-in student to a course, so its topics, lectures and
+  /// plan become readable. Safe to repeat.
+  Future<Json> joinCourse(int courseId) => fallback.run(
+    operation: 'POST /courses/$courseId/join',
+    live: () => _post('/courses/$courseId/join'),
+    simulated: () => <String, Object?>{
+      'course_id': courseId,
+      'role': 'student',
+    },
+  );
+
   /// `score` is null when no topic is assessed: show "No score yet", not 0%.
   Future<Json> getReadiness(int courseId, List<int> topicIds) => fallback.run(
     operation: 'GET /courses/$courseId/readiness',
@@ -45,9 +56,11 @@ class StudyCoachApi {
     simulated: () => store.readiness(courseId, topicIds),
   );
 
-  /// SIMULATED ONLY: the API has no endpoint to list a course's lectures yet.
-  Future<List<Json>> getCourseLectures(int courseId) => fallback.simulatedOnly(
-    operation: 'list lectures of course $courseId',
+  /// Newest first.
+  Future<List<Json>> getCourseLectures(int courseId) => fallback.run(
+    operation: 'GET /lectures?course_id=$courseId',
+    live: () =>
+        _getList('/lectures', query: <String, dynamic>{'course_id': courseId}),
     simulated: () => store.lectures(courseId),
   );
 
@@ -94,13 +107,14 @@ class StudyCoachApi {
     simulated: () => store.summary(lectureId),
   );
 
-  /// SIMULATED ONLY: the API does not serve transcripts yet. Each segment
-  /// has `start_s`, `end_s`, `text`, `has_english` (ml_core Segment).
-  Future<List<Json>> getLectureTranscript(int lectureId) =>
-      fallback.simulatedOnly(
-        operation: 'transcript of lecture $lectureId',
-        simulated: () => store.transcript(lectureId),
-      );
+  /// The lecture's ordered text excerpts (`GET /lectures/{id}/chunks`):
+  /// transcript segments for audio, slide or page text for slides and PDFs.
+  /// Each row has `start_s`, `end_s` (null for slides) and `text`.
+  Future<List<Json>> getLectureTranscript(int lectureId) => fallback.run(
+    operation: 'GET /lectures/$lectureId/chunks',
+    live: () => _getList('/lectures/$lectureId/chunks'),
+    simulated: () => store.transcript(lectureId),
+  );
 
   Future<List<Json>> getLectureQuestions(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/questions',

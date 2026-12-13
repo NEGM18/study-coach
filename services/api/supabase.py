@@ -79,6 +79,33 @@ class Supabase:
             raise HTTPException(502, "Invalid response from backend")
         return rows
 
+    async def insert_ignore_duplicates(
+        self, table: str, token: str, row: dict[str, object], *, on_conflict: str
+    ) -> None:
+        response = await self.request(
+            "POST",
+            f"/rest/v1/{table}",
+            headers={**self.user_headers(token), "Prefer": "resolution=ignore-duplicates,return=minimal"},
+            params={"on_conflict": on_conflict},
+            json=row,
+        )
+        if response.status_code in {401, 403}:
+            raise HTTPException(403, "Not allowed")
+        if not response.is_success:
+            raise HTTPException(503, "Backend temporarily unavailable")
+
+    async def try_rpc(self, function: str, arguments: dict) -> bool:
+        """Call an optional server function; report failure instead of raising."""
+        try:
+            response = await self.request(
+                "POST", f"/rest/v1/rpc/{function}", headers=self.server_headers, json=arguments
+            )
+        except HTTPException:
+            return False
+        if not response.is_success:
+            LOGGER.warning("Optional function %s failed with %s", function, response.status_code)
+        return response.is_success
+
     async def rpc(self, function: str, arguments: dict) -> dict:
         response = await self.request(
             "POST", f"/rest/v1/rpc/{function}", headers=self.server_headers, json=arguments

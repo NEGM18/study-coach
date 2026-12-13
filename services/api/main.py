@@ -18,6 +18,7 @@ from ml_core.schemas import LectureSummaryRow, TopicMastery
 from services.api.config import Settings
 from services.api.schemas import (
     Course,
+    CourseMembership,
     ExamReadinessResult,
     Health,
     Lecture,
@@ -104,9 +105,42 @@ async def health() -> Health:
 
 @router.get("/courses", response_model=list[Course])
 async def courses(user: User) -> list[dict]:
-    return await user.backend.select(
-        "courses", user.bearer_token, select="course_id,code,name,name_ar,description", order="course_id"
+    rows = await user.backend.select(
+        "courses",
+        user.bearer_token,
+        select="course_id,code,name,name_ar,description,course_members(user_id)",
+        order="course_id",
     )
+    # Row-level security returns only the caller's own membership rows.
+    return [{**row, "is_member": bool(row.pop("course_members", None))} for row in rows]
+
+
+@router.post("/courses/{course_id}/join", response_model=CourseMembership)
+async def join_course(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User) -> dict:
+    found = await user.backend.select(
+        "courses", user.bearer_token, select="course_id", course_id=f"eq.{course_id}", limit="1"
+    )
+    if not found:
+        raise HTTPException(404, "Course not found")
+    await user.backend.insert_ignore_duplicates(
+        "course_members",
+        user.bearer_token,
+        {"course_id": course_id, "user_id": user.user_id, "role": "student"},
+        on_conflict="course_id,user_id",
+    )
+    rows = await user.backend.select(
+        "course_members",
+        user.bearer_token,
+        select="course_id,role",
+        course_id=f"eq.{course_id}",
+        user_id=f"eq.{user.user_id}",
+        limit="1",
+    )
+    if not rows:
+        raise HTTPException(503, "Backend temporarily unavailable")
+    # A first plan ("assess every topic") so the plan screen isn't empty.
+    await user.backend.try_rpc("api_init_study_plan", {"p_user_id": user.user_id, "p_course_id": course_id})
+    return rows[0]
 
 
 @router.get("/courses/{course_id}/topics", response_model=list[Topic])

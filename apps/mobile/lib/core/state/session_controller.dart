@@ -179,6 +179,9 @@ class SessionController extends Notifier<SessionState> {
 
   void signOut() => state = state.copyWith(isSignedIn: false);
 
+  void setSelectedCourses(Set<int> courseIds) =>
+      state = state.copyWith(selectedCourseIds: courseIds);
+
   void toggleCourse(int courseId) {
     final next = <int>{...state.selectedCourseIds};
     if (!next.remove(courseId)) {

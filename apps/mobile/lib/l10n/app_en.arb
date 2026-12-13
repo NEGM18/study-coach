@@ -3,5 +3,6 @@
   "appTitle": "AI Study Coach",
   "homePlaceholderTitle": "Welcome to AI Study Coach",
   "homePlaceholderSubtitle": "Your smart companion for studying lectures and preparing for exams.",
-  "switchLanguageButton": "العربية"
+  "switchLanguageButton": "العربية",
+  "demoBannerLabel": "DEMO"
 }

@@ -1,0 +1,194 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:study_coach/core/config/app_config.dart';
+import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/demo/demo_fallback.dart';
+import 'package:study_coach/core/demo/demo_store.dart';
+import 'package:study_coach/core/demo/simulated_data_provider.dart';
+import 'package:study_coach/core/network/api_client.dart';
+
+export 'package:study_coach/core/demo/demo_data.dart' show Json;
+
+/// One typed entry point for every `/api/v1` call the app makes.
+///
+/// Each method returns the API's snake_case JSON so feature repositories can
+/// parse it with their freezed `fromJson`. When demo mode is on, a slow or
+/// failing call returns SIMULATED data from [DemoStore] instead (see
+/// lib/core/demo/). With demo mode off this is a thin wrapper over
+/// [ApiClient] and errors reach the caller as [ApiException].
+class StudyCoachApi {
+  new({required this.client, required this.fallback, required this.store});
+
+  final ApiClient client;
+  final DemoFallback fallback;
+  final DemoStore store;
+
+  Future<List<Json>> getCourses() => fallback.run(
+    operation: 'GET /courses',
+    live: () => _getList('/courses'),
+    simulated: store.courses,
+  );
+
+  Future<List<Json>> getTopics(int courseId) => fallback.run(
+    operation: 'GET /courses/$courseId/topics',
+    live: () => _getList('/courses/$courseId/topics'),
+    simulated: () => store.topics(courseId),
+  );
+
+  /// `score` is null when no topic is assessed: show "No score yet", not 0%.
+  Future<Json> getReadiness(int courseId, List<int> topicIds) => fallback.run(
+    operation: 'GET /courses/$courseId/readiness',
+    live: () => _getMap(
+      '/courses/$courseId/readiness',
+      query: <String, dynamic>{'topic_ids': topicIds},
+    ),
+    simulated: () => store.readiness(courseId, topicIds),
+  );
+
+  /// SIMULATED ONLY: the API has no endpoint to list a course's lectures yet.
+  Future<List<Json>> getCourseLectures(int courseId) => fallback.simulatedOnly(
+    operation: 'list lectures of course $courseId',
+    simulated: () => store.lectures(courseId),
+  );
+
+  /// Uploads a lecture file. [contentType] is e.g. `audio/mp4` or
+  /// `application/pdf`; the API checks it against [sourceType].
+  Future<Json> uploadLecture({
+    required int courseId,
+    required String title,
+    required String sourceType,
+    required List<int> bytes,
+    required String contentType,
+  }) => fallback.run(
+    operation: 'POST /lectures',
+    timeout: fallback.liveTimeout * 5,
+    live: () => _post(
+      '/lectures',
+      data: Stream<List<int>>.value(bytes),
+      query: <String, dynamic>{
+        'course_id': courseId,
+        'title': title,
+        'source_type': sourceType,
+      },
+      options: Options(
+        contentType: contentType,
+        headers: <String, Object>{Headers.contentLengthHeader: bytes.length},
+      ),
+    ),
+    simulated: () => store.enqueueLecture(
+      courseId: courseId,
+      title: title,
+      sourceType: sourceType,
+    ),
+  );
+
+  Future<Json> getLecture(int lectureId) => fallback.run(
+    operation: 'GET /lectures/$lectureId',
+    live: () => _getMap('/lectures/$lectureId'),
+    simulated: () => store.lecture(lectureId),
+  );
+
+  Future<Json> getLectureSummary(int lectureId) => fallback.run(
+    operation: 'GET /lectures/$lectureId/summary',
+    live: () => _getMap('/lectures/$lectureId/summary'),
+    simulated: () => store.summary(lectureId),
+  );
+
+  /// SIMULATED ONLY: the API does not serve transcripts yet. Each segment
+  /// has `start_s`, `end_s`, `text`, `has_english` (ml_core Segment).
+  Future<List<Json>> getLectureTranscript(int lectureId) =>
+      fallback.simulatedOnly(
+        operation: 'transcript of lecture $lectureId',
+        simulated: () => store.transcript(lectureId),
+      );
+
+  Future<List<Json>> getLectureQuestions(int lectureId) => fallback.run(
+    operation: 'GET /lectures/$lectureId/questions',
+    live: () => _getList('/lectures/$lectureId/questions'),
+    simulated: () => store.questions(lectureId),
+  );
+
+  /// [attempt] has the `QuizAttemptRequest` fields: `question_id`,
+  /// `attempt_order`, `selected_index`, and optionally `response_time_ms`,
+  /// `attempt_count`, `hint_count`.
+  Future<Json> recordQuizAttempt(Json attempt) => fallback.run(
+    operation: 'POST /quiz-attempts',
+    live: () => _post('/quiz-attempts', data: attempt),
+    simulated: () => store.recordAttempt(attempt),
+  );
+
+  Future<List<Json>> getMastery(int courseId) => fallback.run(
+    operation: 'GET /mastery',
+    live: () =>
+        _getList('/mastery', query: <String, dynamic>{'course_id': courseId}),
+    simulated: () => store.mastery(courseId),
+  );
+
+  Future<List<Json>> getStudyPlan(int courseId) => fallback.run(
+    operation: 'GET /study-plan',
+    live: () => _getList(
+      '/study-plan',
+      query: <String, dynamic>{'course_id': courseId},
+    ),
+    simulated: () => store.studyPlan(courseId),
+  );
+
+  Future<List<Json>> _getList(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    final response = await client.get<List<dynamic>>(
+      path,
+      queryParameters: query,
+    );
+    return <Json>[
+      for (final row in response.data ?? const <dynamic>[])
+        Map<String, Object?>.from(row as Map),
+    ];
+  }
+
+  Future<Json> _getMap(String path, {Map<String, dynamic>? query}) async {
+    final response = await client.get<Map<String, dynamic>>(
+      path,
+      queryParameters: query,
+    );
+    return Map<String, Object?>.from(
+      response.data ?? const <String, Object?>{},
+    );
+  }
+
+  Future<Json> _post(
+    String path, {
+    Object? data,
+    Map<String, dynamic>? query,
+    Options? options,
+  }) async {
+    final response = await client.post<Map<String, dynamic>>(
+      path,
+      data: data,
+      queryParameters: query,
+      options: options,
+    );
+    return Map<String, Object?>.from(
+      response.data ?? const <String, Object?>{},
+    );
+  }
+}
+
+/// DEMO MODE: one simulated backend per app session, so quiz answers and
+/// uploads persist while the app runs.
+final demoStoreProvider = Provider<DemoStore>((ref) => DemoStore());
+
+final studyCoachApiProvider = Provider<StudyCoachApi>((ref) {
+  final config = ref.watch(appConfigProvider);
+  final simulatedData = ref.read(simulatedDataProvider.notifier);
+  return StudyCoachApi(
+    client: ref.watch(apiClientProvider),
+    store: ref.watch(demoStoreProvider),
+    fallback: DemoFallback(
+      mode: config.demoMode,
+      liveTimeout: config.demoApiTimeout,
+      onSimulated: (_, _) => simulatedData.markUsed(),
+    ),
+  );
+});

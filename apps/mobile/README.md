@@ -57,6 +57,24 @@ flutter run --dart-define-from-file=config/dev.json
 flutter analyze && flutter test
 ```
 
+## Accounts (Supabase Auth)
+
+Sign up, log in, log out and "forgot password" use Supabase Auth through
+`lib/features/auth/data/auth_repository.dart`. The app holds only
+`SUPABASE_URL` and the anon (publishable) key; the session is saved on the
+phone, so the app opens signed in next time. A new account gets a `users` row
+from the `on_auth_user_created` trigger (`db/migrations/0001_init.sql`), and
+the name typed at sign-up is stored as `full_name` in the account's metadata.
+
+| Config | Sign-in |
+| --- | --- |
+| `SUPABASE_URL` and `SUPABASE_ANON_KEY` set | Real accounts in Supabase. Wrong password, taken email and unconfirmed email show a message. |
+| either one empty, or `DEMO_MODE=offline` | On this device only, any email and password; nothing is saved. |
+| `DEMO_MODE=fallback` and Supabase unreachable | Signs in on this device only and says so in a snackbar. Wrong passwords still fail. |
+
+If "Confirm email" is on in the Supabase project (Authentication -> Sign In /
+Providers -> Email), sign-up asks the user to open the link before logging in.
+
 ## Demo mode (temporary, for the final review and showcase week)
 
 Demo mode keeps every flow tappable when the API or a model is slow, down or

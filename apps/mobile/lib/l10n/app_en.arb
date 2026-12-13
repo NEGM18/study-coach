@@ -271,5 +271,21 @@
   "wrongWithAnswer": "Not quite — the right answer: {answer}",
   "yourAnswer": "Your answer",
   "newChat": "New chat",
-  "askCoach": "Ask the coach"
+  "askCoach": "Ask the coach",
+  "authConfirmEmail": "Account created. We sent a confirmation link to {email}. Open it, then log in.",
+  "@authConfirmEmail": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "authDeviceOnly": "Can't reach the server, so you're signed in on this device only.",
+  "authEmailNotConfirmed": "Confirm your email first: open the link we sent you.",
+  "authEmailTaken": "An account with this email already exists. Log in instead.",
+  "authInvalidCredentials": "Wrong email or password.",
+  "authNetworkError": "Can't reach the server. Check your internet and try again.",
+  "authRateLimited": "Too many tries. Wait a minute and try again.",
+  "authUnknownError": "Something went wrong. Try again.",
+  "authWeakPassword": "Choose a stronger password."
 }

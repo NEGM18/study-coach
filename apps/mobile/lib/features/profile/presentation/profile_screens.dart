@@ -8,6 +8,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/auth/presentation/auth_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 class _Notice {
@@ -149,8 +150,11 @@ class ProfileScreen extends ConsumerWidget {
       ),
     );
     if ((isConfirmed ?? false) && context.mounted) {
-      ref.read(sessionProvider.notifier).signOut();
-      context.go('/welcome');
+      // Deleting the server account needs the API; for now this signs out.
+      await ref.read(authControllerProvider).signOut();
+      if (context.mounted) {
+        context.go('/welcome');
+      }
     }
   }
 
@@ -284,9 +288,11 @@ class ProfileScreen extends ConsumerWidget {
                   label: l10n.logout,
                   kind: AppButtonKind.ghost,
                   icon: Icons.logout_rounded,
-                  onPressed: () {
-                    ref.read(sessionProvider.notifier).signOut();
-                    context.go('/welcome');
+                  onPressed: () async {
+                    await ref.read(authControllerProvider).signOut();
+                    if (context.mounted) {
+                      context.go('/welcome');
+                    }
                   },
                 ),
                 const SizedBox(height: 8),

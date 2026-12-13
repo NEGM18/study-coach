@@ -17,6 +17,7 @@ class ChatScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
   static const Key inputKey = ValueKey<String>('chat_input');
+  static const Key newChatKey = ValueKey<String>('chat_new');
 
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
@@ -143,6 +144,16 @@ class _ChatHeader extends ConsumerWidget {
               ],
             ),
           ),
+          if (hasMessages) ...<Widget>[
+            RoundIconButton(
+              key: ChatScreen.newChatKey,
+              icon: Icons.add_comment_outlined,
+              tooltip: l10n.newChat,
+              onPressed: () =>
+                  ref.read(chatControllerProvider.notifier).newChat(),
+            ),
+            const SizedBox(width: 8),
+          ],
           Badge(
             isLabelVisible: session.unreadNotifications > 0,
             label: Text('${session.unreadNotifications}'),

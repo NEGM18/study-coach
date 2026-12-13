@@ -6,7 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/chat/presentation/chat_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
+
+/// Marks the drawer item that starts a fresh chat instead of navigating.
+const String newChatRoute = '#new-chat';
 
 /// Side drawer that reaches every screen from the chat.
 class AppDrawer extends ConsumerWidget {
@@ -18,6 +22,7 @@ class AppDrawer extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final textTheme = Theme.of(context).textTheme;
     final items = <(IconData, String, String?, int)>[
+      (Icons.add_comment_outlined, l10n.newChat, newChatRoute, 0),
       (Icons.chat_bubble_outline_rounded, l10n.navChat, null, 0),
       (Icons.calendar_today_rounded, l10n.navPlanFull, '/plan', 0),
       (Icons.bar_chart_rounded, l10n.navProgressFull, '/progress', 0),
@@ -83,7 +88,7 @@ class AppDrawer extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsetsDirectional.only(bottom: 4),
                       child: ListTile(
-                        selected: index == 0,
+                        selected: index == 1,
                         selectedTileColor: const Color(0x2E8B5CF6),
                         selectedColor: AppColors.textPrimary,
                         iconColor: AppColors.textSecondary,
@@ -100,7 +105,9 @@ class AppDrawer extends ConsumerWidget {
                             : null,
                         onTap: () {
                           Navigator.of(context).pop();
-                          if (route != null) {
+                          if (route == newChatRoute) {
+                            ref.read(chatControllerProvider.notifier).newChat();
+                          } else if (route != null) {
                             unawaited(context.push(route));
                           }
                         },

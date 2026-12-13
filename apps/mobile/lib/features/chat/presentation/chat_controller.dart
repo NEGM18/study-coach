@@ -23,9 +23,19 @@ class ChatController extends Notifier<ChatState> {
 
   int _nextId = 1;
 
+  /// Bumped by [newChat] so a reply still typing for the old chat is
+  /// dropped instead of landing in the new one.
+  int _conversation = 0;
+
   @override
   ChatState build() =>
       const ChatState(messages: <ChatMessage>[], isCoachTyping: false);
+
+  /// Clears the conversation and starts a fresh chat.
+  void newChat() {
+    _conversation++;
+    state = const ChatState(messages: <ChatMessage>[], isCoachTyping: false);
+  }
 
   /// Sends what the user typed; the reply kind comes from its keywords.
   void sendText(String text) {
@@ -39,6 +49,7 @@ class ChatController extends Notifier<ChatState> {
   /// Sends [text] as the user and answers with a [reply] card.
   void ask(String text, CoachReplyKind reply) {
     final courseId = ref.read(sessionProvider).focusCourseId;
+    final conversation = _conversation;
     state = state.copyWith(
       messages: <ChatMessage>[
         ...state.messages,
@@ -53,7 +64,7 @@ class ChatController extends Notifier<ChatState> {
     );
     unawaited(
       Future<void>.delayed(typingDelay, () {
-        if (!ref.mounted) {
+        if (!ref.mounted || conversation != _conversation) {
           return;
         }
         state = state.copyWith(

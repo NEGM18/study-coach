@@ -367,20 +367,18 @@ class ScreenHeader extends StatelessWidget {
 class AppLogo extends StatelessWidget {
   const new({this.size = 112, super.key});
 
+  static const String assetPath = 'assets/images/logo.png';
+
   final double size;
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(size * 0.26);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.26),
-        gradient: const LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: <Color>[Color(0xFF2A1A5E), Color(0xFF150C33)],
-        ),
+        borderRadius: radius,
         border: Border.all(color: const Color(0x33C4B5FD)),
         boxShadow: <BoxShadow>[
           BoxShadow(
@@ -390,23 +388,14 @@ class AppLogo extends StatelessWidget {
           ),
         ],
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          Icon(
-            Icons.menu_book_rounded,
-            size: size * 0.56,
-            color: const Color(0xFFB9A6F7),
-          ),
-          Padding(
-            padding: EdgeInsetsDirectional.only(bottom: size * 0.08),
-            child: Icon(
-              Icons.auto_awesome,
-              size: size * 0.24,
-              color: Colors.white,
-            ),
-          ),
-        ],
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Image.asset(
+          assetPath,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+        ),
       ),
     );
   }

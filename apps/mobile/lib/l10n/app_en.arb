@@ -270,5 +270,6 @@
   "wrongLabel": "Wrong",
   "wrongWithAnswer": "Not quite — the right answer: {answer}",
   "yourAnswer": "Your answer",
+  "newChat": "New chat",
   "askCoach": "Ask the coach"
 }

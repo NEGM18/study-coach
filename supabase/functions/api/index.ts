@@ -569,7 +569,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function gemini(parts: Json[], schema?: Json): Promise<Json> {
+async function gemini(parts: Json[], schema?: Json, temperature = 0.3): Promise<Json> {
   if (!GEMINI_KEY) throw new Error("GEMINI_API_KEY is not set");
   let lastError = "";
   for (const model of GEMINI_MODELS) {
@@ -583,7 +583,7 @@ async function gemini(parts: Json[], schema?: Json): Promise<Json> {
           generationConfig: {
             responseMimeType: "application/json",
             ...(schema ? { responseSchema: schema } : {}),
-            temperature: 0.3,
+            temperature,
           },
         }),
       },
@@ -602,7 +602,7 @@ async function gemini(parts: Json[], schema?: Json): Promise<Json> {
 
 // ------------------------------------------------------------------ chat
 
-const CHAT_CONTEXT_CHARS = 24_000;
+const CHAT_CONTEXT_CHARS = 60_000;
 const CHAT_SCHEMA = {
   type: "OBJECT",
   properties: { answer: { type: "STRING" }, lecture_id: { type: "INTEGER", nullable: true } },
@@ -638,17 +638,27 @@ async function chat(uid: string, body: Json): Promise<Json> {
   context = context.slice(0, CHAT_CONTEXT_CHARS);
   const history = (Array.isArray(body.history) ? body.history as Json[] : []).slice(-8)
     .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
-  const prompt = `You are Study Coach, a friendly study tutor for an Egyptian university student in the course "${course.name ?? ""}".\n` +
-    `Course topics: ${topics.map((t) => t.name).join(", ")}.\n` +
-    (context ? `Lecture material the student uploaded:\n${context}\n` : "The student has not uploaded lectures for this course yet.\n") +
-    (history ? `Conversation so far:\n${history}\n` : "") +
-    `Student: ${message}\n\n` +
-    `Answer clearly and helpfully in the same language and dialect the student used (Egyptian Arabic, English, or a mix). ` +
-    `Prefer the lecture material when it is relevant and say which lecture it comes from; otherwise use your own knowledge of the subject. ` +
-    `Keep it under 180 words, use short paragraphs or bullet points, no markdown headings. ` +
-    `Return JSON {"answer": string, "lecture_id": the lecture you used or null}.`;
+  const prompt = [
+    `You are Study Coach, an expert private tutor for an Egyptian university student taking "${course.name ?? ""}".`,
+    `Course topics: ${topics.map((t) => t.name).join(", ")}.`,
+    context
+      ? `Below is the material from the student's own lectures (what their professor taught). Use it to know what the professor covered, the terms and notation they used, and the depth expected in the exam:\n${context}`
+      : "The student has not uploaded lectures for this course yet, so teach from your own knowledge at university level.",
+    history ? `Conversation so far:\n${history}` : "",
+    `Student: ${message}`,
+    "",
+    "How to answer:",
+    "- TEACH. Explain the idea yourself, in your own words, using your full knowledge of the subject, the way a great tutor would: start with a one-line intuition, then the real explanation, then a short concrete example or analogy. Add the formula or steps when the topic has them.",
+    "- Interpret abbreviations in the context of this course and its lectures (for example, in an AI course 'LM' means language model, 'LLM' large language model).",
+    "- Align with the professor: when the lecture covers this, follow its framing and terms, and mention briefly where it fits (e.g. 'your professor covers this in Lecture 8'). Never just quote or point to the lecture instead of explaining, and never answer only 'that is what your doctor said'.",
+    "- If the lecture does not cover it, still teach it fully from your own knowledge.",
+    "- End with one short check-your-understanding question or a suggested next step.",
+    "- Reply in the same language and dialect the student used (Egyptian Arabic, English, or a natural mix; keep technical terms in English).",
+    "- Plain text only: no markdown symbols like ** or #. Use short paragraphs and lines starting with '• ' for lists. About 120-250 words.",
+    "Return JSON: answer (your tutoring reply) and lecture_id (the id of the lecture most related to the question, or null if none is).",
+  ].filter(Boolean).join("\n");
   try {
-    const out = await gemini([{ text: prompt }], CHAT_SCHEMA);
+    const out = await gemini([{ text: prompt }], CHAT_SCHEMA, 0.6);
     const lectureId = ids.includes(Number(out.lecture_id)) ? Number(out.lecture_id) : null;
     const lecture = lectures.find((l) => l.lecture_id === lectureId);
     return { answer: String(out.answer ?? "").trim(), lecture_id: lectureId, lecture_title: lecture?.title ?? null, source: "gemini" };

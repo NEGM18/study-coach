@@ -1,93 +1,137 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:study_coach/core/l10n/locale_provider.dart';
-import 'package:study_coach/l10n/generated/app_localizations.dart';
+import 'package:study_coach/features/auth/presentation/auth_screens.dart';
+import 'package:study_coach/features/chat/presentation/chat_screen.dart';
+import 'package:study_coach/features/courses/presentation/courses_screens.dart';
+import 'package:study_coach/features/flashcards/presentation/flashcards_screen.dart';
+import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
+import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
+import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
+import 'package:study_coach/features/profile/presentation/profile_screens.dart';
+import 'package:study_coach/features/progress/presentation/progress_screen.dart';
+import 'package:study_coach/features/quiz/presentation/quiz_screens.dart';
+import 'package:study_coach/features/setup/presentation/setup_screens.dart';
+import 'package:study_coach/features/study_plan/presentation/study_plan_screen.dart';
 
 const String homeRoutePath = '/';
+const String splashRoutePath = '/splash';
+
+int _id(GoRouterState state, String name) =>
+    int.tryParse(state.pathParameters[name] ?? '') ?? 0;
+
+int? _query(GoRouterState state, String name) =>
+    int.tryParse(state.uri.queryParameters[name] ?? '');
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
-    initialLocation: homeRoutePath,
+    initialLocation: splashRoutePath,
     routes: <RouteBase>[
       GoRoute(
+        path: splashRoutePath,
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/welcome',
+        builder: (context, state) => const WelcomeScreen(),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const AuthFormScreen(isSignUp: false),
+      ),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const AuthFormScreen(isSignUp: true),
+      ),
+      GoRoute(
+        path: '/forgot',
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/setup/courses',
+        builder: (context, state) => const PickCoursesScreen(),
+      ),
+      GoRoute(
+        path: '/setup/exams',
+        builder: (context, state) => const ExamDatesScreen(),
+      ),
+      GoRoute(
+        path: '/setup/time',
+        builder: (context, state) => const DailyTimeScreen(),
+      ),
+      GoRoute(
         path: homeRoutePath,
-        builder: (context, state) => const HomePlaceholderScreen(),
+        builder: (context, state) => const ChatScreen(),
+      ),
+      GoRoute(
+        path: '/plan',
+        builder: (context, state) => const StudyPlanScreen(),
+      ),
+      GoRoute(
+        path: '/progress',
+        builder: (context, state) =>
+            ProgressScreen(initialCourseId: _query(state, 'course')),
+      ),
+      GoRoute(
+        path: '/courses',
+        builder: (context, state) => const CoursesScreen(),
+      ),
+      GoRoute(
+        path: '/courses/:id',
+        builder: (context, state) =>
+            CourseDetailScreen(courseId: _id(state, 'id')),
+      ),
+      GoRoute(
+        path: '/lectures/:id',
+        builder: (context, state) => LectureScreen(lectureId: _id(state, 'id')),
+      ),
+      GoRoute(
+        path: '/upload',
+        builder: (context, state) =>
+            UploadScreen(initialCourseId: _query(state, 'course')),
+      ),
+      GoRoute(
+        path: '/flashcards/:lectureId',
+        builder: (context, state) =>
+            FlashcardsScreen(lectureId: _id(state, 'lectureId')),
+      ),
+      GoRoute(
+        path: '/quiz/start',
+        builder: (context, state) =>
+            QuizStartScreen(courseId: _query(state, 'course') ?? 1),
+      ),
+      GoRoute(
+        path: '/quiz/:lectureId',
+        builder: (context, state) => QuizScreen(
+          lectureId: _id(state, 'lectureId'),
+          courseId: _query(state, 'course'),
+        ),
+      ),
+      GoRoute(
+        path: '/quizzes',
+        builder: (context, state) => const QuizzesScreen(),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(
+        path: '/settings/time',
+        builder: (context, state) => const DailyTimeScreen(isSetup: false),
+      ),
+      GoRoute(
+        path: '/settings/exams',
+        builder: (context, state) => const ExamDatesScreen(isSetup: false),
       ),
     ],
   );
   ref.onDispose(router.dispose);
   return router;
 });
-
-class HomePlaceholderScreen extends ConsumerWidget {
-  const new({super.key});
-
-  static const Key languageSwitchButtonKey = ValueKey<String>(
-    'home_language_switch_button',
-  );
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.appTitle),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: TextButton.icon(
-              key: languageSwitchButtonKey,
-              onPressed: () => ref.read(localeProvider.notifier).toggleLocale(),
-              icon: const Icon(Icons.language),
-              label: Text(l10n.switchLanguageButton),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Align(
-          alignment: AlignmentDirectional.center,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Icon(
-                        Icons.school_outlined,
-                        size: 48,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        l10n.homePlaceholderTitle,
-                        style: theme.textTheme.headlineSmall,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        l10n.homePlaceholderSubtitle,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

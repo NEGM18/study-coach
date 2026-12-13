@@ -1,23 +1,588 @@
 {
   "@@locale": "ar",
   "appTitle": "مدرب الدراسة الذكي",
-  "@appTitle": {
-    "description": "Application title shown in the app bar and OS switcher."
-  },
-  "homePlaceholderTitle": "مرحباً بك في مدرب الدراسة الذكي",
-  "@homePlaceholderTitle": {
-    "description": "Heading shown on the initial placeholder home screen."
-  },
-  "homePlaceholderSubtitle": "رفيقك الذكي للمذاكرة ومراجعة المحاضرات والاستعداد للامتحانات.",
-  "@homePlaceholderSubtitle": {
-    "description": "Subtitle shown on the initial placeholder home screen."
-  },
-  "switchLanguageButton": "English",
-  "@switchLanguageButton": {
-    "description": "Button label to switch the interface language from Arabic to English."
-  },
   "demoBannerLabel": "تجريبي",
-  "@demoBannerLabel": {
-    "description": "Corner ribbon shown while demo mode may serve simulated data. Keep it very short."
-  }
+  "tagline": "مدرّبك الشخصي للمذاكرة",
+  "menu": "القائمة",
+  "about": "عن التطبيق",
+  "aboutMinutes": "حوالي {n} دقيقة",
+  "@aboutMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "actionAssess": "اختبر نفسك",
+  "actionPractice": "تمرّن",
+  "actionReview": "راجع",
+  "add": "أضف",
+  "addCourses": "أضف مواد",
+  "addDate": "حدد الميعاد",
+  "allDoneBody": "ذاكرت {minutes} دقيقة النهارده. سلسلتك بقت {streak} أيام 🔥",
+  "@allDoneBody": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "streak": {
+        "type": "int"
+      }
+    }
+  },
+  "allDoneTitle": "خلصت خطة النهارده!",
+  "anotherQuiz": "اختبار تاني",
+  "average": "المتوسط",
+  "backToChat": "ارجع للشات",
+  "backToLogin": "ارجع لتسجيل الدخول",
+  "basedOnTopics": "مبني على {assessed} من {total} موضوعات",
+  "@basedOnTopics": {
+    "placeholders": {
+      "assessed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "إلغاء",
+  "cardsCount": "{n} كارت",
+  "@cardsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "changeDate": "غيّر الميعاد",
+  "chatHint": "اسأل مدربك أي حاجة…",
+  "checkEmailBody": "بعتنا لينك تغيير كلمة السر على {email}",
+  "@checkEmailBody": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "checkEmailTitle": "شوف إيميلك",
+  "chooseFile": "اختار ملف",
+  "coachIntroBody": "ارفع محاضراتك، وأنا هعملك ملخص وأسئلة وخطة مذاكرة على قد وقتك.",
+  "coachIntroTitle": "أهلاً! أنا مدرّبك",
+  "coachOnline": "المدرب متاح",
+  "coachTyping": "المدرب بيكتب…",
+  "confirmAnswer": "أكّد الإجابة",
+  "continueLabel": "كمّل",
+  "continueQuiz": "كمّل الاختبار",
+  "continueWithCourses": "كمّل بـ {n} مواد",
+  "@continueWithCourses": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "correctAnswers": "إجابات صح",
+  "correctAnswersShort": "إجابات صح",
+  "correctFeedback": "إجابة صح! برافو",
+  "correctLabel": "صح",
+  "courseLabel": "المادة",
+  "createAccount": "اعمل حساب",
+  "dailyTime": "وقت المذاكرة اليومي",
+  "dailyTimeBody": "هتذاكر قد إيه في اليوم؟ هنبني الخطة على قد وقتك.",
+  "dayStreak": "أيام متواصلة",
+  "days": "يوم",
+  "deckDone": "خلصت {n} كارت!",
+  "@deckDone": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteAccount": "امسح الحساب",
+  "deleteAccountBody": "كل محاضراتك وتقدمك هيتمسحوا ومش هينفع ترجعهم.",
+  "deleteAccountTitle": "تمسح الحساب؟",
+  "drawerSubtitle": "{name} · {count} مواد",
+  "@drawerSubtitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "email": "الإيميل",
+  "emailInvalid": "الإيميل ده مش صحيح",
+  "emailRequired": "اكتب إيميلك",
+  "errorBody": "حصلت مشكلة في الاتصال. جرّب تاني.",
+  "errorTitle": "حاجة غلط حصلت",
+  "examCountdown": "العد التنازلي للامتحانات",
+  "examDates": "مواعيد الامتحانات",
+  "examDatesBody": "حدد ميعاد كل امتحان عشان نرتب الأولويات صح.",
+  "examInDays": "الامتحان بعد {days} يوم",
+  "@examInDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "examReadiness": "الجاهزية للامتحان",
+  "feedbackSource": "من المحاضرة: الإجابة الصح متشرحة في الملخص.",
+  "file": "الملف",
+  "finalExam": "الامتحان النهائي",
+  "flashcardTeaser": "مراجعة سريعة بالكروت",
+  "flashcardsTitle": "كروت المراجعة",
+  "forgotPassword": "نسيت كلمة السر؟",
+  "forgotPasswordBody": "اكتب إيميلك وهنبعتلك لينك تغيّر بيه كلمة السر.",
+  "forgotPasswordTitle": "نسيت كلمة السر",
+  "fromTheLecture": "من المحاضرة",
+  "fullCourseQuiz": "اختبار على المادة كلها",
+  "haveAccountLogin": "عندي حساب، سجّل دخول",
+  "helloName": "أهلاً يا {name}",
+  "@helloName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hint": "تلميح",
+  "hintText": "ارجع للجزء ده في ملخص المحاضرة.",
+  "hoursMinutes": "{total} دقيقة",
+  "@hoursMinutes": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "iKnowIt": "عارفها",
+  "inDays": "بعد {days} يوم",
+  "@inDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "inProfessorsWords": "بكلام الدكتور",
+  "keyPoints": "{n} نقط مهمة",
+  "@keyPoints": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "known": "عارفها",
+  "language": "اللغة",
+  "leaveQuizBody": "جاوبت {n} أسئلة. هنحفظ إجاباتك وتقدر تكمّل بعدين.",
+  "@leaveQuizBody": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "leaveQuizTitle": "تخرج من الاختبار؟",
+  "lectureTitle": "عنوان المحاضرة",
+  "lectureTitleHint": "مثلاً: المحاضرة ٥ - الأشجار",
+  "lectureType": "نوع المحاضرة",
+  "lecturesCount": "{n} محاضرات",
+  "@lecturesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "letsStart": "يلا نبدأ",
+  "levelMedium": "متوسط",
+  "levelNotStarted": "لسه",
+  "levelStrong": "قوي",
+  "levelWeak": "ضعيف",
+  "login": "تسجيل الدخول",
+  "logout": "تسجيل خروج",
+  "markAllRead": "علّم الكل مقروء",
+  "masteryChange": "التغيير في مستواك",
+  "maxSize": "أقصى حجم {n} ميجا",
+  "@maxSize": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "minutes": "دقيقة",
+  "minutesLeftToday": "فاضلك {n} دقيقة النهارده",
+  "@minutesLeftToday": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "minutesProgress": "{done} من {total} دقيقة",
+  "@minutesProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "minutesShort": "{n} د",
+  "@minutesShort": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "minutesSuggested": "مقترح",
+  "name": "الاسم",
+  "nameRequired": "اكتب اسمك",
+  "navChat": "الشات",
+  "navCourses": "موادي",
+  "navPlan": "الخطة",
+  "navPlanFull": "خطة المذاكرة",
+  "navProfile": "الحساب والإعدادات",
+  "navProgress": "التقدم",
+  "navProgressFull": "تقدمي",
+  "navQuizzes": "الاختبارات",
+  "navUpload": "ارفع",
+  "needToSeeYouFirst": "محتاجين نشوف مستواك الأول",
+  "newQuiz": "اختبار جديد",
+  "next": "التالي",
+  "nextQuestion": "السؤال اللي بعده",
+  "noAccountSignUp": "معندكش حساب؟ اعمل واحد",
+  "noCoursesBody": "أضف المواد اللي بتذاكرها الترم ده.",
+  "noCoursesTitle": "مفيش مواد لسه",
+  "noDateYet": "مفيش ميعاد لسه",
+  "noExamDateFor": "مفيش ميعاد امتحان لـ {names}",
+  "@noExamDateFor": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "noLecturesBody": "ارفع أول محاضرة وأنا هلخصهالك.",
+  "noLecturesTitle": "مفيش محاضرات لسه",
+  "noPlanBody": "أضف موادك ومواعيد امتحاناتك عشان نعملك خطة.",
+  "noPlanTitle": "مفيش خطة لسه",
+  "noQuizzesBody": "اعمل أول اختبار عشان نعرف مستواك.",
+  "noQuizzesTitle": "مفيش اختبارات لسه",
+  "noScoreBody": "جاوب كام سؤال وهنحسبلك الجاهزية.",
+  "noScoreYet": "مفيش نتيجة لسه",
+  "noticeExamBody": "خطتك اتظبطت على الميعاد ده.",
+  "noticeExamTitle": "الامتحان بعد {days} يوم",
+  "@noticeExamTitle": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeLectureReadyBody": "الملخص والأسئلة جاهزين.",
+  "noticeLectureReadyTitle": "محاضرة BST جاهزة",
+  "noticePlanBody": "غيرنا خطة النهارده على حسب آخر اختبار.",
+  "notifications": "الإشعارات",
+  "onboard1Title": "ارفع المحاضرة",
+  "onboard1Body": "صوت أو سلايدات أو PDF — وأنا هلخصهالك بكلام الدكتور نفسه.",
+  "onboard2Title": "اختبر نفسك",
+  "onboard2Body": "أسئلة من المحاضرة نفسها، وكل إجابة بتعرفنا مستواك أكتر.",
+  "onboard3Title": "اعرف إنت جاهز قد إيه",
+  "onboard3Body": "نسبة جاهزية لكل مادة، وخطة يومية بتركز على نقط ضعفك.",
+  "onboardAnswerSample": "O(log n) في الشجرة المتوازنة",
+  "onboardQuestionSample": "إيه تعقيد البحث في BST؟",
+  "onboardQuoteSample": "\"الـ BST كل node فيها الشمال أصغر واليمين أكبر\"",
+  "openLecture": "افتح المحاضرة",
+  "openPlan": "افتح الخطة",
+  "password": "كلمة السر",
+  "passwordTooShort": "كلمة السر لازم تكون {n} حروف على الأقل",
+  "@passwordTooShort": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "pickCourses": "اختار موادك",
+  "pickCoursesBody": "اختار المواد اللي بتذاكرها الترم ده.",
+  "placementQuiz": "اختبار تحديد مستوى",
+  "planUpdatedAfterQuiz": "غيرنا خطتك على حسب إجاباتك.",
+  "planUpdatedBody": "رتبنا المهام على حسب آخر اختبار.",
+  "planUpdatedTitle": "الخطة اتحدثت",
+  "practiceThem": "تمرّن عليهم",
+  "prefDailyReminder": "تذكير يومي بالمذاكرة",
+  "prefExamSoon": "الامتحان قرّب",
+  "prefLectureReady": "المحاضرة جاهزة",
+  "prefPlanUpdated": "الخطة اتحدثت",
+  "processingFailedBody": "مقدرناش نقرا الملف ده. جرّب ترفعه تاني.",
+  "processingFailedTitle": "المعالجة فشلت",
+  "processingNote": "ممكن تقفل التطبيق، هنبعتلك إشعار لما تخلص.",
+  "questionCount": "عدد الأسئلة",
+  "questionNumber": "سؤال {n}",
+  "@questionNumber": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "questionOf": "سؤال {current} من {total}",
+  "@questionOf": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "quiz": "اختبار",
+  "quizCount": "{n} أسئلة",
+  "@quizCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "quizOf": "اختبار: {title}",
+  "@quizOf": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "quizzesTaken": "اختبارات",
+  "readiness": "الجاهزية",
+  "readinessExplain": "الجاهزية بتتحسب من إجاباتك على أسئلة كل موضوع.",
+  "readinessOf": "جاهزيتك في {name}",
+  "@readinessOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "readinessPct": "جاهزية {pct}",
+  "@readinessPct": {
+    "placeholders": {
+      "pct": {
+        "type": "String"
+      }
+    }
+  },
+  "readyToStudy": "جاهز نذاكر؟",
+  "recordInApp": "سجّل من التطبيق",
+  "recordSoon": "التسجيل هيبقى متاح قريب",
+  "reminderNote": "هنفكرك كل يوم الساعة ٨ بالليل.",
+  "replyFlashcards": "عملتلك كروت مراجعة من آخر محاضرة:",
+  "replyGrounded": "ده اللي الدكتور قاله في \"{title}\":",
+  "@replyGrounded": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "replyNoLecture": "لسه مفيش محاضرة جاهزة. ارفع واحدة وأنا هلخصهالك.",
+  "replyPlan": "خطة النهارده {count} مهام في {minutes} دقيقة. نبدأ بـ {topic}.",
+  "@replyPlan": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      },
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "replyPlanEmpty": "مفيش مهام النهارده. خد اختبار عشان أعرف مستواك.",
+  "replyQuiz": "يلا نختبرك على آخر محاضرة:",
+  "replyReadiness": "جاهزيتك في {name} {pct}، والامتحان بعد {days} يوم. فاضل {remaining} موضوعات محتاج أشوف مستواك فيها.",
+  "@replyReadiness": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "pct": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      },
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "replyReadinessNone": "لسه مفيش نتيجة في {name}. جاوب كام سؤال وهحسبلك الجاهزية.",
+  "@replyReadinessNone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "replySummary": "ده ملخص آخر محاضرة بكلام الدكتور:",
+  "replyUnknown": "مش لاقي ده في محاضراتك. جرّب تسأل بطريقة تانية.",
+  "replyUpload": "ارفع المحاضرة وأنا هعملك ملخص وأسئلة.",
+  "replyWeak": "دول أضعف {n} موضوعات عندك:",
+  "@replyWeak": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "replyWeakNone": "لسه معنديش بيانات كفاية. خد اختبار الأول.",
+  "result": "النتيجة",
+  "resultImproved": "مستواك اتحسن! راجع الإجابات الغلط.",
+  "resultPerfect": "كله صح! ممتاز",
+  "retry": "جرّب تاني",
+  "reviewAgain": "راجعها تاني",
+  "reviewAnswers": "راجع إجاباتك",
+  "reviewTheseNow": "راجع الـ {n} دول دلوقتي",
+  "@reviewTheseNow": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "reviewTomorrow": "هنراجعهم بكرة",
+  "sampleLectureTitle": "المحاضرة ٥ - الأشجار",
+  "save": "احفظ",
+  "saveAndExit": "احفظ واخرج",
+  "searchCourses": "دوّر على مادة",
+  "seeDetails": "التفاصيل",
+  "seeResult": "شوف النتيجة",
+  "send": "ابعت",
+  "sendLink": "ابعت اللينك",
+  "skip": "تخطي",
+  "skipAddLater": "تخطي، هضيفها بعدين",
+  "source": "المصدر",
+  "startCards": "ابدأ الكروت",
+  "startNextTask": "ابدأ المهمة الجاية",
+  "startQuiz": "ابدأ الاختبار",
+  "startStudying": "يلا نذاكر",
+  "statusFailed": "فشلت",
+  "statusPending": "مستنية",
+  "statusProcessing": "بتتعالج",
+  "statusReady": "جاهزة",
+  "stepOf": "خطوة {step} من {total}",
+  "@stepOf": {
+    "placeholders": {
+      "step": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stepRead": "قراءة المحتوى",
+  "stepSummary": "عمل الملخص والأسئلة",
+  "stepTopics": "تحديد الموضوعات",
+  "stepUploaded": "الملف اترفع",
+  "streakDays": "{n} أيام متواصلة",
+  "@streakDays": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "studySettings": "إعدادات المذاكرة",
+  "studyTimeThisWeek": "وقت المذاكرة الأسبوع ده",
+  "suggestPlan": "أذاكر إيه النهارده؟",
+  "suggestQuiz": "اختبرني",
+  "suggestReadiness": "أنا جاهز للامتحان؟",
+  "suggestSummary": "لخصلي آخر محاضرة",
+  "suggestWeak": "إيه نقط ضعفي؟",
+  "swipeHint": "اسحب يمين لو عارفها، وشمال لو محتاج تراجعها",
+  "tabContent": "المحتوى",
+  "tabExam": "الامتحان",
+  "tabLectures": "المحاضرات",
+  "tabQuizzes": "الاختبارات",
+  "tabSummary": "الملخص",
+  "tabTopics": "الموضوعات",
+  "tapToFlip": "دوس عشان تقلب الكارت",
+  "termsNote": "لما تكمل إنت موافق على الشروط وسياسة الخصوصية.",
+  "toReview": "للمراجعة",
+  "today": "النهارده",
+  "todayPlan": "خطة النهارده",
+  "topicLabel": "الموضوع",
+  "topicsHint": "مستواك في كل موضوع، من الأضعف للأقوى.",
+  "topicsWeakToStrong": "الموضوعات من الأضعف للأقوى",
+  "tryAsking": "جرّب تسأل:",
+  "typeAudio": "صوت",
+  "typePdf": "PDF",
+  "typeSlides": "سلايدات",
+  "uploadAnother": "ارفع محاضرة تانية",
+  "uploadBackgroundNote": "ممكن تكمل استخدام التطبيق وإحنا بنعالجها.",
+  "uploadDoneBody": "الملخص والأسئلة والكروت جاهزين.",
+  "uploadDoneTitle": "المحاضرة جاهزة!",
+  "uploadFailedBody": "مقدرناش نعالج الملف. جرّب تاني.",
+  "uploadFailedTitle": "الرفع فشل",
+  "uploadLecture": "ارفع محاضرة",
+  "uploadLectureCta": "ارفع المحاضرة",
+  "uploadNewLecture": "ارفع محاضرة جديدة",
+  "uploading": "بنرفع…",
+  "version": "إصدار {v}",
+  "@version": {
+    "placeholders": {
+      "v": {
+        "type": "String"
+      }
+    }
+  },
+  "voiceSoon": "الرسايل الصوتية قريب",
+  "weakestTopics": "أضعف {n} موضوعات",
+  "@weakestTopics": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "weeklyGoalNote": "هدفك {n} دقيقة في اليوم",
+  "@weeklyGoalNote": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "welcomeBack": "أهلاً بيك تاني",
+  "welcomeBody": "ذاكر محاضراتك بذكاء، واعرف إنت جاهز للامتحان قد إيه.",
+  "welcomeTitle": "ذاكر صح، مش أكتر",
+  "wrongFeedback": "إجابة غلط",
+  "wrongLabel": "غلط",
+  "wrongWithAnswer": "غلط — الإجابة الصح: {answer}",
+  "@wrongWithAnswer": {
+    "placeholders": {
+      "answer": {
+        "type": "String"
+      }
+    }
+  },
+  "yourAnswer": "إجابتك",
+  "newChat": "محادثة جديدة",
+  "askCoach": "اسأل المدرب"
 }

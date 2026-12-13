@@ -1,0 +1,523 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/quiz_service.dart';
+import 'package:study_coach/core/data/study_models.dart';
+import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/state/session_controller.dart';
+import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/study_widgets.dart';
+import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/chat/domain/chat_message.dart';
+import 'package:study_coach/l10n/generated/app_localizations.dart';
+
+/// Coach reply: the intro sentence plus the rich card for the message's reply kind.
+class CoachReply extends StatelessWidget {
+  const new({required this.message, super.key});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final courseId = message.courseId ?? 1;
+    return switch (message.reply) {
+      CoachReplyKind.plan => _PlanReply(courseId: courseId),
+      CoachReplyKind.readiness => _ReadinessReply(courseId: courseId),
+      CoachReplyKind.weakTopics => _WeakTopicsReply(courseId: courseId),
+      CoachReplyKind.summary => _SummaryReply(courseId: courseId),
+      CoachReplyKind.quiz => _QuizReply(courseId: courseId),
+      CoachReplyKind.flashcards => _FlashcardsReply(courseId: courseId),
+      CoachReplyKind.upload => const _UploadReply(),
+      CoachReplyKind.grounded ||
+      null => _GroundedReply(courseId: courseId, query: message.query ?? ''),
+    };
+  }
+}
+
+/// Coach text with the small coach mark.
+class CoachText extends StatelessWidget {
+  const new(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const AppLogo(size: 30),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReplyColumn extends StatelessWidget {
+  const new({required this.text, this.card});
+
+  final String text;
+  final Widget? card;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        CoachText(text),
+        if (body != null) ...<Widget>[const SizedBox(height: 12), body],
+      ],
+    );
+  }
+}
+
+class _Loading extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsetsDirectional.all(16),
+    child: LinearProgressIndicator(),
+  );
+}
+
+class _PlanReply extends ConsumerWidget {
+  const new({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final plan = ref.watch(studyPlanProvider(courseId)).value;
+    final topics = ref.watch(topicsProvider(courseId)).value;
+    final course = ref.watch(courseProvider(courseId)).value;
+    if (plan == null || topics == null) {
+      return const _Loading();
+    }
+    final isArabic = isArabicContext(context);
+    final items = plan.take(3).toList();
+    final names = <int, String>{
+      for (final topic in topics)
+        topic.id: topic.displayName(isArabic: isArabic),
+    };
+    if (items.isEmpty) {
+      return _ReplyColumn(text: l10n.replyPlanEmpty);
+    }
+    final minutes = items.fold<int>(0, (sum, item) => sum + item.minutes);
+    return _ReplyColumn(
+      text: l10n.replyPlan(
+        items.length,
+        minutes,
+        names[items.first.topicId] ?? '',
+      ),
+      card: PlanCard(
+        courseId: courseId,
+        courseName: course?.displayName(isArabic: isArabic) ?? '',
+        items: items,
+        topicNames: names,
+      ),
+    );
+  }
+}
+
+class _ReadinessReply extends ConsumerWidget {
+  const new({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final readiness = ref.watch(readinessProvider(courseId)).value;
+    final course = ref.watch(courseProvider(courseId)).value;
+    final days = ref.watch(sessionProvider).daysUntilExam(courseId);
+    if (readiness == null) {
+      return const _Loading();
+    }
+    final name = course?.displayName(isArabic: isArabicContext(context)) ?? '';
+    final score = readiness.score;
+    final text = score == null
+        ? l10n.replyReadinessNone(name)
+        : l10n.replyReadiness(
+            name,
+            percent(score),
+            days ?? 0,
+            readiness.topicCount - readiness.assessedTopicCount,
+          );
+    return _ReplyColumn(
+      text: text,
+      card: ReadinessCard(
+        courseId: courseId,
+        courseName: name,
+        readiness: readiness,
+        daysLeft: days,
+      ),
+    );
+  }
+}
+
+class _WeakTopicsReply extends ConsumerWidget {
+  const new({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final progress = ref.watch(topicProgressProvider(courseId)).value;
+    if (progress == null) {
+      return const _Loading();
+    }
+    final assessed = progress.where((row) => row.mastery != null).toList();
+    if (assessed.isEmpty) {
+      return _ReplyColumn(
+        text: l10n.replyWeakNone,
+        card: AppButton(
+          label: l10n.placementQuiz,
+          icon: Icons.checklist_rounded,
+          onPressed: () => context.push('/quiz/start?course=$courseId'),
+        ),
+      );
+    }
+    final weakest = assessed.take(3).toList();
+    final isArabic = isArabicContext(context);
+    return _ReplyColumn(
+      text: l10n.replyWeak(weakest.length),
+      card: GlassCard(
+        padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+              child: CardHeader(
+                icon: Icons.track_changes_rounded,
+                title: l10n.weakestTopics(weakest.length),
+              ),
+            ),
+            for (final row in weakest)
+              MasteryRow(
+                name: row.topic.displayName(isArabic: isArabic),
+                mastery: row.mastery,
+              ),
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 4),
+              child: AppButton(
+                label: l10n.practiceThem,
+                icon: Icons.checklist_rounded,
+                onPressed: () => context.push('/quiz/start?course=$courseId'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryReply extends ConsumerWidget {
+  const new({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final lecture = ref.watch(latestLectureProvider(courseId));
+    if (lecture.isLoading) {
+      return const _Loading();
+    }
+    final value = lecture.value;
+    if (value == null) {
+      return _ReplyColumn(text: l10n.replyNoLecture);
+    }
+    final summary = ref.watch(summaryProvider(value.id)).value;
+    if (summary == null) {
+      return const _Loading();
+    }
+    final textTheme = Theme.of(context).textTheme;
+    return _ReplyColumn(
+      text: l10n.replySummary,
+      card: GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                IconTile(icon: sourceIcon(value.sourceType)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    value.displayTitle(isArabic: isArabicContext(context)),
+                    style: textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            for (final point in summary.take(3)) ...<Widget>[
+              QuoteBlock(text: point.text, source: point.chunkId),
+              const SizedBox(height: 12),
+            ],
+            AppButton(
+              label: l10n.openLecture,
+              kind: AppButtonKind.ghost,
+              isSmall: true,
+              icon: Icons.chevron_left_rounded,
+              onPressed: () => context.push('/lectures/${value.id}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuizReply extends ConsumerWidget {
+  const new({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final lecture = ref.watch(latestLectureProvider(courseId));
+    if (lecture.isLoading) {
+      return const _Loading();
+    }
+    final value = lecture.value;
+    if (value == null) {
+      return _ReplyColumn(text: l10n.replyNoLecture);
+    }
+    final questions = ref.watch(questionsProvider(value.id)).value;
+    if (questions == null) {
+      return const _Loading();
+    }
+    if (questions.isEmpty) {
+      return _ReplyColumn(text: l10n.replyNoLecture);
+    }
+    return _ReplyColumn(
+      text: l10n.replyQuiz,
+      card: InlineQuizCard(
+        courseId: courseId,
+        lectureId: value.id,
+        question: questions.first,
+        total: questions.length,
+      ),
+    );
+  }
+}
+
+class InlineQuizCard extends ConsumerStatefulWidget {
+  const new({
+    required this.courseId,
+    required this.lectureId,
+    required this.question,
+    required this.total,
+    super.key,
+  });
+
+  final int courseId;
+  final int lectureId;
+  final QuizQuestion question;
+  final int total;
+
+  @override
+  ConsumerState<InlineQuizCard> createState() => _InlineQuizCardState();
+}
+
+class _InlineQuizCardState extends ConsumerState<InlineQuizCard> {
+  int? _selected;
+  AnswerResult? _result;
+
+  Future<void> _answer(int index) async {
+    if (_selected != null) {
+      return;
+    }
+    setState(() => _selected = index);
+    final result = await ref
+        .read(quizServiceProvider)
+        .submit(
+          question: widget.question,
+          selectedIndex: index,
+          attemptOrder: 1,
+        );
+    if (mounted) {
+      setState(() => _result = result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final result = _result;
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            l10n.questionOf(1, widget.total),
+            style: textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 6),
+          Text(widget.question.stem, style: textTheme.titleMedium),
+          const SizedBox(height: 12),
+          for (final (index, choice) in widget.question.choices.indexed)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 8),
+              child: ChoiceTile(
+                letter: String.fromCharCode(65 + index),
+                text: choice,
+                state: choiceStateFor(index, _selected, result),
+                onTap: () => _answer(index),
+              ),
+            ),
+          if (result != null) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              result.isCorrect ? l10n.correctFeedback : l10n.wrongFeedback,
+              style: textTheme.labelLarge?.copyWith(
+                color: result.isCorrect ? AppColors.success : AppColors.danger,
+              ),
+            ),
+            const SizedBox(height: 10),
+            AppButton(
+              label: l10n.continueQuiz,
+              isSmall: true,
+              icon: Icons.play_arrow_rounded,
+              onPressed: () => context.push('/quiz/${widget.lectureId}'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FlashcardsReply extends ConsumerWidget {
+  const new({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final lecture = ref.watch(latestLectureProvider(courseId));
+    if (lecture.isLoading) {
+      return const _Loading();
+    }
+    final value = lecture.value;
+    if (value == null) {
+      return _ReplyColumn(text: l10n.replyNoLecture);
+    }
+    return _ReplyColumn(
+      text: l10n.replyFlashcards,
+      card: GlassCard(
+        onTap: () => context.push('/flashcards/${value.id}'),
+        padding: const EdgeInsetsDirectional.all(24),
+        color: const Color(0x268B5CF6),
+        child: Column(
+          children: <Widget>[
+            StatusPill(
+              label: value.displayTitle(isArabic: isArabicContext(context)),
+              color: AppColors.accent,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              l10n.flashcardTeaser,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 16),
+            AppButton(
+              label: l10n.startCards,
+              isSmall: true,
+              isExpanded: false,
+              icon: Icons.style_rounded,
+              onPressed: () => context.push('/flashcards/${value.id}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UploadReply extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return _ReplyColumn(
+      text: l10n.replyUpload,
+      card: AppButton(
+        label: l10n.uploadLecture,
+        icon: Icons.upload_rounded,
+        onPressed: () => context.push('/upload'),
+      ),
+    );
+  }
+}
+
+class _GroundedReply extends ConsumerWidget {
+  const new({required this.courseId, required this.query});
+
+  final int courseId;
+  final String query;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final lecture = ref.watch(latestLectureProvider(courseId));
+    if (lecture.isLoading) {
+      return const _Loading();
+    }
+    final value = lecture.value;
+    if (value == null) {
+      return _ReplyColumn(text: l10n.replyUnknown);
+    }
+    final transcript = ref.watch(transcriptProvider(value.id)).value;
+    final summary = ref.watch(summaryProvider(value.id)).value;
+    if (transcript == null || summary == null) {
+      return const _Loading();
+    }
+    final lines = <String>[
+      for (final segment in transcript) segment.text,
+      for (final point in summary) point.text,
+    ];
+    final index = bestMatchingLine(query, lines);
+    if (index < 0) {
+      return _ReplyColumn(text: l10n.replyUnknown);
+    }
+    final source = index < transcript.length
+        ? formatClock(transcript[index].start)
+        : summary[index - transcript.length].chunkId;
+    return _ReplyColumn(
+      text: l10n.replyGrounded(
+        value.displayTitle(isArabic: isArabicContext(context)),
+      ),
+      card: GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            QuoteBlock(text: lines[index], source: source),
+            const SizedBox(height: 12),
+            AppButton(
+              label: l10n.openLecture,
+              kind: AppButtonKind.ghost,
+              isSmall: true,
+              icon: Icons.chevron_left_rounded,
+              onPressed: () => context.push('/lectures/${value.id}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

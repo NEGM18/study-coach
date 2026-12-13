@@ -1,0 +1,535 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' as intl;
+import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/state/session_controller.dart';
+import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/chat/domain/chat_message.dart';
+import 'package:study_coach/features/chat/presentation/app_drawer.dart';
+import 'package:study_coach/features/chat/presentation/chat_cards.dart';
+import 'package:study_coach/features/chat/presentation/chat_controller.dart';
+import 'package:study_coach/l10n/generated/app_localizations.dart';
+
+/// Home: an AI chat with the study coach. Answers come as rich cards, and
+/// quick chips under the chat open the other screens.
+class ChatScreen extends ConsumerStatefulWidget {
+  const new({super.key});
+
+  static const Key inputKey = ValueKey<String>('chat_input');
+  static const Key newChatKey = ValueKey<String>('chat_new');
+
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent + 400,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _send() {
+    ref.read(chatControllerProvider.notifier).sendText(_input.text);
+    _input.clear();
+    _scrollToEnd();
+  }
+
+  void _ask(String text, CoachReplyKind kind) {
+    ref.read(chatControllerProvider.notifier).ask(text, kind);
+    _scrollToEnd();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(chatControllerProvider, (_, _) => _scrollToEnd());
+    final chat = ref.watch(chatControllerProvider);
+    final l10n = AppLocalizations.of(context);
+    return AppScaffold(
+      scaffoldKey: _scaffoldKey,
+      drawer: const AppDrawer(),
+      body: Column(
+        children: <Widget>[
+          _ChatHeader(
+            hasMessages: chat.messages.isNotEmpty,
+            onMenu: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
+          Expanded(
+            child: chat.messages.isEmpty
+                ? _EmptyChat(onAsk: _ask)
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      8,
+                      20,
+                      16,
+                    ),
+                    itemCount:
+                        chat.messages.length + (chat.isCoachTyping ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index >= chat.messages.length) {
+                        return const _TypingBubble();
+                      }
+                      return _MessageView(message: chat.messages[index]);
+                    },
+                  ),
+          ),
+          _QuickActions(l10n: l10n),
+          _Composer(controller: _input, onSend: _send),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatHeader extends ConsumerWidget {
+  const new({required this.hasMessages, required this.onMenu});
+
+  final bool hasMessages;
+  final VoidCallback onMenu;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final session = ref.watch(sessionProvider);
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 8),
+      child: Row(
+        children: <Widget>[
+          RoundIconButton(
+            icon: Icons.menu_rounded,
+            tooltip: l10n.menu,
+            onPressed: onMenu,
+          ),
+          const SizedBox(width: 12),
+          GestureDetector(
+            onTap: () => context.push('/profile'),
+            child: UserAvatar(initial: session.initial),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  l10n.helloName(session.firstName),
+                  style: textTheme.titleMedium,
+                ),
+                Text(
+                  hasMessages ? l10n.coachOnline : l10n.readyToStudy,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (hasMessages) ...<Widget>[
+            RoundIconButton(
+              key: ChatScreen.newChatKey,
+              icon: Icons.add_comment_outlined,
+              tooltip: l10n.newChat,
+              onPressed: () =>
+                  ref.read(chatControllerProvider.notifier).newChat(),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Badge(
+            isLabelVisible: session.unreadNotifications > 0,
+            label: Text('${session.unreadNotifications}'),
+            backgroundColor: AppColors.primaryStrong,
+            child: RoundIconButton(
+              icon: Icons.notifications_none_rounded,
+              tooltip: l10n.notifications,
+              onPressed: () => context.push('/notifications'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyChat extends StatelessWidget {
+  const new({required this.onAsk});
+
+  final void Function(String text, CoachReplyKind kind) onAsk;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final suggestions = <(String, IconData, CoachReplyKind)>[
+      (l10n.suggestPlan, Icons.calendar_today_rounded, CoachReplyKind.plan),
+      (l10n.suggestQuiz, Icons.checklist_rounded, CoachReplyKind.quiz),
+      (l10n.suggestSummary, Icons.description_outlined, CoachReplyKind.summary),
+      (
+        l10n.suggestReadiness,
+        Icons.track_changes_rounded,
+        CoachReplyKind.readiness,
+      ),
+      (
+        l10n.suggestWeak,
+        Icons.trending_down_rounded,
+        CoachReplyKind.weakTopics,
+      ),
+    ];
+    return SingleChildScrollView(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 24, 20, 16),
+      child: Column(
+        children: <Widget>[
+          const AppLogo(),
+          const SizedBox(height: 28),
+          Text(
+            l10n.coachIntroTitle,
+            style: textTheme.headlineMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            l10n.coachIntroBody,
+            textAlign: TextAlign.center,
+            style: textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 28),
+          Text(
+            l10n.tryAsking,
+            style: textTheme.bodySmall?.copyWith(color: AppColors.accent),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 10,
+            children: <Widget>[
+              for (final (label, icon, kind) in suggestions)
+                AppChip(
+                  label: label,
+                  icon: icon,
+                  onTap: () => onAsk(label, kind),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageView extends StatelessWidget {
+  const new({required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = intl.DateFormat.jm(
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(message.sentAt);
+    final textTheme = Theme.of(context).textTheme;
+    if (!message.isUser) {
+      return Padding(
+        padding: const EdgeInsetsDirectional.only(bottom: 20),
+        child: _AnimatedIn(child: CoachReply(message: message)),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            time,
+            style: textTheme.labelSmall?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 4),
+          _AnimatedIn(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 290),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 16,
+                vertical: 10,
+              ),
+              decoration: const BoxDecoration(
+                color: AppColors.primaryStrong,
+                borderRadius: BorderRadiusDirectional.only(
+                  topStart: Radius.circular(AppRadius.lg),
+                  topEnd: Radius.circular(AppRadius.lg),
+                  bottomEnd: Radius.circular(AppRadius.lg),
+                  bottomStart: Radius.circular(6),
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(color: Color(0x4D8B5CF6), blurRadius: 16),
+                ],
+              ),
+              child: Text(message.text, style: textTheme.bodyMedium),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnimatedIn extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, 12 * (1 - value)),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _TypingBubble extends StatefulWidget {
+  const new();
+
+  @override
+  State<_TypingBubble> createState() => _TypingBubbleState();
+}
+
+class _TypingBubbleState extends State<_TypingBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 16),
+      child: Row(
+        children: <Widget>[
+          const AppLogo(size: 30),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.glass,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: AppColors.glassBorder),
+            ),
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (var i = 0; i < 3; i++)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 2,
+                      ),
+                      child: Opacity(
+                        opacity:
+                            0.35 +
+                            0.65 *
+                                (((_controller.value * 3) - i) % 3 < 1 ? 1 : 0),
+                        child: const CircleAvatar(
+                          radius: 3.5,
+                          backgroundColor: AppColors.accent,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            l10n.coachTyping,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: AppColors.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickActions extends StatelessWidget {
+  const new({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = <(String, IconData, String)>[
+      (l10n.navPlan, Icons.calendar_today_rounded, '/plan'),
+      (l10n.navProgress, Icons.bar_chart_rounded, '/progress'),
+      (l10n.navCourses, Icons.menu_book_rounded, '/courses'),
+      (l10n.navUpload, Icons.upload_rounded, '/upload'),
+      (l10n.navQuizzes, Icons.checklist_rounded, '/quizzes'),
+    ];
+    return SizedBox(
+      height: 52,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 20,
+          vertical: 6,
+        ),
+        itemCount: actions.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final (label, icon, route) = actions[index];
+          return AppChip(
+            label: label,
+            icon: icon,
+            onTap: () => context.push(route),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Composer extends StatelessWidget {
+  const new({required this.controller, required this.onSend});
+
+  final TextEditingController controller;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 20, 12),
+      child: Container(
+        padding: const EdgeInsetsDirectional.all(6),
+        decoration: BoxDecoration(
+          color: AppColors.glass,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppColors.glassBorder),
+        ),
+        child: Row(
+          children: <Widget>[
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                final hasText = value.text.trim().isNotEmpty;
+                return _OrbButton(
+                  icon: hasText ? Icons.send_rounded : Icons.mic_none_rounded,
+                  tooltip: hasText ? l10n.send : l10n.voiceSoon,
+                  onPressed: hasText
+                      ? onSend
+                      : () => showAppSnack(context, l10n.voiceSoon),
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                key: ChatScreen.inputKey,
+                controller: controller,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => onSend(),
+                minLines: 1,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  hintText: l10n.chatHint,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsetsDirectional.symmetric(
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: l10n.uploadLecture,
+              onPressed: () => context.push('/upload'),
+              icon: const Icon(
+                Icons.attach_file_rounded,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OrbButton extends StatelessWidget {
+  const new({
+    required this.icon,
+    required this.onPressed,
+    required this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback onPressed;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          center: Alignment(0, -0.3),
+          colors: <Color>[Color(0xFFA78BFA), AppColors.primaryStrong],
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(color: Color(0x738B5CF6), blurRadius: 18),
+        ],
+      ),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: Icon(icon, key: ValueKey<IconData>(icon), color: Colors.white),
+        ),
+      ),
+    );
+  }
+}

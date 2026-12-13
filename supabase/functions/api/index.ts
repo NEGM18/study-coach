@@ -292,10 +292,17 @@ function buildPlan(topicIds: number[], scores: Map<number, number>): Json[] {
 async function recordAttempt(uid: string, body: Json): Promise<Json> {
   const allowed = ["question_id", "attempt_order", "selected_index", "response_time_ms", "attempt_count", "hint_count"];
   for (const key of Object.keys(body)) if (!allowed.includes(key)) throw new HttpError(422, `Unknown field ${key}`);
+  // The app numbers answers per quiz (1, 2, ...), but the table keeps one
+  // sequence per student, so the server assigns the next number.
+  const last = must(
+    await db.from("quiz_attempts").select("attempt_order").eq("user_id", uid)
+      .order("attempt_order", { ascending: false }).limit(1),
+  ) as Json[];
+  const order = last.length ? (last[0].attempt_order as number) + 1 : 1;
   const { data, error } = await db.rpc("api_record_quiz_attempt", {
     p_user_id: uid,
     p_question_id: body.question_id,
-    p_attempt_order: body.attempt_order,
+    p_attempt_order: order,
     p_selected_index: body.selected_index,
     p_response_time_ms: body.response_time_ms ?? null,
     p_attempt_count: body.attempt_count ?? 1,

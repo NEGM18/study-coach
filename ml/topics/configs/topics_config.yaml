@@ -48,6 +48,12 @@ stub:
   threshold: 0.05
 
 v1:
+  decoder_mode: "viterbi_carry_through"
+  switch_penalty: 7.50
+  other_bias: 0.40
+  local_kernel_alpha: 0.50
+  bookend_other_bonus: 1.00
+  posterior_temperature: 2.07
   threshold: 0.00
   smoothing_alpha: 0.75
   neighbor_weight: 0.70

@@ -130,12 +130,18 @@ def _row_cosine(a: Any, b: Any) -> np.ndarray:
     return np.sum(a * b, axis=1)
 
 
-def _has_keyword_match(chunk_norm: str, keyword: str) -> bool:
-    """Check word-boundary keyword match (allowing simple plural for >3 char terms)."""
+@cache
+def _compiled_keyword_pattern(keyword: str) -> re.Pattern[str]:
+    """Compile and cache word-boundary keyword regex (allowing simple plural for >3 char terms)."""
     escaped = re.escape(keyword)
     if len(keyword) <= 3:
-        return bool(re.search(rf"(?<!\w){escaped}(?!\w)", chunk_norm))
-    return bool(re.search(rf"(?<!\w){escaped}(?:s|es)?(?!\w)", chunk_norm))
+        return re.compile(rf"(?<!\w){escaped}(?!\w)")
+    return re.compile(rf"(?<!\w){escaped}(?:s|es)?(?!\w)")
+
+
+def _has_keyword_match(chunk_norm: str, keyword: str) -> bool:
+    """Check word-boundary keyword match using cached compiled pattern."""
+    return bool(_compiled_keyword_pattern(keyword).search(chunk_norm))
 
 
 def _compute_lexical_metrics(
@@ -194,6 +200,32 @@ def _append_relative_features(
         extras[:, offset + 3] = max_v - vals
         extras[:, offset + 4] = ranks / denom
     return [row + extras[i].tolist() for i, row in enumerate(base_rows)]
+
+
+_PASSAGE_EMB_CACHE: dict[tuple[int, str], np.ndarray] = {}
+_MAX_PASSAGE_CACHE_SIZE = 4096
+
+
+def _encode_passages_batched(encoder: Any, texts: list[str], batch_size: int) -> np.ndarray:
+    """Batch-encode uncached 'passage: ...' texts per encoder instance with bounded memory."""
+    enc_id = id(encoder)
+    prefixed = [f"passage: {t}" for t in texts]
+    missing = list(dict.fromkeys(p for p in prefixed if (enc_id, p) not in _PASSAGE_EMB_CACHE))
+    if missing:
+        if len(_PASSAGE_EMB_CACHE) + len(missing) > _MAX_PASSAGE_CACHE_SIZE:
+            _PASSAGE_EMB_CACHE.clear()
+        encoded = np.asarray(
+            encoder.encode(
+                missing,
+                batch_size=batch_size,
+                show_progress_bar=False,
+                normalize_embeddings=True,
+            ),
+            dtype=np.float64,
+        )
+        for p_text, vec in zip(missing, encoded, strict=True):
+            _PASSAGE_EMB_CACHE[(enc_id, p_text)] = vec
+    return np.stack([_PASSAGE_EMB_CACHE[(enc_id, p)] for p in prefixed], axis=0)
 
 
 @cache
@@ -408,15 +440,7 @@ class TopicPairwiseFeaturizer(BaseEstimator, TransformerMixin):
         if encoder is None:
             return None
         batch_sz = int(getattr(self, "e5_batch_size", 32))
-        c_emb = np.asarray(
-            encoder.encode(
-                [f"passage: {t}" for t in chunk_norms],
-                batch_size=batch_sz,
-                show_progress_bar=False,
-                normalize_embeddings=True,
-            ),
-            dtype=np.float64,
-        )
+        c_emb = _encode_passages_batched(encoder, chunk_norms, batch_sz)
         t_emb = _encode_cached_topic_queries(self.e5_model_name, tuple(t_norms))
         title_emb = _encode_cached_topic_queries(self.e5_model_name, tuple(t_titles))
         desc_emb = _encode_cached_topic_queries(self.e5_model_name, tuple(t_descs))

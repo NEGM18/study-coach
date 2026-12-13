@@ -18,6 +18,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from ml_core.registry import get_predictor
 from ml_core.schemas import Chunk, Topic, TopicPrediction
 from ml_core.text_normalize import normalize_for_training
+from ml_core.topics.ensemble import decode_viterbi_carry_through
 
 LOGGER = logging.getLogger(__name__)
 
@@ -331,6 +332,58 @@ def _load_validated_v1_bundle(resolved_config: dict[str, Any]) -> tuple[dict[str
     return bundle, resolved_v1
 
 
+def _decode_v1_predictions(
+    chunks: list[Chunk],
+    chunk_group_ids: np.ndarray,
+    pairs: list[tuple[Chunk, Topic]],
+    probs: np.ndarray,
+    bundle: dict[str, Any],
+    v1_section: dict[str, Any],
+) -> list[TopicPrediction]:
+    """Route v1 candidate scores through Carry-Through Viterbi or legacy smoother."""
+    mode = str(v1_section.get("decoder_mode", bundle.get("decoder_mode", "legacy"))).strip().lower()
+    if mode == "viterbi_carry_through":
+        estimator = bundle.get("estimator")
+        calibrator = getattr(estimator, "confidence_calibrator", bundle.get("confidence_calibrator"))
+        preds = decode_viterbi_carry_through(
+            chunks,
+            chunk_group_ids,
+            pairs,
+            probs,
+            switch_penalty=float(v1_section.get("switch_penalty", bundle.get("switch_penalty", 7.5))),
+            other_bias=float(v1_section.get("other_bias", bundle.get("other_bias", 0.4))),
+            local_kernel_alpha=float(
+                v1_section.get("local_kernel_alpha", bundle.get("local_kernel_alpha", 0.65))
+            ),
+            bookend_other_bonus=float(
+                v1_section.get("bookend_other_bonus", bundle.get("bookend_other_bonus", 1.0))
+            ),
+            posterior_temperature=float(
+                v1_section.get("posterior_temperature", bundle.get("posterior_temperature", 2.15))
+            ),
+            confidence_calibrator=calibrator,
+        )
+        assert isinstance(preds, list)
+        return preds
+
+    threshold = float(v1_section.get("threshold", bundle.get("other_threshold", 0.5)))
+    smoothing_alpha = float(v1_section.get("smoothing_alpha", bundle.get("smoothing_alpha", 0.0)))
+    neighbor_weight = float(v1_section.get("neighbor_weight", bundle.get("neighbor_weight", 0.70)))
+    normalize_domain_probs = bool(
+        v1_section.get("normalize_domain_probs", bundle.get("normalize_domain_probs", False))
+    )
+    return select_predictions_from_pair_scores(
+        chunks,
+        chunk_group_ids,
+        pairs,
+        probs,
+        threshold,
+        smoothing_alpha=smoothing_alpha,
+        neighbor_weight=neighbor_weight,
+        normalize_domain_probs=normalize_domain_probs,
+    )
+
+
 def classify_chunks_v1(
     chunks: list[Chunk],
     topics: list[Topic],
@@ -352,24 +405,11 @@ def classify_chunks_v1(
     featurizer = bundle["featurizer"]
     estimator = bundle["estimator"]
     x_pairs, chunk_group_ids, pairs = featurizer.transform_pairs(chunks, topics_by_course, topics)
-    probs = estimator.predict_proba(x_pairs)[:, 1]
-
-    threshold = float(v1_section.get("threshold", bundle.get("other_threshold", 0.5)))
-    smoothing_alpha = float(v1_section.get("smoothing_alpha", bundle.get("smoothing_alpha", 0.0)))
-    neighbor_weight = float(v1_section.get("neighbor_weight", bundle.get("neighbor_weight", 0.70)))
-    normalize_domain_probs = bool(
-        v1_section.get("normalize_domain_probs", bundle.get("normalize_domain_probs", False))
-    )
-    return select_predictions_from_pair_scores(
-        chunks,
-        chunk_group_ids,
-        pairs,
-        probs,
-        threshold,
-        smoothing_alpha=smoothing_alpha,
-        neighbor_weight=neighbor_weight,
-        normalize_domain_probs=normalize_domain_probs,
-    )
+    if hasattr(estimator, "predict_group_proba"):
+        probs = estimator.predict_group_proba(x_pairs, chunk_group_ids)
+    else:
+        probs = estimator.predict_proba(x_pairs)[:, 1]
+    return _decode_v1_predictions(chunks, chunk_group_ids, pairs, probs, bundle, v1_section)
 
 
 def classify_chunks(

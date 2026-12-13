@@ -629,10 +629,10 @@ async function chat(uid: string, body: Json): Promise<Json> {
     ])
     : [{ data: [] }, { data: [] }];
   let context = "";
-  for (const lecture of lectures) {
+  for (const [index, lecture] of lectures.entries()) {
     const points = ((summaries.data ?? []) as Json[]).find((s) => s.lecture_id === lecture.lecture_id)?.points as Json[] | undefined;
     const text = ((chunks.data ?? []) as Json[]).filter((c) => c.lecture_id === lecture.lecture_id).map((c) => c.text).join("\n");
-    context += `\n### Lecture ${lecture.lecture_id}: ${lecture.title}\nSummary: ${(points ?? []).map((p) => p.text ?? p).join(" | ")}\n${text}\n`;
+    context += `\n### [id ${lecture.lecture_id}] Lecture "${lecture.title}" (uploaded #${lectures.length - index})\nSummary: ${(points ?? []).map((p) => p.text ?? p).join(" | ")}\n${text}\n`;
     if (context.length > CHAT_CONTEXT_CHARS) break;
   }
   context = context.slice(0, CHAT_CONTEXT_CHARS);
@@ -650,18 +650,19 @@ async function chat(uid: string, body: Json): Promise<Json> {
     "How to answer:",
     "- TEACH. Explain the idea yourself, in your own words, using your full knowledge of the subject, the way a great tutor would: start with a one-line intuition, then the real explanation, then a short concrete example or analogy. Add the formula or steps when the topic has them.",
     "- Interpret abbreviations in the context of this course and its lectures (for example, in an AI course 'LM' means language model, 'LLM' large language model).",
-    "- Align with the professor: when the lecture covers this, follow its framing and terms, and mention briefly where it fits (e.g. 'your professor covers this in Lecture 8'). Never just quote or point to the lecture instead of explaining, and never answer only 'that is what your doctor said'.",
+    "- Align with the professor: when the lecture covers this, follow its framing and terms, and mention briefly where it fits, naming the lecture by its title (never by its id). Never just quote or point to the lecture instead of explaining, and never answer only 'that is what your doctor said'.",
     "- If the lecture does not cover it, still teach it fully from your own knowledge.",
     "- End with one short check-your-understanding question or a suggested next step.",
     "- Reply in the same language and dialect the student used (Egyptian Arabic, English, or a natural mix; keep technical terms in English).",
-    "- Plain text only: no markdown symbols like ** or #. Use short paragraphs and lines starting with '• ' for lists. About 120-250 words.",
+    "- Plain text only: no markdown symbols like ** or #. Separate paragraphs with a blank line, and put every list item on its own line starting with '• '. About 120-250 words.",
     "Return JSON: answer (your tutoring reply) and lecture_id (the id of the lecture most related to the question, or null if none is).",
   ].filter(Boolean).join("\n");
   try {
     const out = await gemini([{ text: prompt }], CHAT_SCHEMA, 0.6);
     const lectureId = ids.includes(Number(out.lecture_id)) ? Number(out.lecture_id) : null;
     const lecture = lectures.find((l) => l.lecture_id === lectureId);
-    return { answer: String(out.answer ?? "").trim(), lecture_id: lectureId, lecture_title: lecture?.title ?? null, source: "gemini" };
+    const answer = String(out.answer ?? "").replace(/\s+•\s/g, "\n• ").replace(/\n{3,}/g, "\n\n").trim();
+    return { answer, lecture_id: lectureId, lecture_title: lecture?.title ?? null, source: "gemini" };
   } catch (error) {
     console.error("chat failed", error);
     const lecture = lectures[0];

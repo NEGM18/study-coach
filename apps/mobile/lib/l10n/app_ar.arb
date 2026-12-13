@@ -327,7 +327,7 @@
   "prefPlanUpdated": "الخطة اتحدثت",
   "processingFailedBody": "مقدرناش نقرا الملف ده. جرّب ترفعه تاني.",
   "processingFailedTitle": "المعالجة فشلت",
-  "processingNote": "ممكن تقفل التطبيق، هنبعتلك إشعار لما تخلص.",
+  "processingNote": "ممكن تقفل الشاشة دي، المعالجة شغالة على السيرفر وهتلاقيها جاهزة لما ترجع.",
   "questionCount": "عدد الأسئلة",
   "questionNumber": "سؤال {n}",
   "@questionNumber": {
@@ -616,5 +616,19 @@
   "newSubjectName": "اسم المادة",
   "newSubjectHint": "مثلاً: شبكات الحاسب",
   "createSubject": "ضيف",
-  "subjectCreateFailed": "مقدرناش نضيف المادة. جرّب تاني."
+  "subjectCreateFailed": "مقدرناش نضيف المادة. جرّب تاني.",
+  "stepTranscribe": "تفريغ التسجيل لنص",
+  "transcribedOf": "اتفرّغ {done} من {total}",
+  "fallbackContentTitle": "جزء من المحتوى مؤقت",
+  "fallbackContentBody": "الذكاء الاصطناعي مقدرش يعالج جزء من المحاضرة دي، فبعض النقاط والأسئلة هنا مؤقتة. جرّب ترفعها تاني.",
+  "@transcribedOf": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  }
 }

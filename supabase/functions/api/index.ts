@@ -11,6 +11,7 @@
 // provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL) are set as
 // Edge Function secrets. Nothing here is a client secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { unzipSync } from "npm:fflate@0.8.2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -18,7 +19,8 @@ const BUCKET = Deno.env.get("SUPABASE_LECTURE_BUCKET") ?? "lectures";
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const GEMINI_MODELS = [Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
 const MAX_UPLOAD_BYTES = 50_000_000;
-const INLINE_LIMIT = 15_000_000;
+const INLINE_LIMIT = 4_000_000;
+const GEMINI_TIMEOUT_MS = 110_000;
 const PRIOR_MEAN = 0.5;
 const PRIOR_STRENGTH = 2.0;
 const TARGET_MASTERY = 0.75;
@@ -92,28 +94,7 @@ async function visibleLecture(uid: string, lectureId: number): Promise<Json> {
   if (!rows.length || !(await isMember(uid, rows[0].course_id as number))) {
     throw new HttpError(404, "Lecture not found");
   }
-  return await healStale(rows[0]);
-}
-
-const STALE_MS = 4 * 60_000;
-
-/** A lecture whose background processing was cut off is finished with fallback content. */
-async function healStale(row: Json): Promise<Json> {
-  const status = row.status as string;
-  const age = Date.now() - Date.parse(row.created_at as string);
-  if ((status !== "pending" && status !== "processing") || age < STALE_MS) return row;
-  const topics = await courseTopics(row.course_id as number);
-  const existing = must(
-    await db.from("lecture_chunks").select("chunk_id").eq("lecture_id", row.lecture_id).limit(1),
-  ) as Json[];
-  if (!existing.length) {
-    await saveDraft(row.lecture_id as number, row.course_id as number, row.source_type as string,
-      fallbackDraft(row.title as string, topics), topics);
-  }
-  await db.from("lectures").update({ status: "done" }).eq("lecture_id", row.lecture_id);
-  await db.from("jobs").update({ status: "done", error: "fallback: processing timed out" })
-    .eq("lecture_id", row.lecture_id).in("status", ["pending", "running"]);
-  return { ...row, status: "done" };
+  return rows[0];
 }
 
 function publicLecture(row: Json): Json {
@@ -339,6 +320,12 @@ const UPLOAD_TYPES: Record<string, Record<string, string>> = {
     "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "video/3gpp": "3gp",
   },
 };
+const MEDIA_BY_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf", ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  aac: "audio/aac", flac: "audio/flac", m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg",
+  webm: "audio/webm", mp4: "video/mp4", mov: "video/quicktime", "3gp": "video/3gpp",
+};
 
 async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json> {
   const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
@@ -364,72 +351,267 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
     throw new HttpError(503, "Backend temporarily unavailable");
   }
   const queued = data as Json;
+  await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now() } }).eq("job_id", queued.job_id);
   // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
-  EdgeRuntime.waitUntil(
-    processLecture(queued.lecture_id as number, queued.job_id as number, courseId, title, sourceType, media, bytes),
-  );
-  return queued;
+  EdgeRuntime.waitUntil(runJob(queued.lecture_id as number, req.headers.get("Authorization") ?? "", bytes));
+  return { ...queued, stage: "queued" };
 }
 
-type Draft = {
-  segments: { start_s: number | null; end_s: number | null; slide_no: number | null; text: string; topic_id: number | null; lang: string }[];
-  summary: string[];
-  questions: { topic_id: number; stem: string; choices: string[]; answer_index: number }[];
-};
+// Processing runs in stages, saved in jobs.payload so any invocation can resume it:
+//   queued -> reading (extract slide/page text, or transcribe audio window by window)
+//          -> topics (tag every excerpt with a syllabus topic)
+//          -> summary (study points and quiz questions) -> done
+// A worker holds a lease and beats every 15 s. Edge Functions stop after 150 s, so a
+// worker hands off to a fresh invocation after ~95 s, and any status poll resumes a
+// job whose worker stopped beating.
+const STAGES = ["queued", "reading", "topics", "summary", "done"];
+const HEARTBEAT_MS = 15_000;
+const STALL_MS = 60_000;
+const SLICE_BUDGET_MS = 95_000;
+const GIVE_UP_MS = 25 * 60_000;
+const AUDIO_WINDOW_S = 600;
+const AUDIO_PARALLEL = 3;
+const MAX_STAGE_ERRORS = 2;
 
-async function processLecture(
-  lectureId: number, jobId: number, courseId: number, title: string, sourceType: string, media: string, bytes: Uint8Array,
-): Promise<void> {
-  await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
-  await db.from("jobs").update({ status: "running", tries: 1, updated_at: new Date().toISOString() }).eq("job_id", jobId);
-  const topics = await courseTopics(courseId);
-  let draft: Draft;
-  let note = "gemini";
+type Job = { job_id: number; lecture_id: number; status: string; tries: number; payload: Json; updated_at: string; created_at: string };
+type Lecture = { lecture_id: number; course_id: number; title: string; source_type: string; storage_path: string };
+type Segment = { start_s: number | null; end_s: number | null; slide_no: number | null; text: string; lang: string };
+type Work = { job: Job; lease: string; lecture: Lecture; topics: Json[]; bytes?: Uint8Array; started: number };
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+async function latestJob(lectureId: number): Promise<Job | null> {
+  const rows = must(
+    await db.from("jobs").select("job_id,lecture_id,status,tries,payload,updated_at,created_at")
+      .eq("lecture_id", lectureId).neq("job_type", "quiz_attempt").order("job_id", { ascending: false }).limit(1),
+  ) as Job[];
+  return rows[0] ?? null;
+}
+
+function isStalled(job: Job): boolean {
+  if (job.status === "done" || job.status === "failed") return false;
+  const lease = job.payload?.lease as string | undefined;
+  return !lease || Date.now() - Date.parse(job.updated_at) > STALL_MS;
+}
+
+/** Takes the job's lease if nobody holds a live one. Returns the claimed job or null. */
+async function claimJob(lectureId: number): Promise<{ job: Job; lease: string } | null> {
+  const job = await latestJob(lectureId);
+  if (!job || !isStalled(job)) return null;
+  const lease = crypto.randomUUID();
+  const payload = { ...(job.payload ?? {}), lease };
+  const { data } = await db.from("jobs")
+    .update({ payload, status: "running", tries: job.tries + 1, updated_at: now() })
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  if (!data?.length) return null;
+  return { job: { ...job, payload, status: "running", tries: job.tries + 1 }, lease };
+}
+
+async function savePayload(work: Work, patch: Json): Promise<void> {
+  work.job.payload = { ...work.job.payload, ...patch };
+  const { error } = await db.from("jobs").update({ payload: work.job.payload, updated_at: now() })
+    .eq("job_id", work.job.job_id).eq("payload->>lease", work.lease);
+  if (error) console.error("job save failed", error);
+}
+
+async function setStage(work: Work, stage: string, extra: Json = {}): Promise<void> {
+  await savePayload(work, { stage, stage_at: now(), stage_errors: 0, ...extra });
+}
+
+/** Runs the job from its current stage until done or out of time. Safe to call from any request. */
+async function runJob(lectureId: number, auth: string, bytes?: Uint8Array): Promise<void> {
+  const claimed = await claimJob(lectureId);
+  if (!claimed) return;
+  const lectureRows = must(
+    await db.from("lectures").select("lecture_id,course_id,title,source_type,storage_path").eq("lecture_id", lectureId).limit(1),
+  ) as Lecture[];
+  if (!lectureRows.length) return;
+  const work: Work = {
+    ...claimed, lecture: lectureRows[0], topics: await courseTopics(lectureRows[0].course_id), bytes, started: Date.now(),
+  };
+  const beat = setInterval(() => {
+    db.from("jobs").update({ updated_at: now() }).eq("job_id", work.job.job_id).eq("payload->>lease", work.lease)
+      .then(() => {}, () => {});
+  }, HEARTBEAT_MS);
   try {
-    draft = await draftLecture(title, sourceType, media, bytes, topics);
+    await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
+    if (Date.now() - Date.parse(work.job.created_at) > GIVE_UP_MS) {
+      await finishWithFallback(work, "timed out");
+      return;
+    }
+    while ((work.job.payload.stage as string) !== "done") {
+      if (Date.now() - work.started > SLICE_BUDGET_MS) {
+        await handOff(work, auth);
+        return;
+      }
+      await runStage(work);
+    }
   } catch (error) {
-    console.error("lecture draft failed, using fallback", error);
-    draft = fallbackDraft(title, topics);
-    note = `fallback: ${String(error).slice(0, 200)}`;
+    console.error("lecture job crashed", error);
+  } finally {
+    clearInterval(beat);
   }
+}
+
+async function runStage(work: Work): Promise<void> {
+  const stage = (work.job.payload.stage as string) ?? "queued";
   try {
-    await saveDraft(lectureId, courseId, sourceType, draft, topics);
-    await db.from("lectures").update({ status: "done" }).eq("lecture_id", lectureId);
-    await db.from("jobs").update({ status: "done", error: note === "gemini" ? null : note, updated_at: new Date().toISOString() })
-      .eq("job_id", jobId);
+    if (stage === "queued") await setStage(work, "reading");
+    else if (stage === "reading") await readLecture(work);
+    else if (stage === "topics") await tagTopics(work);
+    else if (stage === "summary") await writeSummary(work);
+    else await setStage(work, "done");
   } catch (error) {
-    console.error("saving lecture failed", error);
-    await db.from("lectures").update({ status: "failed" }).eq("lecture_id", lectureId);
-    await db.from("jobs").update({ status: "failed", error: String(error).slice(0, 500) }).eq("job_id", jobId);
+    const errors = ((work.job.payload.stage_errors as number) ?? 0) + 1;
+    console.error(`lecture ${work.lecture.lecture_id} stage ${stage} failed (${errors})`, error);
+    await savePayload(work, { stage_errors: errors, last_error: String(error).slice(0, 300) });
+    if (errors < MAX_STAGE_ERRORS) {
+      await new Promise((r) => setTimeout(r, 2000));
+      return;
+    }
+    await fallbackStage(work, stage);
   }
 }
 
-async function draftLecture(
-  title: string, sourceType: string, media: string, bytes: Uint8Array, topics: Json[],
-): Promise<Draft> {
-  if (!GEMINI_KEY) throw new Error("GEMINI_API_KEY is not set");
-  const isSpoken = sourceType === "audio";
-  const topicList = topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n");
-  const prompt = [
-    `You process a university lecture titled "${title}" for an Egyptian student's study app.`,
-    isSpoken
-      ? "It is a recording (audio or video), often Egyptian Arabic mixed with English terms. Transcribe what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic. Split it into segments of 10-40 seconds with start_s and end_s in seconds; slide_no is null."
-      : "It is a slide deck or PDF. Give one segment per slide or page with its readable text (slide_no from 1); start_s and end_s are null.",
-    "Tag each segment with the best topic_id from this course syllabus (or null if none fits):",
-    topicList,
-    "lang is 'ar', 'en' or 'mixed'.",
-    "summary: 3 or 4 short study points (each under 200 characters) in the lecture's main language.",
-    `questions: ${QUESTIONS_PER_LECTURE} multiple-choice questions that test understanding of this lecture, each with 4 choices, answer_index 0-3, and the topic_id it tests (must be one of the ids above).`,
-    "Return JSON only.",
-  ].join("\n");
-  const file = await geminiFilePart(media, bytes);
-  const out = await gemini([file, { text: prompt }], DRAFT_SCHEMA);
-  const draft = out as unknown as Draft;
-  if (!Array.isArray(draft.segments) || !draft.segments.length) throw new Error("No segments in Gemini output");
-  return draft;
+/** Gives the rest of the work to a fresh invocation (new 150 s budget). */
+async function handOff(work: Work, auth: string): Promise<void> {
+  await savePayload(work, { lease: null });
+  if (!auth) return; // the next status poll resumes it
+  try {
+    await fetch(`${SUPABASE_URL}/functions/v1/api/v1/lectures/${work.lecture.lecture_id}/process`, {
+      method: "POST", headers: { Authorization: auth },
+    });
+  } catch (error) {
+    console.error("hand-off failed; a status poll will resume", error);
+  }
 }
 
-const DRAFT_SCHEMA = {
+// --- stage 1: reading
+
+async function lectureBytes(work: Work): Promise<Uint8Array> {
+  if (work.bytes) return work.bytes;
+  const { data, error } = await db.storage.from(BUCKET).download(work.lecture.storage_path);
+  if (error || !data) throw new Error(`download failed: ${error?.message}`);
+  work.bytes = new Uint8Array(await data.arrayBuffer());
+  return work.bytes;
+}
+
+function lectureMedia(work: Work): string {
+  const stored = work.job.payload.media as string | undefined;
+  if (stored) return stored;
+  const extension = work.lecture.storage_path.split(".").pop() ?? "";
+  return MEDIA_BY_EXTENSION[extension] ?? "application/pdf";
+}
+
+async function readLecture(work: Work): Promise<void> {
+  if (work.lecture.source_type === "audio") return await transcribeAudio(work);
+  const media = lectureMedia(work);
+  let segments: Segment[];
+  if (media.endsWith("presentationml.presentation")) {
+    segments = pptxSegments(await lectureBytes(work));
+  } else if (media === "application/vnd.ms-powerpoint") {
+    throw new Error("Old .ppt files can't be read; export the slides as PDF or .pptx");
+  } else {
+    const file = await geminiFilePart(media, await lectureBytes(work), false);
+    const out = await gemini([file, {
+      text: [
+        `This is a university lecture (slides or PDF) titled "${work.lecture.title}".`,
+        "Return one segment per slide or page, in order, with slide_no from 1 and the slide's readable text",
+        "(title, bullets, formulas written in plain text, table contents). Keep the original language; do not translate.",
+        "lang is 'ar', 'en' or 'mixed'. Return JSON only.",
+      ].join("\n"),
+    }], SEGMENTS_SCHEMA);
+    segments = ((out.segments as Segment[]) ?? []).map((s, i) => ({ ...s, start_s: null, end_s: null, slide_no: s.slide_no ?? i + 1 }));
+  }
+  segments = segments.filter((s) => s.text?.trim());
+  if (!segments.length) throw new Error("No readable text in this file");
+  await replaceChunks(work, segments.slice(0, 400), (i) => `l${work.lecture.lecture_id}_s${String(i + 1).padStart(3, "0")}`);
+  await setStage(work, "topics");
+}
+
+async function transcribeAudio(work: Work): Promise<void> {
+  const media = lectureMedia(work);
+  const p = work.job.payload;
+  if (!p.file_uri || Date.now() - Date.parse((p.file_at as string) ?? "1970-01-01") > 40 * 3600_000) {
+    const bytes = await lectureBytes(work);
+    const part = await geminiFilePart(media, bytes, true);
+    const duration = audioDuration(bytes) ?? await geminiDuration(part);
+    await savePayload(work, {
+      file_uri: (part.file_data as Json).file_uri, file_mime: (part.file_data as Json).mime_type, file_at: now(),
+      duration_s: duration, next_s: (p.next_s as number) ?? 0,
+    });
+  }
+  const duration = Math.max(1, Number(work.job.payload.duration_s) || AUDIO_WINDOW_S);
+  const file = { file_data: { mime_type: work.job.payload.file_mime, file_uri: work.job.payload.file_uri } };
+  let next = Number(work.job.payload.next_s) || 0;
+  while (next < duration) {
+    if (Date.now() - work.started > SLICE_BUDGET_MS) return;
+    const starts: number[] = [];
+    for (let s = next; s < duration && starts.length < AUDIO_PARALLEL; s += AUDIO_WINDOW_S) starts.push(s);
+    const results = await Promise.all(starts.map((s) => transcribeWindow(work, file, s, duration)));
+    for (const [k, segments] of results.entries()) {
+      const w = Math.round(starts[k] / AUDIO_WINDOW_S);
+      await replaceChunks(work, segments, (i) => `l${work.lecture.lecture_id}_s${String(w).padStart(3, "0")}${String(i + 1).padStart(3, "0")}`,
+        `l${work.lecture.lecture_id}_s${String(w).padStart(3, "0")}`);
+    }
+    next = starts[starts.length - 1] + AUDIO_WINDOW_S;
+    await savePayload(work, { next_s: Math.min(next, duration), stage_errors: 0 });
+  }
+  if (!(await lectureChunks(work.lecture.lecture_id)).length) throw new Error("No speech found in the recording");
+  await setStage(work, "topics");
+}
+
+async function transcribeWindow(work: Work, file: Json, start: number, duration: number): Promise<Segment[]> {
+  const end = Math.min(start + AUDIO_WINDOW_S, duration);
+  const whole = start === 0 && end >= duration;
+  const range = whole ? "the whole recording" : `only the part from ${clock(start)} to ${clock(end)} (MM:SS)`;
+  const out = await gemini([file, {
+    text: [
+      `This is a recorded university lecture titled "${work.lecture.title}", often Egyptian Arabic mixed with English terms.`,
+      `Transcribe ${range}.`,
+      "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
+      "Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the whole recording.",
+      "slide_no is null. lang is 'ar', 'en' or 'mixed'. If there is no speech in this part, return no segments. Return JSON only.",
+    ].join("\n"),
+  }], SEGMENTS_SCHEMA);
+  return ((out.segments as Segment[]) ?? []).filter((s) => s.text?.trim()).map((s, i) => {
+    let a = Number(s.start_s);
+    let b = Number(s.end_s);
+    if (!Number.isFinite(a)) a = start + i * 30;
+    if (!whole && a < start - 5) { a += start; b += start; } // model gave times relative to the window
+    if (!Number.isFinite(b) || b < a) b = a + 30;
+    return { ...s, start_s: Math.round(a * 10) / 10, end_s: Math.round(b * 10) / 10, slide_no: null };
+  });
+}
+
+function clock(s: number): string {
+  const m = Math.floor(s / 60);
+  return `${String(m).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+
+async function replaceChunks(work: Work, segments: Segment[], id: (i: number) => string, prefix?: string): Promise<void> {
+  const lectureId = work.lecture.lecture_id;
+  const spoken = work.lecture.source_type === "audio";
+  const rows = segments.map((s, i) => ({
+    chunk_id: id(i),
+    course_id: work.lecture.course_id,
+    lecture_id: lectureId,
+    text: s.text.trim(),
+    slide_no: spoken ? null : (s.slide_no ?? i + 1),
+    lang: ["ar", "en", "mixed"].includes(s.lang) ? s.lang : "mixed",
+    topic_id: null,
+    topic_confidence: null,
+    start_s: spoken ? s.start_s : null,
+    end_s: spoken ? s.end_s : null,
+  }));
+  const del = db.from("lecture_chunks").delete().eq("lecture_id", lectureId);
+  must(await (prefix ? del.like("chunk_id", `${prefix}%`) : del));
+  if (rows.length) must(await db.from("lecture_chunks").insert(rows));
+}
+
+const SEGMENTS_SCHEMA = {
   type: "object",
   properties: {
     segments: {
@@ -441,13 +623,185 @@ const DRAFT_SCHEMA = {
           end_s: { type: "number", nullable: true },
           slide_no: { type: "integer", nullable: true },
           text: { type: "string" },
-          topic_id: { type: "integer", nullable: true },
           lang: { type: "string", enum: ["ar", "en", "mixed"] },
         },
         required: ["text", "lang"],
       },
     },
-    summary: { type: "array", items: { type: "string" } },
+  },
+  required: ["segments"],
+};
+
+/** Slide text from a .pptx (a zip of slide XML files), one segment per slide. */
+function pptxSegments(bytes: Uint8Array): Segment[] {
+  const files = unzipSync(bytes, { filter: (f) => /^ppt\/slides\/slide\d+\.xml$/.test(f.name) });
+  const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  return Object.keys(files)
+    .map((name) => ({ n: Number(name.match(/slide(\d+)\.xml$/)![1]), xml: new TextDecoder().decode(files[name]) }))
+    .sort((a, b) => a.n - b.n)
+    .map(({ n, xml }) => {
+      const lines = xml.split("</a:p>").map((p) => [...p.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => decode(m[1])).join(""))
+        .map((l) => l.trim()).filter(Boolean);
+      const text = lines.join("\n");
+      return { start_s: null, end_s: null, slide_no: n, text, lang: /[؀-ۿ]/.test(text) ? (/[a-z]/i.test(text) ? "mixed" : "ar") : "en" };
+    });
+}
+
+/** Duration in seconds from an MP4/M4A (mvhd box) or WAV header, or null. */
+function audioDuration(b: Uint8Array): number | null {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const tag = (o: number) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+  if (b.length > 44 && tag(0) === "RIFF" && tag(8) === "WAVE") {
+    const byteRate = v.getUint32(28, true);
+    return byteRate ? (b.length - 44) / byteRate : null;
+  }
+  const limit = Math.min(b.length - 32, 64_000_000);
+  for (let i = 4; i < limit; i++) {
+    if (b[i] === 0x6d && tag(i) === "mvhd") {
+      const version = b[i + 4];
+      const scale = version === 1 ? v.getUint32(i + 24) : v.getUint32(i + 16);
+      const dur = version === 1 ? Number(v.getBigUint64(i + 28)) : v.getUint32(i + 20);
+      return scale ? dur / scale : null;
+    }
+  }
+  return null;
+}
+
+async function geminiDuration(file: Json): Promise<number | null> {
+  try {
+    const out = await gemini([file, { text: "How long is this recording? Return JSON {\"seconds\": number}." }],
+      { type: "object", properties: { seconds: { type: "number" } }, required: ["seconds"] }, 0);
+    const s = Number(out.seconds);
+    return Number.isFinite(s) && s > 0 ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+// --- stage 2: topics
+
+async function lectureChunks(lectureId: number): Promise<Json[]> {
+  return must(
+    await db.from("lecture_chunks").select("chunk_id,text,topic_id").eq("lecture_id", lectureId).order("chunk_id"),
+  ) as Json[];
+}
+
+function excerptList(chunks: Json[], maxChars = 200_000): string {
+  let out = "";
+  for (const [i, c] of chunks.entries()) {
+    const line = `[${i}] ${String(c.text).replace(/\s+/g, " ").slice(0, 1500)}\n`;
+    if (out.length + line.length > maxChars) break;
+    out += line;
+  }
+  return out;
+}
+
+async function tagTopics(work: Work): Promise<void> {
+  const chunks = await lectureChunks(work.lecture.lecture_id);
+  if (!chunks.length) throw new Error("No excerpts to tag");
+  const topicList = work.topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n");
+  const out = await gemini([{
+    text: [
+      `Excerpts of the university lecture "${work.lecture.title}" are below, numbered [i].`,
+      "Tag each excerpt with the topic_id of the course syllabus topic it teaches, or null if none fits (title slides, admin, small talk).",
+      "Syllabus:", topicList, "", excerptList(chunks),
+      "Return JSON {\"tags\": [{\"i\": number, \"topic_id\": number|null, \"confidence\": number 0-1}]} with one entry per excerpt.",
+    ].join("\n"),
+  }], TAGS_SCHEMA, 0);
+  const known = new Set(work.topics.map((t) => t.topic_id as number));
+  const tags = new Map<number, { topic: number | null; conf: number }>();
+  for (const tag of (out.tags as Json[]) ?? []) {
+    const i = Number(tag.i);
+    const topic = tag.topic_id == null ? null : Number(tag.topic_id);
+    if (Number.isInteger(i) && i >= 0 && i < chunks.length) {
+      tags.set(i, { topic: topic != null && known.has(topic) ? topic : null, conf: Math.min(1, Math.max(0, Number(tag.confidence) || 0.7)) });
+    }
+  }
+  if (!tags.size) throw new Error("No topic tags returned");
+  await saveTags(work, chunks, (i) => tags.get(i) ?? { topic: null, conf: 0 });
+  await setStage(work, "summary");
+}
+
+async function saveTags(work: Work, chunks: Json[], tagOf: (i: number) => { topic: number | null; conf: number }): Promise<void> {
+  const groups = new Map<string, string[]>();
+  chunks.forEach((c, i) => {
+    const t = tagOf(i);
+    const key = t.topic == null ? "null" : `${t.topic}|${Math.round(t.conf * 100) / 100}`;
+    groups.set(key, [...(groups.get(key) ?? []), c.chunk_id as string]);
+  });
+  for (const [key, ids] of groups) {
+    const [topic, conf] = key === "null" ? [null, null] : key.split("|").map(Number);
+    must(await db.from("lecture_chunks").update({ topic_id: topic, topic_confidence: conf }).in("chunk_id", ids));
+  }
+}
+
+const TAGS_SCHEMA = {
+  type: "object",
+  properties: {
+    tags: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { i: { type: "integer" }, topic_id: { type: "integer", nullable: true }, confidence: { type: "number" } },
+        required: ["i"],
+      },
+    },
+  },
+  required: ["tags"],
+};
+
+// --- stage 3: summary and quiz
+
+async function writeSummary(work: Work): Promise<void> {
+  const chunks = await lectureChunks(work.lecture.lecture_id);
+  if (!chunks.length) throw new Error("No excerpts to summarise");
+  const usable = work.topics.filter((t) => String(t.name).toLowerCase() !== "other");
+  const out = await gemini([{
+    text: [
+      `Excerpts of the university lecture "${work.lecture.title}" are below, numbered [i].`,
+      "summary: 3 or 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
+      `questions: ${QUESTIONS_PER_LECTURE} multiple-choice questions that test understanding of this lecture, each with 4 choices, answer_index 0-3, and the topic_id it tests, one of:`,
+      usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
+    ].join("\n"),
+  }], SUMMARY_SCHEMA);
+  const points = ((out.summary as Json[]) ?? []).filter((p) => String(p.text ?? "").trim()).slice(0, 4).map((p) => ({
+    chunk_id: chunks[Math.min(Math.max(0, Number(p.i) || 0), chunks.length - 1)].chunk_id,
+    text: String(p.text).trim(),
+  }));
+  if (!points.length) throw new Error("No summary returned");
+  await saveSummary(work, points, (out.questions as Json[]) ?? []);
+  await finishJob(work, null);
+}
+
+async function saveSummary(work: Work, points: Json[], questions: Json[]): Promise<void> {
+  const lectureId = work.lecture.lecture_id;
+  const known = new Set(work.topics.map((t) => t.topic_id as number));
+  const defaultTopic = (work.topics.find((t) => String(t.name).toLowerCase() !== "other") ?? work.topics[0])?.topic_id as number;
+  must(await db.from("lecture_summaries").upsert({ lecture_id: lectureId, points, updated_at: now() }));
+  const rows = questions
+    .filter((q) => String(q.stem ?? "").trim() && Array.isArray(q.choices) && (q.choices as unknown[]).length >= 2 &&
+      Number.isInteger(q.answer_index) && (q.answer_index as number) >= 0 && (q.answer_index as number) < (q.choices as unknown[]).length)
+    .slice(0, 10)
+    .map((q) => ({
+      course_id: work.lecture.course_id, lecture_id: lectureId,
+      topic_id: known.has(Number(q.topic_id)) ? Number(q.topic_id) : defaultTopic,
+      stem: String(q.stem).trim(), choices: (q.choices as unknown[]).map(String), answer_index: q.answer_index,
+    }));
+  if (!rows.length) return;
+  // A resumed job may have saved questions already; keep any that students answered.
+  await db.from("quiz_questions").delete().eq("lecture_id", lectureId);
+  const existing = must(await db.from("quiz_questions").select("question_id").eq("lecture_id", lectureId).limit(1)) as Json[];
+  if (!existing.length) must(await db.from("quiz_questions").insert(rows));
+}
+
+const SUMMARY_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: {
+      type: "array",
+      items: { type: "object", properties: { text: { type: "string" }, i: { type: "integer" } }, required: ["text"] },
+    },
     questions: {
       type: "array",
       items: {
@@ -462,16 +816,75 @@ const DRAFT_SCHEMA = {
       },
     },
   },
-  required: ["segments", "summary", "questions"],
+  required: ["summary", "questions"],
 };
 
-function fallbackDraft(title: string, topics: Json[]): Draft {
+async function finishJob(work: Work, fallback: string | null): Promise<void> {
+  const fallbacks = [...((work.job.payload.fallbacks as string[]) ?? []), ...(fallback ? [fallback] : [])];
+  await setStage(work, "done", { lease: null, fallbacks });
+  await db.from("lectures").update({ status: "done" }).eq("lecture_id", work.lecture.lecture_id);
+  await db.from("jobs").update({
+    status: "done", updated_at: now(),
+    error: fallbacks.length ? `fallback: ${fallbacks.join(", ")}: ${work.job.payload.last_error ?? ""}`.slice(0, 500) : null,
+  }).eq("job_id", work.job.job_id);
+}
+
+// --- fallbacks: used only after a stage failed twice, and reported to the app
+
+async function fallbackStage(work: Work, stage: string): Promise<void> {
+  if (stage === "reading" || stage === "queued") {
+    const chunks = await lectureChunks(work.lecture.lecture_id);
+    if (!chunks.length) return await finishWithFallback(work, "reading");
+    await savePayload(work, { fallbacks: [...((work.job.payload.fallbacks as string[]) ?? []), "reading (partial)"] });
+    return await setStage(work, "topics");
+  }
+  const chunks = await lectureChunks(work.lecture.lecture_id);
+  if (stage === "topics") {
+    await saveTags(work, chunks, (i) => ({ topic: keywordTopic(String(chunks[i].text), work.topics), conf: 0.3 }));
+    await savePayload(work, { fallbacks: [...((work.job.payload.fallbacks as string[]) ?? []), "topics"] });
+    return await setStage(work, "summary");
+  }
+  const draft = fallbackDraft(work.lecture.title, work.topics);
+  const points = chunks.length
+    ? chunks.slice(0, 3).map((c) => ({ chunk_id: c.chunk_id, text: String(c.text).slice(0, 200) }))
+    : draft.summary.map((text) => ({ chunk_id: null, text }));
+  await saveSummary(work, points, draft.questions as unknown as Json[]);
+  await finishJob(work, "summary");
+}
+
+/** Nothing could be read: stand-in content, flagged so the app says so. */
+async function finishWithFallback(work: Work, reason: string): Promise<void> {
+  const draft = fallbackDraft(work.lecture.title, work.topics);
+  const chunks = await lectureChunks(work.lecture.lecture_id);
+  if (!chunks.length) {
+    await replaceChunks(work, draft.segments, (i) => `l${work.lecture.lecture_id}_s${String(i + 1).padStart(3, "0")}`);
+    const saved = await lectureChunks(work.lecture.lecture_id);
+    await saveTags(work, saved, (i) => ({ topic: draft.segments[i]?.topic_id ?? null, conf: 0.3 }));
+  }
+  const saved = await lectureChunks(work.lecture.lecture_id);
+  await saveSummary(work, draft.summary.map((text, i) => ({ chunk_id: saved[Math.min(i, saved.length - 1)]?.chunk_id, text })),
+    draft.questions as unknown as Json[]);
+  await finishJob(work, reason);
+}
+
+function keywordTopic(text: string, topics: Json[]): number | null {
+  const lower = text.toLowerCase();
+  let best: number | null = null;
+  let score = 0;
+  for (const t of topics) {
+    const words = String(t.name).toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+    const hits = words.filter((w) => lower.includes(w)).length;
+    if (hits > score) { score = hits; best = t.topic_id as number; }
+  }
+  return best;
+}
+
+function fallbackDraft(title: string, topics: Json[]) {
   const usable = topics.filter((t) => String(t.name).toLowerCase() !== "other");
-  const pick = usable.length ? usable : topics;
-  const main = pick.slice(0, 4);
+  const main = (usable.length ? usable : topics).slice(0, 4);
   return {
     segments: main.map((t, i) => ({
-      start_s: i * 60, end_s: i * 60 + 55, slide_no: null, lang: "en", topic_id: t.topic_id as number,
+      start_s: i * 60, end_s: i * 60 + 55, slide_no: i + 1, lang: "en", topic_id: t.topic_id as number,
       text: `${title}: this part of the lecture covers ${t.name}, its key definitions and a worked example.`,
     })),
     summary: main.slice(0, 3).map((t) => `Understand the main ideas of ${t.name} and how they appear in ${title}.`),
@@ -489,49 +902,40 @@ function fallbackDraft(title: string, topics: Json[]): Draft {
   };
 }
 
-async function saveDraft(lectureId: number, courseId: number, sourceType: string, draft: Draft, topics: Json[]): Promise<void> {
-  const known = new Set(topics.map((t) => t.topic_id as number));
-  const fallbackTopic = (topics.find((t) => String(t.name).toLowerCase() !== "other") ?? topics[0])?.topic_id as number;
-  const isSpoken = sourceType === "audio";
-  const chunks = draft.segments.filter((s) => s.text?.trim()).slice(0, 400).map((s, i) => ({
-    chunk_id: `l${lectureId}_s${String(i + 1).padStart(3, "0")}`,
-    course_id: courseId,
-    lecture_id: lectureId,
-    text: s.text.trim(),
-    slide_no: isSpoken ? null : (s.slide_no ?? i + 1),
-    lang: ["ar", "en", "mixed"].includes(s.lang) ? s.lang : "mixed",
-    topic_id: s.topic_id != null && known.has(s.topic_id) ? s.topic_id : null,
-    topic_confidence: s.topic_id != null && known.has(s.topic_id) ? 0.8 : null,
-    start_s: isSpoken ? (s.start_s ?? i * 30) : null,
-    end_s: isSpoken ? (s.end_s ?? i * 30 + 30) : null,
-  }));
-  if (!chunks.length) throw new Error("No chunks to save");
-  must(await db.from("lecture_chunks").delete().eq("lecture_id", lectureId));
-  must(await db.from("lecture_chunks").insert(chunks));
-  const points = (draft.summary ?? []).map((p) => String(p).trim()).filter(Boolean).slice(0, 4)
-    .map((text, i) => ({ chunk_id: chunks[Math.min(i, chunks.length - 1)].chunk_id, text }));
-  if (!points.length) points.push({ chunk_id: chunks[0].chunk_id, text: chunks[0].text.slice(0, 200) });
-  must(await db.from("lecture_summaries").upsert({ lecture_id: lectureId, points, updated_at: new Date().toISOString() }));
-  const questions = (draft.questions ?? [])
-    .filter((q) => q.stem?.trim() && Array.isArray(q.choices) && q.choices.length >= 2 &&
-      Number.isInteger(q.answer_index) && q.answer_index >= 0 && q.answer_index < q.choices.length)
-    .slice(0, 10)
-    .map((q) => ({
-      course_id: courseId,
-      lecture_id: lectureId,
-      topic_id: known.has(q.topic_id) ? q.topic_id : fallbackTopic,
-      stem: q.stem.trim(),
-      choices: q.choices.map(String),
-      answer_index: q.answer_index,
-    }));
-  if (questions.length) must(await db.from("quiz_questions").insert(questions));
+// --- status for the app
+
+/** Adds the job's live stage to a lecture row, and resumes a job whose worker stopped. */
+async function withProgress(row: Json, auth: string): Promise<Json> {
+  const job = await latestJob(row.lecture_id as number);
+  const p = job?.payload ?? {};
+  let stage = (p.stage as string) ?? (row.status === "done" ? "done" : "queued");
+  if (row.status === "done") stage = "done";
+  if (row.status === "failed") stage = "failed";
+  if (job && stage !== "done" && stage !== "failed" && isStalled(job)) {
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(runJob(row.lecture_id as number, auth));
+  }
+  const index = Math.max(0, STAGES.indexOf(stage));
+  let stageProgress = 0;
+  if (stage === "reading" && Number(p.duration_s) > 0) stageProgress = Math.min(1, Number(p.next_s ?? 0) / Number(p.duration_s));
+  const fallbacks = (p.fallbacks as string[]) ?? [];
+  return {
+    ...row,
+    stage,
+    stage_progress: Math.round(stageProgress * 100) / 100,
+    progress: stage === "done" ? 1 : Math.round(((index + stageProgress) / (STAGES.length - 1)) * 100) / 100,
+    duration_s: p.duration_s ?? null,
+    stage_started_at: p.stage_at ?? null,
+    is_fallback: fallbacks.length > 0,
+    fallback_parts: fallbacks,
+  };
 }
 
 // ------------------------------------------------------------------ gemini
 
-async function geminiFilePart(media: string, bytes: Uint8Array): Promise<Json> {
+async function geminiFilePart(media: string, bytes: Uint8Array, forceFile: boolean): Promise<Json> {
   const mime = media === "audio/x-m4a" || media === "audio/m4a" ? "audio/mp4" : media;
-  if (bytes.length <= INLINE_LIMIT) {
+  if (!forceFile && bytes.length <= INLINE_LIMIT) {
     return { inline_data: { mime_type: mime, data: base64(bytes) } };
   }
   const start = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${GEMINI_KEY}`, {
@@ -578,10 +982,12 @@ async function gemini(parts: Json[], schema?: Json, temperature = 0.3): Promise<
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
         body: JSON.stringify({
           contents: [{ role: "user", parts }],
           generationConfig: {
             responseMimeType: "application/json",
+            maxOutputTokens: 32768,
             ...(schema ? { responseSchema: schema } : {}),
             temperature,
           },
@@ -713,11 +1119,19 @@ async function route(req: Request): Promise<Response> {
       await db.from("lectures").select("lecture_id,course_id,title,source_type,status,created_at")
         .eq("course_id", courseId).order("created_at", { ascending: false }).order("lecture_id", { ascending: false }),
     ) as Json[];
-    return json(await Promise.all(rows.map(healStale)));
+    const auth = req.headers.get("Authorization") ?? "";
+    return json(await Promise.all(rows.map((row) => row.status === "done" ? { ...row, stage: "done", progress: 1 } : withProgress(row, auth))));
   }
   if (path === "/lectures" && method === "POST") return json(await uploadLecture(req, uid, url), 202);
   if ((m = path.match(/^\/lectures\/(\d+)$/)) && method === "GET") {
-    return json(publicLecture(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));
+    const lecture = publicLecture(await visibleLecture(uid, positiveInt(m[1], "lecture_id")));
+    return json(await withProgress(lecture, req.headers.get("Authorization") ?? ""));
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/process$/)) && method === "POST") {
+    const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(runJob(lecture.lecture_id as number, req.headers.get("Authorization") ?? ""));
+    return json({ lecture_id: lecture.lecture_id, accepted: true }, 202);
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/chunks$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));

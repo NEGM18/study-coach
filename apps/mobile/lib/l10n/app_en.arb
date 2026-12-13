@@ -161,7 +161,7 @@
   "prefPlanUpdated": "Plan updated",
   "processingFailedBody": "We couldn't read this file. Try uploading it again.",
   "processingFailedTitle": "Processing failed",
-  "processingNote": "You can close the app; we'll notify you when it's done.",
+  "processingNote": "You can leave this screen; processing continues on the server and the lecture will be ready when you come back.",
   "questionCount": "Number of questions",
   "questionNumber": "Question {n}",
   "questionOf": "Question {current} of {total}",
@@ -303,5 +303,9 @@
   "newSubjectName": "Subject name",
   "newSubjectHint": "e.g. Computer Networks",
   "createSubject": "Add",
-  "subjectCreateFailed": "Couldn't add the subject. Try again."
+  "subjectCreateFailed": "Couldn't add the subject. Try again.",
+  "stepTranscribe": "Transcribing the recording",
+  "transcribedOf": "{done} of {total} transcribed",
+  "fallbackContentTitle": "Some content is a placeholder",
+  "fallbackContentBody": "AI couldn't process part of this lecture, so some points and questions here are stand-ins. Try uploading it again."
 }

@@ -219,7 +219,7 @@ class AppButton extends StatelessWidget {
                 padding: EdgeInsetsDirectional.symmetric(
                   horizontal: isSmall ? 16 : 24,
                 ),
-                child: Center(widthFactor: 1, child: content),
+                child: Center(widthFactor: 1, heightFactor: 1, child: content),
               ),
             ),
           ),
@@ -763,7 +763,6 @@ class AskCoachButton extends StatelessWidget {
       label: AppLocalizations.of(context).askCoach,
       icon: Icons.auto_awesome,
       isExpanded: false,
-      kind: AppButtonKind.ghost,
       onPressed: () => context.go('/'),
     );
   }

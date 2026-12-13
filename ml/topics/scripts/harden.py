@@ -1,4 +1,4 @@
-﻿"""Phase 4 hardening audit for Model C (topics): negative control, bias/variance, slices, PSI, serving.
+"""Phase 4 hardening audit for Model C (topics): negative control, bias/variance, slices, PSI, serving.
 
 Read-only w.r.t. training: reuses train.py helpers, never refits or overwrites the shipped artifact.
 Run from repo root:  python -m ml.topics.scripts.harden [--psi-only]
@@ -95,7 +95,12 @@ def run_oof(
                 blend_tr += w * p_tr
                 if name == "logistic_regression":
                     lr_va = p_va
-            vit_va = [p.topic_id for p in decode_viterbi_carry_through(pack["va_c"], pack["g_va"], pack["pairs_va"], blend_va, **kw)]
+            vit_va = [
+                p.topic_id
+                for p in decode_viterbi_carry_through(
+                    pack["va_c"], pack["g_va"], pack["pairs_va"], blend_va, **kw
+                )
+            ]
             vit_tr = [p.topic_id for p in decode_viterbi_carry_through(tr_c, g_tr, pairs_tr, blend_tr, **kw)]
             raw_va = argm(blend_va, pack["pairs_va"], va_sl)
             lr_pred = argm(lr_va, pack["pairs_va"], va_sl)
@@ -124,7 +129,9 @@ def psi(actual: np.ndarray, entry: dict) -> float:
     edges = np.asarray(entry["edges"], dtype=float)
     exp = np.clip(np.asarray(entry["expected_probs"], dtype=float), 1e-4, None)
     # +5e-7 absorbs the 6-decimal rounding of serialized edges (ties on discrete rank features)
-    idx = np.clip(np.digitize(np.asarray(actual, dtype=float) + 5e-7, edges[1:-1], right=False), 0, len(exp) - 1)
+    idx = np.clip(
+        np.digitize(np.asarray(actual, dtype=float) + 5e-7, edges[1:-1], right=False), 0, len(exp) - 1
+    )
     act = np.clip(np.bincount(idx, minlength=len(exp)) / max(1, len(actual)), 1e-4, None)
     return float(np.sum((act - exp) * np.log(act / exp)))
 
@@ -160,7 +167,9 @@ def stage_cv(cfg, topics_cfg, dev, active, topics, by_course, vp) -> dict[str, A
     report["bias_variance"] = {
         "per_fold_full_data": g100,
         "learning_curve": lc,
-        "mean_train_minus_oof_acc_gap": round(statistics.mean(g["train_acc"] - g["val_acc"] for g in g100), 4),
+        "mean_train_minus_oof_acc_gap": round(
+            statistics.mean(g["train_acc"] - g["val_acc"] for g in g100), 4
+        ),
         "fold_val_acc_mean": round(statistics.mean(g["val_acc"] for g in g100), 4),
         "fold_val_acc_std": round(statistics.pstdev(g["val_acc"] for g in g100), 4),
         "val_gain_75_to_100": round(lc["1.0"]["val_acc"] - lc["0.75"]["val_acc"], 4),
@@ -190,7 +199,10 @@ def stage_cv(cfg, topics_cfg, dev, active, topics, by_course, vp) -> dict[str, A
     per_topic = {}
     for tid in sorted(set(y)):
         idx = [i for i, v in enumerate(y) if v == tid]
-        per_topic[tid] = {"n": len(idx), "recall": round(sum(p100["vit"][i] == tid for i in idx) / len(idx), 4)}
+        per_topic[tid] = {
+            "n": len(idx),
+            "recall": round(sum(p100["vit"][i] == tid for i in idx) / len(idx), 4),
+        }
     report["slices"] = slices
     report["worst_topic_recalls"] = dict(sorted(per_topic.items(), key=lambda kv: kv[1]["recall"])[:8])
 
@@ -206,7 +218,9 @@ def stage_cv(cfg, topics_cfg, dev, active, topics, by_course, vp) -> dict[str, A
     for c in dev:
         sh_chunks.append(dataclasses.replace(c, topic_id=sh_labels[c.course_id][ptr[c.course_id]]))
         ptr[c.course_id] += 1
-    sh_packs = T._build_infold_feature_caches(sh_chunks, fold_map, n_folds, cfg, topics_cfg, topics, by_course, SEED)
+    sh_packs = T._build_infold_feature_caches(
+        sh_chunks, fold_map, n_folds, cfg, topics_cfg, topics, by_course, SEED
+    )
     sh = run_oof(sh_chunks, sh_packs, BLEND, cand, vp)
     ysh = [c.topic_id for c in sh_chunks]
     chance = float(np.mean([1.0 / len(by_course[c.course_id]) for c in dev]))
@@ -242,7 +256,9 @@ def main() -> None:
     if sha != meta["artifact_sha256"]:
         raise SystemExit("Checksum mismatch: refusing to unpickle model.joblib")
 
-    train_chunks, val_chunks = T.load_train_val_splits(Path(cfg["dataset_path"]), float(cfg["similarity_threshold"]))
+    train_chunks, val_chunks = T.load_train_val_splits(
+        Path(cfg["dataset_path"]), float(cfg["similarity_threshold"])
+    )
     dev = train_chunks + val_chunks
     active = {c.course_id for c in dev}
     topics, by_course = T.load_topics_from_seed(Path(cfg["seed_topics_path"]), active)
@@ -276,7 +292,13 @@ def main() -> None:
     def post_probs(chunks_, x_, g_, pairs_):
         pr_ = est.predict_group_proba(x_, g_)
         _, post_ = decode_viterbi_carry_through(
-            chunks_, g_, pairs_, pr_, **vp, confidence_calibrator=est.confidence_calibrator, return_posteriors=True
+            chunks_,
+            g_,
+            pairs_,
+            pr_,
+            **vp,
+            confidence_calibrator=est.confidence_calibrator,
+            return_posteriors=True,
         )
         return post_
 
@@ -284,8 +306,12 @@ def main() -> None:
     p_te = post_probs(test_c, x_te, g_te, pairs_te)
 
     def psi_table(x, probs):
-        res = {n: psi(x[:, i], psi_base["features"][n]) for i, n in enumerate(names) if n in psi_base["features"]}
-        res["predicted_pair_probability"] = psi(np.asarray(probs).ravel(), psi_base["features"]["predicted_pair_probability"])
+        res = {
+            n: psi(x[:, i], psi_base["features"][n]) for i, n in enumerate(names) if n in psi_base["features"]
+        }
+        res["predicted_pair_probability"] = psi(
+            np.asarray(probs).ravel(), psi_base["features"]["predicted_pair_probability"]
+        )
         return res
 
     report["psi"] = {}
@@ -306,7 +332,9 @@ def main() -> None:
     sample = val_chunks[:40]
     preds0 = classify_chunks_v1(sample, topics, cfgv)
     preds1 = classify_chunks_v1(sample, topics, cfgv)
-    det = [(a.topic_id, round(a.confidence, 6)) for a in preds0] == [(a.topic_id, round(a.confidence, 6)) for a in preds1]
+    det = [(a.topic_id, round(a.confidence, 6)) for a in preds0] == [
+        (a.topic_id, round(a.confidence, 6)) for a in preds1
+    ]
     lat = []
     for _ in range(15):
         t0 = time.perf_counter()

@@ -15,5 +15,9 @@
   "switchLanguageButton": "English",
   "@switchLanguageButton": {
     "description": "Button label to switch the interface language from Arabic to English."
+  },
+  "demoBannerLabel": "تجريبي",
+  "@demoBannerLabel": {
+    "description": "Corner ribbon shown while demo mode may serve simulated data. Keep it very short."
   }
 }

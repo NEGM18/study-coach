@@ -1,0 +1,217 @@
+// DEMO MODE: temporary. See lib/core/demo/demo_mode.dart.
+import 'package:study_coach/core/demo/demo_data.dart';
+
+/// Target mastery and minutes per action, copied from ml/knowledge/configs/study_plan.yaml.
+const double demoTargetMastery = 0.75;
+const Map<String, int> demoActionMinutes = <String, int>{
+  'assess': 10,
+  'practice': 20,
+  'review': 5,
+};
+
+class _Upload {
+  const new(this.lecture, this.uploadedAt);
+
+  final Json lecture;
+  final DateTime uploadedAt;
+}
+
+/// In-memory SIMULATED backend for demo mode.
+///
+/// It keeps answers and uploads for the app session so the flow feels real:
+/// a quiz changes mastery, readiness and the study plan, and an upload moves
+/// from pending to processing to done. Mastery here is a simple smoothed
+/// accuracy, (correct + 1) / (answered + 2), not model A.
+class DemoStore {
+  new({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    demoSeedAnswers.forEach((topicId, answers) {
+      _answers[topicId] = <bool>[...answers];
+    });
+  }
+
+  static const Duration pendingFor = Duration(seconds: 4);
+  static const Duration processingFor = Duration(seconds: 10);
+
+  final DateTime Function() _clock;
+  final Map<int, List<bool>> _answers = <int, List<bool>>{};
+  final Map<int, _Upload> _uploads = <int, _Upload>{};
+  int _nextLectureId = 9001;
+  int _nextAttemptId = 1;
+  int _nextJobId = 5001;
+
+  List<Json> courses() => demoCourses;
+
+  List<Json> topics(int courseId) => demoTopics(courseId);
+
+  List<Json> lectures(int courseId) => <Json>[
+    for (final lecture in demoSeedLectures)
+      if (lecture['course_id'] == courseId) lecture,
+    for (final lectureId in _uploads.keys)
+      if (_uploads[lectureId]!.lecture['course_id'] == courseId)
+        lecture(lectureId),
+  ];
+
+  Json lecture(int lectureId) {
+    final upload = _uploads[lectureId];
+    if (upload != null) {
+      return <String, Object?>{
+        ...upload.lecture,
+        'status': _uploadStatus(upload),
+      };
+    }
+    return demoSeedLectures.firstWhere(
+      (lecture) => lecture['lecture_id'] == lectureId,
+      orElse: () => <String, Object?>{
+        ...demoSeedLectures.first,
+        'lecture_id': lectureId,
+      },
+    );
+  }
+
+  String _uploadStatus(_Upload upload) {
+    final elapsed = _clock().difference(upload.uploadedAt);
+    if (elapsed < pendingFor) {
+      return 'pending';
+    }
+    if (elapsed < pendingFor + processingFor) {
+      return 'processing';
+    }
+    return 'done';
+  }
+
+  Json enqueueLecture({
+    required int courseId,
+    required String title,
+    required String sourceType,
+  }) {
+    final lectureId = _nextLectureId++;
+    _uploads[lectureId] = _Upload(<String, Object?>{
+      'lecture_id': lectureId,
+      'course_id': courseId,
+      'title': title,
+      'source_type': sourceType,
+      'status': 'pending',
+      'created_at': _clock().toUtc().toIso8601String(),
+    }, _clock());
+    return <String, Object?>{
+      'lecture_id': lectureId,
+      'job_id': _nextJobId++,
+      'status': 'pending',
+    };
+  }
+
+  /// Every finished lecture shows the sample summary in demo mode.
+  Json summary(int lectureId) => <String, Object?>{
+    'lecture_id': lectureId,
+    'points': demoSummaryPoints,
+    'updated_at': demoCreatedAt,
+  };
+
+  List<Json> transcript(int lectureId) => demoTranscript;
+
+  List<Json> questions(int lectureId) => <Json>[
+    for (final question in demoQuestions) question.toJson(),
+  ];
+
+  /// Grades one answer like `POST /quiz-attempts` and updates mastery.
+  Json recordAttempt(Json request) {
+    final questionId = request['question_id']! as int;
+    final question = demoQuestions.firstWhere(
+      (question) => question.questionId == questionId,
+      orElse: () => demoQuestions.first,
+    );
+    final isCorrect = request['selected_index'] == question.correctIndex;
+    _answers.putIfAbsent(question.topicId, () => <bool>[]).add(isCorrect);
+    return <String, Object?>{
+      'attempt_id': _nextAttemptId++,
+      'topic_id': question.topicId,
+      'question_id': question.questionId,
+      'attempt_order': request['attempt_order'],
+      'is_correct': isCorrect,
+      'job_id': _nextJobId++,
+    };
+  }
+
+  double? _mastery(int topicId) {
+    final answers = _answers[topicId];
+    if (answers == null || answers.isEmpty) {
+      return null;
+    }
+    final correct = answers.where((isCorrect) => isCorrect).length;
+    return (correct + 1) / (answers.length + 2);
+  }
+
+  List<int> _topicIds(int courseId) => <int>[
+    for (final topic in demoTopics(courseId)) topic['topic_id']! as int,
+  ];
+
+  List<Json> mastery(int courseId) => <Json>[
+    for (final topicId in _topicIds(courseId))
+      if (_mastery(topicId) case final mastery?)
+        <String, Object?>{
+          'topic_id': topicId,
+          'mastery': mastery,
+          'updated_at': _clock().toUtc().toIso8601String(),
+        },
+  ];
+
+  /// Same rule as ml_core/knowledge/readiness.py: average of assessed
+  /// topics, coverage reported separately, score null when none assessed.
+  Json readiness(int courseId, List<int> topicIds) {
+    final requested = topicIds.isEmpty ? _topicIds(courseId) : topicIds;
+    final scores = <double>[
+      for (final topicId in requested.toSet()) ?_mastery(topicId),
+    ];
+    final topicCount = requested.toSet().length;
+    return <String, Object?>{
+      'score': scores.isEmpty
+          ? null
+          : scores.reduce((a, b) => a + b) / scores.length,
+      'coverage': topicCount == 0 ? 0.0 : scores.length / topicCount,
+      'assessed_topic_count': scores.length,
+      'topic_count': topicCount,
+    };
+  }
+
+  /// Same ordering as ml_core/knowledge/study_plan.py.
+  List<Json> studyPlan(int courseId) {
+    final topicIds = _topicIds(courseId);
+    final readiness = this.readiness(courseId, topicIds);
+    final unassessed =
+        ((readiness['score'] as double?) ?? 0) *
+        (readiness['coverage']! as double);
+    double rank(int topicId) => _mastery(topicId) ?? unassessed;
+    final ordered = [...topicIds]
+      ..sort((a, b) {
+        final byScore = rank(a).compareTo(rank(b));
+        if (byScore != 0) {
+          return byScore;
+        }
+        final byAssessed = (_mastery(a) != null ? 1 : 0).compareTo(
+          _mastery(b) != null ? 1 : 0,
+        );
+        return byAssessed != 0 ? byAssessed : a.compareTo(b);
+      });
+    return <Json>[
+      for (final (index, topicId) in ordered.indexed)
+        _planItem(index + 1, topicId),
+    ];
+  }
+
+  Json _planItem(int position, int topicId) {
+    final mastery = _mastery(topicId);
+    final action = mastery == null
+        ? 'assess'
+        : mastery < demoTargetMastery
+        ? 'practice'
+        : 'review';
+    return <String, Object?>{
+      'topic_id': topicId,
+      'position': position,
+      'action': action,
+      'minutes': demoActionMinutes[action],
+      'mastery': mastery,
+      'updated_at': _clock().toUtc().toIso8601String(),
+    };
+  }
+}

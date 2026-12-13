@@ -57,4 +57,61 @@ flutter run --dart-define-from-file=config/dev.json
 flutter analyze && flutter test
 ```
 
+## Demo mode (temporary, for the final review and showcase week)
+
+Demo mode keeps every flow tappable when the API or a model is slow, down or
+not finished. It is a config switch, off by default, and all of it lives in
+`lib/core/demo/` so it can be deleted in one go.
+
+```bash
+cp config/demo.json.example config/demo.json
+flutter run --dart-define-from-file=config/demo.json
+```
+
+| `DEMO_MODE` | What happens |
+| --- | --- |
+| `off` (default) | Real API only; errors reach the screens. |
+| `fallback` | Try the real API first. If it takes longer than `DEMO_API_TIMEOUT_MS` (default 4000) or fails, show simulated data. After a failure, the app skips the API for 60 s so a dead backend costs one wait, not one per screen. |
+| `offline` | Never call the API. Every response is simulated. Use this if there is no network at the venue. |
+
+While demo mode is on, a corner ribbon says **تجريبي / DEMO**. It turns red once
+any simulated response has been shown. Each simulated response is also logged
+under `study_coach.demo`.
+
+### How features use it
+
+Feature repositories call `studyCoachApiProvider` (`lib/core/network/study_coach_api.dart`).
+It returns the API's snake_case JSON, so `Api<Name>Repository` parses it with
+the same freezed `fromJson` as everything else, and screens never know whether
+the data was live or simulated. The `Fake<Name>Repository` classes stay as they
+are for widget tests.
+
+### What is live and what is simulated
+
+Tell reviewers which parts are simulated. In `fallback` mode, anything the API
+answers in time is live. The simulated side (`lib/core/demo/demo_store.dart`,
+`demo_data.dart`) works like this:
+
+| Piece | Simulated behaviour |
+| --- | --- |
+| Courses, topics | Four sample courses (Data Structures, Operating Systems, AI & ML, Embedded Systems). |
+| Lecture list | **Always simulated**: the API has no endpoint for it yet. |
+| Upload | Accepts the file, then the lecture goes pending → processing (after 4 s) → done (after 14 s). Nothing is transcribed. |
+| Transcript (model B) | **Always simulated**: a hand-written Egyptian Arabic/English sample for "Lecture 3: Binary Search Trees". |
+| Summary | Six hand-written points for the same lecture, shown for every finished lecture. |
+| Quiz | Five hand-written questions, graded on the device. |
+| Mastery (model A) | Smoothed accuracy, `(correct + 1) / (answered + 2)`, not the trained model. |
+| Readiness | Same rule as `ml_core/knowledge/readiness.py`; Data Structures starts with **no score yet** (`score: null`), Operating Systems has seeded answers. |
+| Study plan | Same ordering and actions as `ml_core/knowledge/study_plan.py` with `ml/knowledge/configs/study_plan.yaml` values. |
+
+None of the sample content came from a real student or a real recording.
+
+### Removing it
+
+As each real piece becomes reliable, delete its simulated method. When none
+are left: delete `lib/core/demo/`, `config/demo.json.example`, the
+`DEMO_*` fields in `app_config.dart`, the `builder:` line in `app.dart`, the
+`demoBannerLabel` strings, and replace each `fallback.run(...)` in
+`study_coach_api.dart` with its `live:` call.
+
 Full code and deployment rules: root `README.md`, sections 3.7 and 5.

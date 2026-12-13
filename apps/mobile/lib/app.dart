@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/demo/demo_banner.dart';
 import 'package:study_coach/core/l10n/locale_provider.dart';
 import 'package:study_coach/core/router/app_router.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
@@ -24,6 +25,9 @@ class StudyCoachApp extends ConsumerWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: router,
+      // DEMO MODE: shows a corner ribbon only when DEMO_MODE is on.
+      builder: (context, child) =>
+          DemoBanner(child: child ?? const SizedBox.shrink()),
     );
   }
 }

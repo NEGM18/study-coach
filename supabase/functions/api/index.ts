@@ -1051,7 +1051,7 @@ async function gemini(parts: Json[], schema?: Json, temperature = 0.3, limits: G
 // ------------------------------------------------------------------ chat
 
 const CHAT_CONTEXT_CHARS = 200_000;
-const CHAT_LECTURES = 40;
+const CHAT_LECTURES = 80;
 const CHAT_QUOTES = 3;
 const QUOTE_CHARS = 400;
 const CHAT_SCHEMA = {
@@ -1134,10 +1134,19 @@ async function chat(uid: string, body: Json): Promise<Json> {
   await requireMember(uid, courseId);
   const course = (must(await db.from("courses").select("name,name_ar").eq("course_id", courseId).limit(1)) as Json[])[0] ?? {};
   const topics = await courseTopics(courseId);
-  const lectures = must(
-    await db.from("lectures").select("lecture_id,title,source_type,created_at").eq("course_id", courseId).eq("status", "done")
-      .order("created_at", { ascending: false }).limit(CHAT_LECTURES),
-  ) as Json[];
+  // Search every course the student is in, not only the selected one: a
+  // student who recorded a lecture under another course still expects the
+  // coach to find it. The selected course's lectures come first.
+  const mine = (must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[])
+    .map((row) => row.course_id as number);
+  const courseNames = new Map(
+    (must(await db.from("courses").select("course_id,name").in("course_id", mine)) as Json[])
+      .map((row) => [row.course_id as number, String(row.name ?? "")]),
+  );
+  const lectures = (must(
+    await db.from("lectures").select("lecture_id,course_id,title,source_type,created_at").in("course_id", mine)
+      .eq("status", "done").order("created_at", { ascending: false }).limit(CHAT_LECTURES),
+  ) as Json[]).sort((a, b) => Number(b.course_id === courseId) - Number(a.course_id === courseId));
   const order = new Map(lectures.map((l, i) => [l.lecture_id as number, i]));
   const byId = new Map(lectures.map((l) => [l.lecture_id as number, l]));
   const excerpts = pickExcerpts(await allChunks([...order.keys()]), order, message);
@@ -1147,23 +1156,23 @@ async function chat(uid: string, body: Json): Promise<Json> {
     if (c.lecture_id !== current) {
       current = c.lecture_id;
       const l = byId.get(current)!;
-      context += `\n### Lecture "${l.title}" (${l.source_type === "audio" ? "recorded by the student" : "slides/PDF"}, uploaded ${String(l.created_at).slice(0, 10)})\n`;
+      context += `\n### Lecture "${l.title}" (course "${courseNames.get(l.course_id as number) ?? ""}", ${l.source_type === "audio" ? "voice recording" : "slides/PDF"}, uploaded ${String(l.created_at).slice(0, 10)})\n`;
     }
     context += `[${c.chunk_id}] ${chunkLabel(c)} ${c.text.replace(/\s+/g, " ")}\n`;
   }
   const history = (Array.isArray(body.history) ? body.history as Json[] : []).slice(-8)
     .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
   const prompt = [
-    `You are Study Coach, a tutor for an Egyptian university student taking "${course.name ?? ""}".`,
+    `You are Study Coach, a tutor for an Egyptian university student. The course open in the app is "${course.name ?? ""}", but the lectures below come from all of the student's courses.`,
     `Course topics: ${topics.map((t) => t.name).join(", ")}.`,
     context
-      ? `Below are the student's own lectures for this course: transcripts of what their professor said and slide text. Each excerpt starts with its id in [brackets]. Transcripts are often Egyptian Arabic with English terms written in Arabic letters (for example "السوبر فايزد" = supervised).\n${context}`
+      ? `Below are the lectures in the student's courses (the open course first): transcripts of what their professor said and slide text. Each excerpt starts with its id in [brackets]. Transcripts are often Egyptian Arabic with English terms written in Arabic letters (for example "السوبر فايزد" = supervised).\n${context}`
       : "The student has not uploaded any lectures for this course yet.",
     history ? `Conversation so far:\n${history}` : "",
     `Student: ${message}`,
     "",
     "How to answer:",
-    "- FIRST look for the answer in the lectures above. If they cover the question, answer FROM THEM: explain what the professor said, in the professor's terms and order, and say which lecture it is from (by title, never by id). Add your own knowledge only to fill a small gap, and say that part is extra.",
+    "- FIRST look for the answer in the lectures above. If they cover the question, answer FROM THEM: explain what the professor said, in the professor's terms and order, and say which lecture it is from (by title, course and upload date, never by id). A lecture from another course counts too. Add your own knowledge only to fill a small gap, and say that part is extra.",
     `- When the lectures cover it, set is_grounded true and give 1 to ${CHAT_QUOTES} quotes: each has the chunk_id of the excerpt and quote, a short sentence copied word for word from that excerpt (the professor's exact words, same language and script). Pick the excerpts that best answer the question.`,
     "- Only if no lecture covers it: set is_grounded false, give no quotes, start by saying it is not in their lectures yet, then teach it from your own knowledge at university level.",
     "- Interpret abbreviations in the context of this course (in an AI course 'LM' means language model, 'LLM' large language model).",

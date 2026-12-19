@@ -309,5 +309,23 @@
   "stepTranscribe": "Transcribing the recording",
   "transcribedOf": "{done} of {total} transcribed",
   "fallbackContentTitle": "Some content is a placeholder",
-  "fallbackContentBody": "AI couldn't process part of this lecture, so some points and questions here are stand-ins. Try uploading it again."
+  "fallbackContentBody": "AI couldn't process part of this lecture, so some points and questions here are stand-ins. Try uploading it again.",
+  "chatFromLectures": "From your lectures",
+  "chatNotFromLectures": "Your lectures don't cover this yet, so this answer is from general knowledge, not from your teacher.",
+  "chatPlayFrom": "Listen from {time}",
+  "@chatPlayFrom": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "chatQuoteSlide": "slide {number}",
+  "@chatQuoteSlide": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  }
 }

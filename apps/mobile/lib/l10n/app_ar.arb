@@ -625,5 +625,23 @@
         "type": "String"
       }
     }
+  },
+  "chatFromLectures": "من محاضراتك",
+  "chatNotFromLectures": "محاضراتك لسه مش بتشرح النقطة دي، فالإجابة دي من معلومات عامة مش من الدكتور.",
+  "chatPlayFrom": "اسمع من {time}",
+  "@chatPlayFrom": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "chatQuoteSlide": "شريحة {number}",
+  "@chatQuoteSlide": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
   }
 }

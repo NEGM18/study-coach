@@ -91,6 +91,8 @@ class ChatController extends Notifier<ChatState> {
   ) async {
     String? answer;
     int? lectureId;
+    var isGrounded = false;
+    var quotes = const <ChatQuote>[];
     if (reply == CoachReplyKind.grounded) {
       try {
         final row = await ref
@@ -99,6 +101,11 @@ class ChatController extends Notifier<ChatState> {
         final value = (row['answer'] as String? ?? '').trim();
         answer = value.isEmpty ? null : value;
         lectureId = (row['lecture_id'] as num?)?.toInt();
+        quotes = <ChatQuote>[
+          for (final item in row['quotes'] as List<Object?>? ?? <Object?>[])
+            if (item is Map<String, Object?>) ?ChatQuote.fromRow(item),
+        ];
+        isGrounded = row['is_grounded'] == true && quotes.isNotEmpty;
       } on Object catch (error) {
         developer.log('coach answer failed: $error', name: 'chat');
       }
@@ -122,6 +129,8 @@ class ChatController extends Notifier<ChatState> {
           query: text,
           answer: answer,
           lectureId: lectureId,
+          isGrounded: isGrounded,
+          quotes: quotes,
           sentAt: DateTime.now(),
         ),
       ],

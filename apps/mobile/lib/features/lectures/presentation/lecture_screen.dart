@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/audio/lecture_player.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
-import 'package:study_coach/features/lectures/presentation/lecture_player.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Lecture: Summary and Content tabs, plus quick starts for cards and quiz.

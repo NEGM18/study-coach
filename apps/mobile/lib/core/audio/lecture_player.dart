@@ -100,7 +100,8 @@ class LecturePlayer {
   }
 }
 
-/// One player per open lecture; stopped and released when the screen closes.
+/// One player per lecture; stopped and released when no screen or chat card
+/// shows that lecture any more.
 final ProviderFamily<LecturePlayer, int> lecturePlayerProvider = Provider
     .autoDispose
     .family<LecturePlayer, int>((ref, lectureId) {

@@ -21,6 +21,8 @@ class ChatMessage {
     this.query,
     this.answer,
     this.lectureId,
+    this.isGrounded = false,
+    this.quotes = const <ChatQuote>[],
   });
 
   final int id;
@@ -43,6 +45,60 @@ class ChatMessage {
 
   /// The lecture the [answer] draws on, if any.
   final int? lectureId;
+
+  /// True when the [answer] comes from the course's lectures; false when no
+  /// lecture covers the question and the coach answered on its own.
+  final bool isGrounded;
+
+  /// The teacher's own words the [answer] is based on.
+  final List<ChatQuote> quotes;
+}
+
+/// A line the teacher said (or a slide showed) that backs a coach answer.
+///
+/// The server copies [text] and the times from the stored lecture excerpt,
+/// so they are never written by the AI.
+class ChatQuote {
+  const new({
+    required this.lectureId,
+    required this.lectureTitle,
+    required this.text,
+    this.startS,
+    this.slideNo,
+    this.hasAudio = false,
+  });
+
+  /// Reads one entry of the `quotes` list in a `POST /chat` response. Null
+  /// when the entry has no lecture or no text.
+  static ChatQuote? fromRow(Map<String, Object?> row) {
+    final lectureId = (row['lecture_id'] as num?)?.toInt();
+    final text = (row['text'] as String? ?? '').trim();
+    if (lectureId == null || text.isEmpty) {
+      return null;
+    }
+    final startS = (row['start_s'] as num?)?.toDouble();
+    return ChatQuote(
+      lectureId: lectureId,
+      lectureTitle: row['lecture_title'] as String? ?? '',
+      text: text,
+      startS: startS,
+      slideNo: (row['slide_no'] as num?)?.toInt(),
+      hasAudio: row['has_audio'] == true && startS != null,
+    );
+  }
+
+  final int lectureId;
+  final String lectureTitle;
+  final String text;
+
+  /// Seconds into the recording where the teacher says [text].
+  final double? startS;
+
+  /// The slide [text] is on, for slide and PDF lectures.
+  final int? slideNo;
+
+  /// True when the recording can be played from [startS].
+  final bool hasAudio;
 }
 
 /// Typed messages longer than this many words always go to the AI coach,

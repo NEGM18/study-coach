@@ -8,6 +8,7 @@ import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/lectures/presentation/lecture_player.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Lecture: Summary and Content tabs, plus quick starts for cards and quiz.
@@ -116,7 +117,10 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
                     child: TabBarView(
                       children: <Widget>[
                         _SummaryTab(lecture: value),
-                        _ContentTab(lectureId: value.id),
+                        _ContentTab(
+                          lectureId: value.id,
+                          hasRecording: value.sourceType == SourceType.audio,
+                        ),
                       ],
                     ),
                   ),
@@ -253,9 +257,12 @@ class _SummaryTab extends ConsumerWidget {
 }
 
 class _ContentTab extends ConsumerWidget {
-  const new({required this.lectureId});
+  const new({required this.lectureId, required this.hasRecording});
 
   final int lectureId;
+
+  /// Only recorded lectures have audio to play; slides and PDFs show text.
+  final bool hasRecording;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -269,8 +276,13 @@ class _ContentTab extends ConsumerWidget {
       data: (segments) => ListView(
         padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 96),
         children: <Widget>[
-          _PlayerBar(total: segments.isEmpty ? 0 : segments.last.end),
-          const SizedBox(height: 14),
+          if (hasRecording) ...<Widget>[
+            _PlayerBar(
+              lectureId: lectureId,
+              total: segments.isEmpty ? 0 : segments.last.end,
+            ),
+            const SizedBox(height: 14),
+          ],
           for (final segment in segments)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 10),
@@ -278,12 +290,17 @@ class _ContentTab extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    StatusPill(
-                      label: formatClock(segment.start),
-                      color: AppColors.accent,
-                      icon: Icons.play_arrow_rounded,
-                    ),
-                    const SizedBox(height: 8),
+                    if (hasRecording)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        onTap: () => _playFrom(context, ref, segment.start),
+                        child: StatusPill(
+                          label: formatClock(segment.start),
+                          color: AppColors.accent,
+                          icon: Icons.play_arrow_rounded,
+                        ),
+                      ),
+                    if (hasRecording) const SizedBox(height: 8),
                     Text(segment.text, style: textTheme.bodyMedium),
                   ],
                 ),
@@ -293,45 +310,140 @@ class _ContentTab extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _playFrom(
+    BuildContext context,
+    WidgetRef ref,
+    double seconds,
+  ) async {
+    final isPlaying = await ref
+        .read(lecturePlayerProvider(lectureId))
+        .playFrom(seconds);
+    if (!isPlaying && context.mounted) {
+      showAppSnack(context, AppLocalizations.of(context).recordingUnavailable);
+    }
+  }
 }
 
-class _PlayerBar extends StatelessWidget {
-  const new({required this.total});
+/// Play/pause, a seek slider, the real time and a speed pill for the
+/// lecture's own recording.
+class _PlayerBar extends ConsumerWidget {
+  const new({required this.lectureId, required this.total});
 
+  final int lectureId;
+
+  /// Transcript length in seconds, shown until the real duration loads.
   final double total;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final player = ref.watch(lecturePlayerProvider(lectureId));
     final textTheme = Theme.of(context).textTheme;
+    final l10n = AppLocalizations.of(context);
     return GlassCard(
       radius: AppRadius.pill,
       padding: const EdgeInsetsDirectional.symmetric(
         horizontal: 8,
         vertical: 6,
       ),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 40,
-            height: 40,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.primaryStrong,
-            ),
-            child: const Icon(Icons.play_arrow_rounded, color: Colors.white),
-          ),
-          const SizedBox(width: 10),
-          Text('00:00', style: textTheme.bodySmall),
-          const SizedBox(width: 10),
-          const Expanded(child: ThinBar(value: 0.3, height: 4)),
-          const SizedBox(width: 10),
-          Text(formatClock(total), style: textTheme.bodySmall),
-          const SizedBox(width: 10),
-          const StatusPill(label: '1.5×', color: AppColors.textSecondary),
-        ],
+      child: StreamBuilder<Duration?>(
+        stream: player.durationStream,
+        builder: (context, durationSnapshot) {
+          final duration = durationSnapshot.data;
+          final totalSeconds = duration == null
+              ? total
+              : duration.inMilliseconds / 1000;
+          return StreamBuilder<Duration>(
+            stream: player.positionStream,
+            builder: (context, positionSnapshot) {
+              final seconds =
+                  (positionSnapshot.data?.inMilliseconds ?? 0) / 1000;
+              return Row(
+                children: <Widget>[
+                  _PlayButton(player: player, l10n: l10n),
+                  const SizedBox(width: 6),
+                  Text(formatClock(seconds), style: textTheme.bodySmall),
+                  Expanded(
+                    child: Slider(
+                      value: totalSeconds <= 0
+                          ? 0
+                          : seconds.clamp(0, totalSeconds),
+                      max: totalSeconds <= 0 ? 1 : totalSeconds,
+                      activeColor: AppColors.primary,
+                      onChanged: totalSeconds <= 0
+                          ? null
+                          : (value) => unawaited(
+                              player.seek(
+                                Duration(milliseconds: (value * 1000).round()),
+                              ),
+                            ),
+                    ),
+                  ),
+                  Text(formatClock(totalSeconds), style: textTheme.bodySmall),
+                  const SizedBox(width: 6),
+                  _SpeedPill(player: player),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
   }
+}
+
+class _PlayButton extends StatelessWidget {
+  const new({required this.player, required this.l10n});
+
+  final LecturePlayer player;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<bool>(
+    stream: player.playingStream,
+    builder: (context, snapshot) {
+      final isPlaying = snapshot.data ?? false;
+      return Material(
+        color: AppColors.primaryStrong,
+        shape: const CircleBorder(),
+        child: IconButton(
+          tooltip: isPlaying ? l10n.pauseRecording : l10n.playRecording,
+          icon: Icon(
+            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            color: Colors.white,
+          ),
+          onPressed: () async {
+            final isLoaded = await player.togglePlay();
+            if (!isLoaded && context.mounted) {
+              showAppSnack(context, l10n.recordingUnavailable);
+            }
+          },
+        ),
+      );
+    },
+  );
+}
+
+class _SpeedPill extends StatelessWidget {
+  const new({required this.player});
+
+  final LecturePlayer player;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<double>(
+    stream: player.speedStream,
+    builder: (context, snapshot) {
+      final speed = snapshot.data ?? 1;
+      final label = speed == speed.roundToDouble()
+          ? '${speed.toInt()}×'
+          : '$speed×';
+      return InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        onTap: () => unawaited(player.nextSpeed()),
+        child: StatusPill(label: label, color: AppColors.textSecondary),
+      );
+    },
+  );
 }
 
 class _ProcessingTracker extends StatelessWidget {

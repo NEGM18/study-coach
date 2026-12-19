@@ -911,6 +911,28 @@ function keywordTopic(text: string, topics: Json[]): number | null {
   return best;
 }
 
+// --- playback
+
+const AUDIO_LINK_SECONDS = 3600;
+
+/** A private, expiring link to a recorded lecture's own file, for the app's player. */
+async function lectureAudio(lecture: Json): Promise<Json> {
+  if (lecture.source_type !== "audio") throw new HttpError(404, "This lecture has no recording");
+  const path = lecture.storage_path as string;
+  const { data, error } = await db.storage.from(BUCKET).createSignedUrl(path, AUDIO_LINK_SECONDS);
+  if (error || !data?.signedUrl) {
+    console.error("audio link failed", error);
+    throw new HttpError(503, "Backend temporarily unavailable");
+  }
+  const extension = path.split(".").pop() ?? "";
+  return {
+    lecture_id: lecture.lecture_id,
+    url: data.signedUrl,
+    content_type: MEDIA_BY_EXTENSION[extension] ?? "audio/mp4",
+    expires_in: AUDIO_LINK_SECONDS,
+  };
+}
+
 // --- status for the app
 
 /** Adds the job's live stage to a lecture row, and resumes a job whose worker stopped. */
@@ -1157,6 +1179,9 @@ async function route(req: Request): Promise<Response> {
         .eq("lecture_id", lecture.lecture_id).order("chunk_id"),
     );
     return json(rows);
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/audio$/)) && method === "GET") {
+    return json(await lectureAudio(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/summary$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));

@@ -151,6 +151,14 @@ class StudyCoachApi {
     simulated: () => store.transcript(lectureId),
   );
 
+  /// A private link to a recorded lecture's audio (`url`, `content_type`,
+  /// `expires_in` seconds). Demo lectures have no recording: `url` is null.
+  Future<Json> getLectureAudio(int lectureId) => fallback.run(
+    operation: 'GET /lectures/$lectureId/audio',
+    live: () => _getMap('/lectures/$lectureId/audio'),
+    simulated: () => <String, Object?>{'lecture_id': lectureId, 'url': null},
+  );
+
   Future<List<Json>> getLectureQuestions(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/questions',
     live: () => _getList('/lectures/$lectureId/questions'),

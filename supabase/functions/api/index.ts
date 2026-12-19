@@ -1090,14 +1090,11 @@ async function chat(uid: string, body: Json): Promise<Json> {
     const answer = String(out.answer ?? "").replace(/\s+•\s/g, "\n• ").replace(/\n{3,}/g, "\n\n").trim();
     return { answer, lecture_id: lectureId, lecture_title: lecture?.title ?? null, source: "gemini" };
   } catch (error) {
+    // No canned answer: quoting the newest lecture's summary here answered
+    // unrelated questions with unrelated lectures. An empty answer makes the
+    // app say the coach couldn't be reached.
     console.error("chat failed", error);
-    const lecture = lectures[0];
-    const points = ((summaries.data ?? []) as Json[]).find((s) => s.lecture_id === lecture?.lecture_id)?.points as Json[] | undefined;
-    const answer = lecture && points?.length
-      ? `From "${lecture.title}":\n` + points.slice(0, 3).map((p) => `• ${p.text ?? p}`).join("\n")
-      : `Let's work on ${course.name ?? "this course"} together. Start with ${topics[0]?.name ?? "the first topic"}, ` +
-        `then upload a lecture and I'll summarise it and quiz you on it.`;
-    return { answer, lecture_id: lecture?.lecture_id ?? null, lecture_title: lecture?.title ?? null, source: "fallback" };
+    return { answer: "", lecture_id: null, lecture_title: null, source: "unavailable" };
   }
 }
 

@@ -24,11 +24,23 @@ class LecturePlayer {
 
   Stream<Duration> get positionStream => _player.positionStream;
   Stream<Duration?> get durationStream => _player.durationStream;
-  Stream<bool> get playingStream => _player.playingStream;
+
+  /// True while sound is playing; false when paused or played to the end.
+  Stream<bool> get playingStream => _player.playerStateStream.map(
+    (state) =>
+        state.playing && state.processingState != ProcessingState.completed,
+  );
+
+  bool get _isFinished => _player.processingState == ProcessingState.completed;
   Stream<double> get speedStream => _player.speedStream;
 
   /// Plays or pauses. False when the recording couldn't be loaded.
   Future<bool> togglePlay() async {
+    if (_isFinished) {
+      await _player.seek(Duration.zero);
+      unawaited(_player.play());
+      return true;
+    }
     if (_player.playing) {
       await _player.pause();
       return true;
@@ -47,7 +59,7 @@ class LecturePlayer {
       return false;
     }
     await _player.seek(Duration(milliseconds: (seconds * 1000).round()));
-    if (!_player.playing) {
+    if (!_player.playing || _isFinished) {
       unawaited(_player.play());
     }
     return true;

@@ -443,7 +443,7 @@ async function runJob(lectureId: number, auth: string, bytes?: Uint8Array): Prom
       await finishWithFallback(work, "timed out");
       return;
     }
-    while ((work.job.payload.stage as string) !== "done") {
+    while (!["done", "failed"].includes(work.job.payload.stage as string)) {
       if (Date.now() - work.started > SLICE_BUDGET_MS) {
         await handOff(work, auth);
         return;
@@ -585,7 +585,7 @@ async function transcribeWindow(work: Work, file: Json, start: number, end: numb
       "Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the whole recording.",
       "slide_no is null. lang is 'ar', 'en' or 'mixed'. If there is no speech in this part, return no segments. Return JSON only.",
     ].join("\n"),
-  }], SEGMENTS_SCHEMA);
+  }], SEGMENTS_SCHEMA, 0.3, transcriptLimits(end - start));
   return ((out.segments as Segment[]) ?? []).filter((s) => s.text?.trim()).map((s, i) => {
     let a = Number(s.start_s);
     let b = Number(s.end_s);
@@ -594,6 +594,18 @@ async function transcribeWindow(work: Work, file: Json, start: number, end: numb
     if (!Number.isFinite(b) || b < a) b = a + 30;
     return { ...s, start_s: Math.round(a * 10) / 10, end_s: Math.round(b * 10) / 10, slide_no: null };
   });
+}
+
+/**
+ * Output and time limits for transcribing `seconds` of audio. Speech is a few
+ * tokens a second; the cap stops a model that loops on one phrase, and short
+ * voice notes get a short timeout so all models can be tried within one run.
+ */
+function transcriptLimits(seconds: number): GeminiLimits {
+  return {
+    maxTokens: Math.min(32768, Math.max(4096, Math.ceil(seconds * 30))),
+    timeoutMs: seconds <= 120 ? 35_000 : GEMINI_TIMEOUT_MS,
+  };
 }
 
 function clock(s: number): string {
@@ -774,8 +786,10 @@ async function writeSummary(work: Work): Promise<void> {
   const out = await gemini([{
     text: [
       `Excerpts of the university lecture "${work.lecture.title}" are below, numbered [i].`,
-      "summary: 3 or 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
-      `questions: ${QUESTIONS_PER_LECTURE} multiple-choice questions that test understanding of this lecture, each with 4 choices, answer_index 0-3, and the topic_id it tests, one of:`,
+      "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge;",
+      "a short recording gets a short summary.",
+      "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
+      `questions: up to ${QUESTIONS_PER_LECTURE} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests, one of:`,
       usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
     ].join("\n"),
   }], SUMMARY_SCHEMA);
@@ -843,42 +857,46 @@ async function finishJob(work: Work, fallback: string | null): Promise<void> {
   }).eq("job_id", work.job.job_id);
 }
 
-// --- fallbacks: used only after a stage failed twice, and reported to the app
+// --- fallbacks: used only after a stage failed twice, and reported to the app.
+// They never invent lecture content: a summary is built from what was really
+// read or heard, and a lecture with nothing readable fails with a clear message.
 
 async function fallbackStage(work: Work, stage: string): Promise<void> {
+  const chunks = await lectureChunks(work.lecture.lecture_id);
+  if (!chunks.length) return await failLecture(work, stage);
   if (stage === "reading" || stage === "queued") {
-    const chunks = await lectureChunks(work.lecture.lecture_id);
-    if (!chunks.length) return await finishWithFallback(work, "reading");
     await savePayload(work, { fallbacks: [...((work.job.payload.fallbacks as string[]) ?? []), "reading (partial)"] });
     return await setStage(work, "topics");
   }
-  const chunks = await lectureChunks(work.lecture.lecture_id);
   if (stage === "topics") {
     await saveTags(work, chunks, (i) => ({ topic: keywordTopic(String(chunks[i].text), work.topics), conf: 0.3 }));
     await savePayload(work, { fallbacks: [...((work.job.payload.fallbacks as string[]) ?? []), "topics"] });
     return await setStage(work, "summary");
   }
-  const draft = fallbackDraft(work.lecture.title, work.topics);
-  const points = chunks.length
-    ? chunks.slice(0, 3).map((c) => ({ chunk_id: c.chunk_id, text: String(c.text).slice(0, 200) }))
-    : draft.summary.map((text) => ({ chunk_id: null, text }));
-  await saveSummary(work, points, draft.questions as unknown as Json[]);
+  await saveExcerptSummary(work, chunks);
   await finishJob(work, "summary");
 }
 
-/** Nothing could be read: stand-in content, flagged so the app says so. */
+/** The job ran out of time: keep what was really read, or fail if nothing was. */
 async function finishWithFallback(work: Work, reason: string): Promise<void> {
-  const draft = fallbackDraft(work.lecture.title, work.topics);
   const chunks = await lectureChunks(work.lecture.lecture_id);
-  if (!chunks.length) {
-    await replaceChunks(work, draft.segments, (i) => `l${work.lecture.lecture_id}_s${String(i + 1).padStart(3, "0")}`);
-    const saved = await lectureChunks(work.lecture.lecture_id);
-    await saveTags(work, saved, (i) => ({ topic: draft.segments[i]?.topic_id ?? null, conf: 0.3 }));
-  }
-  const saved = await lectureChunks(work.lecture.lecture_id);
-  await saveSummary(work, draft.summary.map((text, i) => ({ chunk_id: saved[Math.min(i, saved.length - 1)]?.chunk_id, text })),
-    draft.questions as unknown as Json[]);
+  if (!chunks.length) return await failLecture(work, reason);
+  await saveExcerptSummary(work, chunks);
   await finishJob(work, reason);
+}
+
+/** Study points quoted from the lecture's own first excerpts; no quiz, since none was written. */
+async function saveExcerptSummary(work: Work, chunks: Json[]): Promise<void> {
+  const points = chunks.slice(0, 3).map((c) => ({ chunk_id: c.chunk_id, text: String(c.text).slice(0, 200) }));
+  await saveSummary(work, points, []);
+}
+
+/** Nothing could be read or heard: the app shows "Processing failed" instead of made-up content. */
+async function failLecture(work: Work, stage: string): Promise<void> {
+  const reason = `${stage}: ${work.job.payload.last_error ?? "nothing readable"}`.slice(0, 500);
+  await setStage(work, "failed", { lease: null });
+  await db.from("lectures").update({ status: "failed" }).eq("lecture_id", work.lecture.lecture_id);
+  await db.from("jobs").update({ status: "failed", updated_at: now(), error: reason }).eq("job_id", work.job.job_id);
 }
 
 function keywordTopic(text: string, topics: Json[]): number | null {
@@ -891,29 +909,6 @@ function keywordTopic(text: string, topics: Json[]): number | null {
     if (hits > score) { score = hits; best = t.topic_id as number; }
   }
   return best;
-}
-
-function fallbackDraft(title: string, topics: Json[]) {
-  const usable = topics.filter((t) => String(t.name).toLowerCase() !== "other");
-  const main = (usable.length ? usable : topics).slice(0, 4);
-  return {
-    segments: main.map((t, i) => ({
-      start_s: i * 60, end_s: i * 60 + 55, slide_no: i + 1, lang: "en", topic_id: t.topic_id as number,
-      text: `${title}: this part of the lecture covers ${t.name}, its key definitions and a worked example.`,
-    })),
-    summary: main.slice(0, 3).map((t) => `Understand the main ideas of ${t.name} and how they appear in ${title}.`),
-    questions: main.slice(0, QUESTIONS_PER_LECTURE).map((t) => ({
-      topic_id: t.topic_id as number,
-      stem: `Which statement best describes ${t.name} as explained in "${title}"?`,
-      choices: [
-        `It is the core idea of ${t.name} covered in this lecture`,
-        "It is unrelated to this course",
-        "It was only mentioned as a historical note",
-        "It is a tool used only in the lab",
-      ],
-      answer_index: 0,
-    })),
-  };
 }
 
 // --- status for the app
@@ -987,37 +982,48 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function gemini(parts: Json[], schema?: Json, temperature = 0.3): Promise<Json> {
+type GeminiLimits = { maxTokens?: number; timeoutMs?: number };
+
+/**
+ * Asks each model in GEMINI_MODELS in turn. A model that errors, times out or
+ * returns cut-off JSON (often a transcript stuck repeating itself) is skipped
+ * for the next one, so one slow model can't sink the whole lecture.
+ */
+async function gemini(parts: Json[], schema?: Json, temperature = 0.3, limits: GeminiLimits = {}): Promise<Json> {
   if (!GEMINI_KEY) throw new Error("GEMINI_API_KEY is not set");
-  let lastError = "";
+  const errors: string[] = [];
   for (const model of GEMINI_MODELS) {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: 32768,
-            ...(schema ? { responseSchema: schema } : {}),
-            temperature,
-          },
-        }),
-      },
-    );
-    if (!response.ok) {
-      lastError = `${model}: ${response.status} ${(await response.text()).slice(0, 300)}`;
-      if (response.status === 404 || response.status === 400 || response.status >= 500 || response.status === 429) continue;
-      break;
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(limits.timeoutMs ?? GEMINI_TIMEOUT_MS),
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              maxOutputTokens: limits.maxTokens ?? 32768,
+              ...(schema ? { responseSchema: schema } : {}),
+              temperature,
+            },
+          }),
+        },
+      );
+      if (!response.ok) {
+        errors.push(`${model}: ${response.status} ${(await response.text()).slice(0, 200)}`);
+        if (response.status === 401 || response.status === 403) break; // bad key: no model will work
+        continue;
+      }
+      const body = await response.json();
+      const text = body?.candidates?.[0]?.content?.parts?.map((p: Json) => p.text ?? "").join("") ?? "";
+      return JSON.parse(text);
+    } catch (error) {
+      errors.push(`${model}: ${String(error).slice(0, 120)}`);
     }
-    const body = await response.json();
-    const text = body?.candidates?.[0]?.content?.parts?.map((p: Json) => p.text ?? "").join("") ?? "";
-    return JSON.parse(text);
   }
-  throw new Error(`Gemini failed: ${lastError}`);
+  throw new Error(`Gemini failed: ${errors.join("; ")}`);
 }
 
 // ------------------------------------------------------------------ chat

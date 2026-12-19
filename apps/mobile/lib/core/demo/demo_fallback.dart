@@ -35,11 +35,17 @@ class DemoFallback {
   /// the live call is slow, fails, or is skipped.
   ///
   /// [timeout] overrides [liveTimeout] for slow calls such as uploads.
+  ///
+  /// With [isLiveOnly], fallback mode always tries the real API and lets its
+  /// error through instead of answering with simulated data. Use it where a
+  /// simulated answer would look like a real result about the user's own
+  /// input, such as an upload they recorded or a question they asked.
   Future<T> run<T>({
     required String operation,
     required Future<T> Function() live,
     required T Function() simulated,
     Duration? timeout,
+    bool isLiveOnly = false,
   }) async {
     switch (mode) {
       case DemoMode.off:
@@ -48,6 +54,9 @@ class DemoFallback {
         await Future<void>.delayed(offlineDelay);
         return await _simulate(operation, simulated, 'offline mode');
       case DemoMode.fallback:
+        if (isLiveOnly) {
+          return await live().timeout(timeout ?? liveTimeout);
+        }
         return await _tryLive(
           operation,
           live,

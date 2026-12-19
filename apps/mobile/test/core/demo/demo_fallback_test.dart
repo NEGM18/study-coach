@@ -49,6 +49,38 @@ void main() {
       );
     });
 
+    test(
+      'live-only calls ask the real API even while live is skipped',
+      () async {
+        final log = <String>[];
+        final fallback = build(DemoMode.fallback, simulatedLog: log);
+        // A slow call starts the skip window for ordinary calls.
+        await fallback.run(
+          operation: 'slow',
+          live: () => Completer<String>().future,
+          simulated: () => 'fake',
+        );
+        final answer = await fallback.run(
+          operation: 'POST /chat',
+          live: () async => 'live answer',
+          simulated: () => 'fake',
+          isLiveOnly: true,
+        );
+        expect(answer, 'live answer');
+        await expectLater(
+          fallback.run<String>(
+            operation: 'POST /chat',
+            live: () async => throw StateError('down'),
+            simulated: () => 'fake',
+            isLiveOnly: true,
+          ),
+          throwsStateError,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(log, <String>['slow']);
+      },
+    );
+
     test('fallback mode prefers live data', () async {
       final log = <String>[];
       final fallback = build(DemoMode.fallback, simulatedLog: log);

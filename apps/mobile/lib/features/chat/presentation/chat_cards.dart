@@ -35,7 +35,7 @@ class CoachReply extends StatelessWidget {
   Widget _answerOrQuote(int courseId) {
     final answer = message.answer;
     if (answer == null) {
-      return _GroundedReply(courseId: courseId, query: message.query ?? '');
+      return const _CoachOfflineReply();
     }
     return _AnswerReply(answer: answer, lectureId: message.lectureId);
   }
@@ -501,59 +501,12 @@ class _UploadReply extends StatelessWidget {
   }
 }
 
-class _GroundedReply extends ConsumerWidget {
-  const new({required this.courseId, required this.query});
-
-  final int courseId;
-  final String query;
+/// No answer came back from the coach. Says so plainly instead of quoting a
+/// lecture line that may have nothing to do with the question.
+class _CoachOfflineReply extends StatelessWidget {
+  const new();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final lecture = ref.watch(latestLectureProvider(courseId));
-    if (lecture.isLoading) {
-      return const _Loading();
-    }
-    final value = lecture.value;
-    if (value == null) {
-      return _ReplyColumn(text: l10n.replyUnknown);
-    }
-    final transcript = ref.watch(transcriptProvider(value.id)).value;
-    final summary = ref.watch(summaryProvider(value.id)).value;
-    if (transcript == null || summary == null) {
-      return const _Loading();
-    }
-    final lines = <String>[
-      for (final segment in transcript) segment.text,
-      for (final point in summary) point.text,
-    ];
-    final index = bestMatchingLine(query, lines);
-    if (index < 0) {
-      return _ReplyColumn(text: l10n.replyUnknown);
-    }
-    final source = index < transcript.length
-        ? formatClock(transcript[index].start)
-        : summary[index - transcript.length].chunkId;
-    return _ReplyColumn(
-      text: l10n.replyGrounded(
-        value.displayTitle(isArabic: isArabicContext(context)),
-      ),
-      card: GlassCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            QuoteBlock(text: lines[index], source: source),
-            const SizedBox(height: 12),
-            AppButton(
-              label: l10n.openLecture,
-              kind: AppButtonKind.ghost,
-              isSmall: true,
-              icon: Icons.chevron_left_rounded,
-              onPressed: () => context.push('/lectures/${value.id}'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _ReplyColumn(text: AppLocalizations.of(context).replyCoachOffline);
 }

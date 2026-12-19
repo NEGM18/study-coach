@@ -38,7 +38,7 @@ class ChatMessage {
   final String? query;
 
   /// The coach's own words for a [CoachReplyKind.grounded] reply, written by
-  /// the server; null when only the lecture quote is shown.
+  /// the server; null when the coach couldn't be reached.
   final String? answer;
 
   /// The lecture the [answer] draws on, if any.
@@ -51,9 +51,8 @@ const int maxShortcutWords = 6;
 
 /// Picks a reply for a typed question by keyword, in Arabic or English.
 ///
-/// The API has no chat endpoint yet, so the coach routes questions to the
-/// screens' data (plan, readiness, summary, quiz) and answers anything else
-/// by quoting the closest line of the lecture transcript.
+/// Short requests open a card with the screens' data (plan, readiness,
+/// summary, quiz); anything else goes to the AI coach on the server.
 CoachReplyKind detectIntent(String text) {
   final value = text.toLowerCase();
   bool has(List<String> words) => words.any(value.contains);
@@ -80,25 +79,4 @@ CoachReplyKind detectIntent(String text) {
     return CoachReplyKind.upload;
   }
   return CoachReplyKind.grounded;
-}
-
-/// Index of the line that shares the most words with [query], or -1 when
-/// nothing overlaps.
-int bestMatchingLine(String query, List<String> lines) {
-  final words = query
-      .toLowerCase()
-      .split(RegExp(r'[\s،,.?؟!]+'))
-      .where((word) => word.length >= 3)
-      .toSet();
-  var bestIndex = -1;
-  var bestScore = 0;
-  for (final (index, line) in lines.indexed) {
-    final lower = line.toLowerCase();
-    final score = words.where(lower.contains).length;
-    if (score > bestScore) {
-      bestScore = score;
-      bestIndex = index;
-    }
-  }
-  return bestIndex;
 }

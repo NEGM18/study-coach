@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/features/chat/domain/chat_message.dart';
@@ -102,6 +103,9 @@ class ChatController extends Notifier<ChatState> {
         developer.log('coach answer failed: $error', name: 'chat');
       }
     } else {
+      // Cards that show "your latest lecture" must see a lecture recorded
+      // or uploaded a moment ago, not the list cached when the app opened.
+      ref.invalidate(lecturesProvider(courseId));
       await Future<void>.delayed(typingDelay);
     }
     if (!ref.mounted || conversation != _conversation) {

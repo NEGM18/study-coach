@@ -56,8 +56,9 @@ class StudyCoachApi {
   );
 
   /// Asks the coach a free question about [courseId]. The server answers
-  /// with Gemini, grounded in the course's lectures. An empty `answer` means
-  /// no live answer: the chat then quotes the closest lecture line itself.
+  /// with Gemini, grounded in the course's lectures. Always asks the real
+  /// API in fallback mode; on failure it throws and the chat says the coach
+  /// couldn't be reached, instead of answering with an unrelated lecture.
   Future<Json> askCoach({
     required int courseId,
     required String message,
@@ -65,6 +66,7 @@ class StudyCoachApi {
   }) => fallback.run(
     operation: 'POST /chat',
     timeout: const Duration(seconds: 45),
+    isLiveOnly: true,
     live: () => _post(
       '/chat',
       data: <String, Object?>{
@@ -106,6 +108,8 @@ class StudyCoachApi {
     operation: 'POST /lectures',
     // Real uploads of long recordings take a while on mobile data.
     timeout: const Duration(minutes: 5),
+    // A failed upload shows an error; never a simulated lecture in its place.
+    isLiveOnly: true,
     live: () => _post(
       '/lectures',
       data: Stream<List<int>>.value(bytes),

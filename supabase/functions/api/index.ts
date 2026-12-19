@@ -1134,19 +1134,7 @@ async function chat(uid: string, body: Json): Promise<Json> {
   await requireMember(uid, courseId);
   const course = (must(await db.from("courses").select("name,name_ar").eq("course_id", courseId).limit(1)) as Json[])[0] ?? {};
   const topics = await courseTopics(courseId);
-  // Search every course the student is in, not only the selected one: a
-  // student who recorded a lecture under another course still expects the
-  // coach to find it. The selected course's lectures come first.
-  const mine = (must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[])
-    .map((row) => row.course_id as number);
-  const courseNames = new Map(
-    (must(await db.from("courses").select("course_id,name").in("course_id", mine)) as Json[])
-      .map((row) => [row.course_id as number, String(row.name ?? "")]),
-  );
-  const lectures = (must(
-    await db.from("lectures").select("lecture_id,course_id,title,source_type,created_at").in("course_id", mine)
-      .eq("status", "done").order("created_at", { ascending: false }).limit(CHAT_LECTURES),
-  ) as Json[]).sort((a, b) => Number(b.course_id === courseId) - Number(a.course_id === courseId));
+  const lectures = await chatLectures(uid, courseId);
   const order = new Map(lectures.map((l, i) => [l.lecture_id as number, i]));
   const byId = new Map(lectures.map((l) => [l.lecture_id as number, l]));
   const excerpts = pickExcerpts(await allChunks([...order.keys()]), order, message);
@@ -1156,7 +1144,9 @@ async function chat(uid: string, body: Json): Promise<Json> {
     if (c.lecture_id !== current) {
       current = c.lecture_id;
       const l = byId.get(current)!;
-      context += `\n### Lecture "${l.title}" (course "${courseNames.get(l.course_id as number) ?? ""}", ${l.source_type === "audio" ? "voice recording" : "slides/PDF"}, uploaded ${String(l.created_at).slice(0, 10)})\n`;
+      const kind = l.source_type === "audio" ? "voice recording" : "slides/PDF";
+      const who = l.is_own ? "uploaded by this student" : "shared by a classmate";
+      context += `\n### Lecture "${l.display_title}" (course "${l.course_name}", ${kind}, ${who}, uploaded ${cairoTime(l.created_at)})\n`;
     }
     context += `[${c.chunk_id}] ${chunkLabel(c)} ${c.text.replace(/\s+/g, " ")}\n`;
   }
@@ -1164,7 +1154,8 @@ async function chat(uid: string, body: Json): Promise<Json> {
     .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
   const prompt = [
     `You are Study Coach, a tutor for an Egyptian university student. The course open in the app is "${course.name ?? ""}", but the lectures below come from all of the student's courses.`,
-    `Course topics: ${topics.map((t) => t.name).join(", ")}.`,
+    `Today is ${cairoTime(new Date().toISOString())} (Cairo time).`,
+    `Topics of the open course: ${topics.map((t) => t.name).join(", ")}.`,
     context
       ? `Below are the lectures in the student's courses (the open course first): transcripts of what their professor said and slide text. Each excerpt starts with its id in [brackets]. Transcripts are often Egyptian Arabic with English terms written in Arabic letters (for example "السوبر فايزد" = supervised).\n${context}`
       : "The student has not uploaded any lectures for this course yet.",
@@ -1174,6 +1165,8 @@ async function chat(uid: string, body: Json): Promise<Json> {
     "How to answer:",
     "- FIRST look for the answer in the lectures above. If they cover the question, answer FROM THEM: explain what the professor said, in the professor's terms and order, and say which lecture it is from (by title, course and upload date, never by id). A lecture from another course counts too. Add your own knowledge only to fill a small gap, and say that part is extra.",
     `- When the lectures cover it, set is_grounded true and give 1 to ${CHAT_QUOTES} quotes: each has the chunk_id of the excerpt and quote, a short sentence copied word for word from that excerpt (the professor's exact words, same language and script). Pick the excerpts that best answer the question.`,
+    "- When several lectures cover it, prefer the ones uploaded by this student (their own recordings) and quote at least one of them.",
+    "- The lecture list above is complete and current. Trust it over anything the coach said earlier in this conversation (for example an earlier reply saying a lecture was missing).",
     "- Only if no lecture covers it: set is_grounded false, give no quotes, start by saying it is not in their lectures yet, then teach it from your own knowledge at university level.",
     "- Interpret abbreviations in the context of this course (in an AI course 'LM' means language model, 'LLM' large language model).",
     "- Structure: a one-line direct answer, then the explanation, then a short example if useful, then one short check-your-understanding question.",
@@ -1220,13 +1213,71 @@ function chatQuote(chunk: ChatChunk | undefined, quote: string, lectures: Map<nu
   return {
     chunk_id: chunk.chunk_id,
     lecture_id: chunk.lecture_id,
-    lecture_title: lecture.title,
+    lecture_title: lecture.display_title,
     text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS - 1)}…` : text,
-    start_s: chunk.start_s,
-    end_s: chunk.end_s,
+    start_s: clampTime(chunk.start_s, lecture.duration_s as number | null),
+    end_s: clampTime(chunk.end_s, lecture.duration_s as number | null),
     slide_no: chunk.slide_no,
     has_audio: lecture.source_type === "audio" && chunk.start_s != null,
   };
+}
+
+/**
+ * The lectures the coach may draw on: done lectures in every course the student
+ * is in (a recording saved under another course still counts), the student's
+ * own uploads first, then the open course, newest first in each group. Lectures
+ * whose transcript was replaced by a stand-in (old "reading" fallback) are left
+ * out, so placeholder text is never quoted as the teacher's words.
+ */
+async function chatLectures(uid: string, courseId: number): Promise<Json[]> {
+  const mine = (must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[])
+    .map((row) => row.course_id as number);
+  if (!mine.length) return [];
+  const names = new Map(
+    (must(await db.from("courses").select("course_id,name").in("course_id", mine)) as Json[])
+      .map((row) => [row.course_id as number, String(row.name ?? "")]),
+  );
+  const rows = must(
+    await db.from("lectures").select("lecture_id,course_id,title,source_type,created_at,uploaded_by").in("course_id", mine)
+      .eq("status", "done").order("created_at", { ascending: false }).limit(500),
+  ) as Json[];
+  const jobs = rows.length
+    ? must(
+      await db.from("jobs").select("lecture_id,payload").in("lecture_id", rows.map((r) => r.lecture_id))
+        .neq("job_type", "quiz_attempt").order("job_id", { ascending: true }),
+    ) as Json[]
+    : [];
+  const latest = new Map(jobs.map((j) => [j.lecture_id as number, (j.payload ?? {}) as Json]));
+  const rank = (l: Json) => (l.uploaded_by === uid ? 0 : l.course_id === courseId ? 1 : 2);
+  return rows
+    .filter((l) => !((latest.get(l.lecture_id as number)?.fallbacks as string[] | undefined) ?? []).includes("reading"))
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, CHAT_LECTURES)
+    .map((l) => {
+      const payload = latest.get(l.lecture_id as number) ?? {};
+      const isAudio = l.source_type === "audio";
+      return {
+        ...l,
+        is_own: l.uploaded_by === uid,
+        course_name: names.get(l.course_id as number) ?? "",
+        // Recordings all share one default title, so the date tells them apart.
+        display_title: isAudio ? `${l.title} · ${cairoTime(l.created_at)}` : l.title,
+        duration_s: Number(payload.duration_s) > 0 ? Number(payload.duration_s) : null,
+      };
+    });
+}
+
+/** "2026-12-19 19:12" in Cairo time, for a UTC timestamp. */
+function cairoTime(value: unknown): string {
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("sv-SE", { timeZone: "Africa/Cairo", hour12: false }).slice(0, 16);
+}
+
+/** A transcript time kept inside the recording's real length. */
+function clampTime(seconds: number | null, duration: number | null): number | null {
+  if (seconds == null) return null;
+  return duration ? Math.min(seconds, Math.max(0, duration - 1)) : seconds;
 }
 
 // ------------------------------------------------------------------ router

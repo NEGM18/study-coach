@@ -1050,14 +1050,83 @@ async function gemini(parts: Json[], schema?: Json, temperature = 0.3, limits: G
 
 // ------------------------------------------------------------------ chat
 
-const CHAT_CONTEXT_CHARS = 60_000;
+const CHAT_CONTEXT_CHARS = 200_000;
+const CHAT_LECTURES = 40;
+const CHAT_QUOTES = 3;
+const QUOTE_CHARS = 400;
 const CHAT_SCHEMA = {
   type: "OBJECT",
-  properties: { answer: { type: "STRING" }, lecture_id: { type: "INTEGER", nullable: true } },
-  required: ["answer"],
+  properties: {
+    answer: { type: "STRING" },
+    is_grounded: { type: "BOOLEAN" },
+    lecture_id: { type: "INTEGER", nullable: true },
+    quotes: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { chunk_id: { type: "STRING" }, quote: { type: "STRING" } },
+        required: ["chunk_id", "quote"],
+      },
+    },
+  },
+  required: ["answer", "is_grounded", "quotes"],
 };
 
-/** Answers a student's question with Gemini, grounded in the course's processed lectures. */
+type ChatChunk = {
+  chunk_id: string; lecture_id: number; text: string; start_s: number | null; end_s: number | null; slide_no: number | null;
+};
+
+/** Every excerpt of the given lectures, read page by page past PostgREST's row cap. */
+async function allChunks(ids: number[]): Promise<ChatChunk[]> {
+  const rows: ChatChunk[] = [];
+  for (let from = 0; ids.length; from += 1000) {
+    const page = must(
+      await db.from("lecture_chunks").select("chunk_id,lecture_id,text,start_s,end_s,slide_no").in("lecture_id", ids)
+        .order("lecture_id").order("chunk_id").range(from, from + 999),
+    ) as ChatChunk[];
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return rows;
+}
+
+/** Words of 3+ letters, Arabic or Latin, lower-cased. */
+function words(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+}
+
+/**
+ * The excerpts the coach reads. A course that fits the budget is sent whole, so
+ * Arabic, English and transliterated terms all reach the model; a bigger one keeps
+ * the excerpts sharing the most words with the question, newest lectures first.
+ */
+function pickExcerpts(chunks: ChatChunk[], order: Map<number, number>, question: string): ChatChunk[] {
+  const sorted = [...chunks].sort((a, b) => (order.get(a.lecture_id)! - order.get(b.lecture_id)!) || a.chunk_id.localeCompare(b.chunk_id));
+  const size = (c: ChatChunk) => c.text.length + 60;
+  if (sorted.reduce((n, c) => n + size(c), 0) <= CHAT_CONTEXT_CHARS) return sorted;
+  const asked = new Set(words(question));
+  const score = (c: ChatChunk) => words(c.text).filter((w) => asked.has(w)).length;
+  const ranked = sorted.map((c, i) => ({ c, i, s: score(c) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  const kept = new Set<number>();
+  let used = 0;
+  for (const r of ranked) {
+    if (used + size(r.c) > CHAT_CONTEXT_CHARS) continue;
+    kept.add(r.i);
+    used += size(r.c);
+  }
+  return sorted.filter((_, i) => kept.has(i));
+}
+
+function chunkLabel(c: ChatChunk): string {
+  if (c.start_s != null) return `at ${clock(c.start_s)}`;
+  return c.slide_no != null ? `slide ${c.slide_no}` : "";
+}
+
+/**
+ * Answers a student's question from the course's own lectures (transcripts and
+ * slides) when they cover it, with exact quotes the app can play back; falls back
+ * to the model's own knowledge, flagged, when they don't.
+ */
 async function chat(uid: string, body: Json): Promise<Json> {
   const courseId = positiveInt(String(body.course_id ?? ""), "course_id");
   const message = String(body.message ?? "").trim().slice(0, 2000);
@@ -1066,58 +1135,89 @@ async function chat(uid: string, body: Json): Promise<Json> {
   const course = (must(await db.from("courses").select("name,name_ar").eq("course_id", courseId).limit(1)) as Json[])[0] ?? {};
   const topics = await courseTopics(courseId);
   const lectures = must(
-    await db.from("lectures").select("lecture_id,title,status").eq("course_id", courseId).eq("status", "done")
-      .order("created_at", { ascending: false }).limit(5),
+    await db.from("lectures").select("lecture_id,title,source_type,created_at").eq("course_id", courseId).eq("status", "done")
+      .order("created_at", { ascending: false }).limit(CHAT_LECTURES),
   ) as Json[];
-  const ids = lectures.map((l) => l.lecture_id as number);
-  const [chunks, summaries] = ids.length
-    ? await Promise.all([
-      db.from("lecture_chunks").select("lecture_id,chunk_id,text").in("lecture_id", ids).order("chunk_id"),
-      db.from("lecture_summaries").select("lecture_id,points").in("lecture_id", ids),
-    ])
-    : [{ data: [] }, { data: [] }];
+  const order = new Map(lectures.map((l, i) => [l.lecture_id as number, i]));
+  const byId = new Map(lectures.map((l) => [l.lecture_id as number, l]));
+  const excerpts = pickExcerpts(await allChunks([...order.keys()]), order, message);
   let context = "";
-  for (const [index, lecture] of lectures.entries()) {
-    const points = ((summaries.data ?? []) as Json[]).find((s) => s.lecture_id === lecture.lecture_id)?.points as Json[] | undefined;
-    const text = ((chunks.data ?? []) as Json[]).filter((c) => c.lecture_id === lecture.lecture_id).map((c) => c.text).join("\n");
-    context += `\n### [id ${lecture.lecture_id}] Lecture "${lecture.title}" (uploaded #${lectures.length - index})\nSummary: ${(points ?? []).map((p) => p.text ?? p).join(" | ")}\n${text}\n`;
-    if (context.length > CHAT_CONTEXT_CHARS) break;
+  let current = -1;
+  for (const c of excerpts) {
+    if (c.lecture_id !== current) {
+      current = c.lecture_id;
+      const l = byId.get(current)!;
+      context += `\n### Lecture "${l.title}" (${l.source_type === "audio" ? "recorded by the student" : "slides/PDF"}, uploaded ${String(l.created_at).slice(0, 10)})\n`;
+    }
+    context += `[${c.chunk_id}] ${chunkLabel(c)} ${c.text.replace(/\s+/g, " ")}\n`;
   }
-  context = context.slice(0, CHAT_CONTEXT_CHARS);
   const history = (Array.isArray(body.history) ? body.history as Json[] : []).slice(-8)
     .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
   const prompt = [
-    `You are Study Coach, an expert private tutor for an Egyptian university student taking "${course.name ?? ""}".`,
+    `You are Study Coach, a tutor for an Egyptian university student taking "${course.name ?? ""}".`,
     `Course topics: ${topics.map((t) => t.name).join(", ")}.`,
     context
-      ? `Below is the material from the student's own lectures (what their professor taught). Use it to know what the professor covered, the terms and notation they used, and the depth expected in the exam:\n${context}`
-      : "The student has not uploaded lectures for this course yet, so teach from your own knowledge at university level.",
+      ? `Below are the student's own lectures for this course: transcripts of what their professor said and slide text. Each excerpt starts with its id in [brackets]. Transcripts are often Egyptian Arabic with English terms written in Arabic letters (for example "السوبر فايزد" = supervised).\n${context}`
+      : "The student has not uploaded any lectures for this course yet.",
     history ? `Conversation so far:\n${history}` : "",
     `Student: ${message}`,
     "",
     "How to answer:",
-    "- TEACH. Explain the idea yourself, in your own words, using your full knowledge of the subject, the way a great tutor would: start with a one-line intuition, then the real explanation, then a short concrete example or analogy. Add the formula or steps when the topic has them.",
-    "- Interpret abbreviations in the context of this course and its lectures (for example, in an AI course 'LM' means language model, 'LLM' large language model).",
-    "- Align with the professor: when the lecture covers this, follow its framing and terms, and mention briefly where it fits, naming the lecture by its title (never by its id). Never just quote or point to the lecture instead of explaining, and never answer only 'that is what your doctor said'.",
-    "- If the lecture does not cover it, still teach it fully from your own knowledge.",
-    "- End with one short check-your-understanding question or a suggested next step.",
+    "- FIRST look for the answer in the lectures above. If they cover the question, answer FROM THEM: explain what the professor said, in the professor's terms and order, and say which lecture it is from (by title, never by id). Add your own knowledge only to fill a small gap, and say that part is extra.",
+    `- When the lectures cover it, set is_grounded true and give 1 to ${CHAT_QUOTES} quotes: each has the chunk_id of the excerpt and quote, a short sentence copied word for word from that excerpt (the professor's exact words, same language and script). Pick the excerpts that best answer the question.`,
+    "- Only if no lecture covers it: set is_grounded false, give no quotes, start by saying it is not in their lectures yet, then teach it from your own knowledge at university level.",
+    "- Interpret abbreviations in the context of this course (in an AI course 'LM' means language model, 'LLM' large language model).",
+    "- Structure: a one-line direct answer, then the explanation, then a short example if useful, then one short check-your-understanding question.",
     "- Reply in the same language and dialect the student used (Egyptian Arabic, English, or a natural mix; keep technical terms in English).",
-    "- Plain text only: no markdown symbols like ** or #. Separate paragraphs with a blank line, and put every list item on its own line starting with '• '. About 120-250 words.",
-    "Return JSON: answer (your tutoring reply) and lecture_id (the id of the lecture most related to the question, or null if none is).",
+    "- Plain text only: no markdown symbols like ** or #. Separate paragraphs with a blank line, and put every list item on its own line starting with '• '. About 100-220 words. Do not repeat the quotes inside the answer.",
+    "Return JSON: answer, is_grounded, quotes, and lecture_id (null; the server fills it).",
   ].filter(Boolean).join("\n");
   try {
-    const out = await gemini([{ text: prompt }], CHAT_SCHEMA, 0.6);
-    const lectureId = ids.includes(Number(out.lecture_id)) ? Number(out.lecture_id) : null;
-    const lecture = lectures.find((l) => l.lecture_id === lectureId);
+    const out = await gemini([{ text: prompt }], CHAT_SCHEMA, 0.4);
+    const known = new Map(excerpts.map((c) => [c.chunk_id, c]));
+    const quotes = ((out.quotes as Json[]) ?? []).map((q) => chatQuote(known.get(String(q.chunk_id)), String(q.quote ?? ""), byId))
+      .filter((q): q is Json => q !== null).slice(0, CHAT_QUOTES);
+    const isGrounded = Boolean(out.is_grounded) && quotes.length > 0;
+    const first = quotes[0];
     const answer = String(out.answer ?? "").replace(/\s+•\s/g, "\n• ").replace(/\n{3,}/g, "\n\n").trim();
-    return { answer, lecture_id: lectureId, lecture_title: lecture?.title ?? null, source: "gemini" };
+    return {
+      answer,
+      lecture_id: first?.lecture_id ?? null,
+      lecture_title: first?.lecture_title ?? null,
+      source: "gemini",
+      is_grounded: isGrounded,
+      quotes: isGrounded ? quotes : [],
+    };
   } catch (error) {
     // No canned answer: quoting the newest lecture's summary here answered
     // unrelated questions with unrelated lectures. An empty answer makes the
     // app say the coach couldn't be reached.
     console.error("chat failed", error);
-    return { answer: "", lecture_id: null, lecture_title: null, source: "unavailable" };
+    return { answer: "", lecture_id: null, lecture_title: null, source: "unavailable", is_grounded: false, quotes: [] };
   }
+}
+
+/**
+ * A quote the app can show and play. The text and times come from the stored
+ * excerpt, so neither can be made up: the model's quote is kept only when it is
+ * really in that excerpt, otherwise the excerpt itself is quoted.
+ */
+function chatQuote(chunk: ChatChunk | undefined, quote: string, lectures: Map<number, Json>): Json | null {
+  if (!chunk) return null;
+  const normal = (t: string) => t.replace(/\s+/g, " ").trim();
+  const said = normal(quote);
+  const text = said.length >= 8 && normal(chunk.text).includes(said) ? said : normal(chunk.text);
+  const lecture = lectures.get(chunk.lecture_id)!;
+  return {
+    chunk_id: chunk.chunk_id,
+    lecture_id: chunk.lecture_id,
+    lecture_title: lecture.title,
+    text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS - 1)}…` : text,
+    start_s: chunk.start_s,
+    end_s: chunk.end_s,
+    slide_no: chunk.slide_no,
+    has_audio: lecture.source_type === "audio" && chunk.start_s != null,
+  };
 }
 
 // ------------------------------------------------------------------ router

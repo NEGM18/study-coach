@@ -9,11 +9,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/core/widgets/usage_limit_notice.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -67,7 +69,7 @@ String _sizeLabel(int bytes) => bytes >= 1000 * 1000
     ? '${(bytes / 1000000).toStringAsFixed(1)} MB'
     : '${(bytes / 1000).ceil()} KB';
 
-enum _Stage { form, uploading, done, failed }
+enum _Stage { form, uploading, done, failed, limited }
 
 class UploadScreen extends ConsumerStatefulWidget {
   const new({this.initialCourseId, super.key});
@@ -86,6 +88,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   _Stage _stage = _Stage.form;
   double _progress = 0;
   int? _lectureId;
+  UsageLimit? _limit;
   Timer? _ticker;
   final AudioRecorder _recorder = AudioRecorder();
   bool _isRecording = false;
@@ -226,9 +229,13 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           _lectureId = (result['lecture_id'] as num?)?.toInt();
         });
       }
-    } on Exception {
+    } on Exception catch (error) {
       if (mounted) {
-        setState(() => _stage = _Stage.failed);
+        final limit = UsageLimit.of(error);
+        setState(() {
+          _limit = limit;
+          _stage = limit == null ? _Stage.failed : _Stage.limited;
+        });
       }
     } finally {
       _ticker?.cancel();
@@ -250,6 +257,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
               _Stage.form => _buildForm(context, courseId),
               _Stage.uploading => _buildUploading(context),
               _Stage.done => _buildDone(context),
+              _Stage.limited => _buildLimited(context),
               _Stage.failed => EmptyState(
                 icon: Icons.cloud_off_rounded,
                 title: l10n.uploadFailedTitle,
@@ -473,6 +481,25 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         ),
         const SizedBox(height: 16),
         InfoBanner(text: l10n.uploadBackgroundNote),
+      ],
+    );
+  }
+
+  /// A fair-use limit stopped the upload: say which one and when it resets.
+  Widget _buildLimited(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final limit = _limit;
+    return ListView(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 24),
+      children: <Widget>[
+        if (limit != null) UsageLimitNotice(limit: limit),
+        const SizedBox(height: 16),
+        AppButton(
+          label: l10n.usageLimitBack,
+          icon: Icons.arrow_back_rounded,
+          isExpanded: false,
+          onPressed: () => setState(() => _stage = _Stage.form),
+        ),
       ],
     );
   }

@@ -123,6 +123,10 @@ class WorkerDB:
                 "POST", "/rest/v1/flashcards", [asdict(card) for card in cards], prefer="return=minimal"
             )
 
+    def record_llm_call(self, row: dict) -> None:
+        """One Gemini call's token counts, for cost tracking (public.llm_calls)."""
+        self._call("POST", "/rest/v1/llm_calls", row, prefer="return=minimal")
+
     def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None:
         """Insert or replace the lecture's summary; a re-processed lecture gets a fresh one."""
         body = {"lecture_id": int(lecture_id), "points": points, "updated_at": datetime.now(UTC).isoformat()}

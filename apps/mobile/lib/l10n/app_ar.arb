@@ -828,5 +828,55 @@
         "type": "String"
       }
     }
-  }
+  },
+  "usageTitle": "استخدامك الشهر ده",
+  "usageLectureMinutes": "دقايق المحاضرات",
+  "usageQuizGenerations": "اختبارات وكروت اتعملت",
+  "usageCoachMessages": "أسئلة للمدرّس",
+  "usageOfLimit": "{used} من {limit}",
+  "@usageOfLimit": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "usageUnlimited": "{used} · من غير حد",
+  "@usageUnlimited": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "usageResetsOn": "بيتجدد يوم {date}",
+  "@usageResetsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitTitle": "وصلت للحد بتاع الشهر ده",
+  "usageLimitBody": "{what}: استخدمت {used} من {limit} الشهر ده. رصيدك هيتجدد يوم {date}.",
+  "@usageLimitBody": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitBack": "رجوع"
 }

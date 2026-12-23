@@ -11,6 +11,7 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/presentation/auth_controller.dart';
+import 'package:study_coach/features/usage/presentation/usage_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 class _Notice {
@@ -234,6 +235,7 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                const UsageCard(),
                 SectionTitle(l10n.studySettings),
                 GlassCard(
                   padding: EdgeInsetsDirectional.zero,

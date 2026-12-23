@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/features/chat/domain/chat_message.dart';
@@ -113,6 +114,7 @@ class ChatController extends Notifier<ChatState> {
     int? lectureId;
     var isGrounded = false;
     var quotes = const <ChatQuote>[];
+    UsageLimit? usageLimit;
     if (reply == CoachReplyKind.grounded) {
       try {
         final row = await ref
@@ -128,6 +130,7 @@ class ChatController extends Notifier<ChatState> {
         isGrounded = row['is_grounded'] == true && quotes.isNotEmpty;
       } on Object catch (error) {
         developer.log('coach answer failed: $error', name: 'chat');
+        usageLimit = UsageLimit.of(error);
       }
     } else {
       // Cards that show "your latest lecture" must see a lecture recorded
@@ -148,6 +151,7 @@ class ChatController extends Notifier<ChatState> {
       lectureId: lectureId,
       isGrounded: isGrounded,
       quotes: quotes,
+      usageLimit: usageLimit,
       sentAt: DateTime.now(),
     );
     state = state.copyWith(

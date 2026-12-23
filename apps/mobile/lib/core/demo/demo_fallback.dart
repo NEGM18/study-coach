@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:study_coach/core/demo/demo_mode.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 
 /// Called each time a simulated response is served.
 typedef SimulatedListener = void Function(String operation, Object? reason);
@@ -34,11 +35,17 @@ class DemoFallback {
   /// the live call is slow, fails, or is skipped.
   ///
   /// [timeout] overrides [liveTimeout] for slow calls such as uploads.
+  ///
+  /// With [isLiveOnly], fallback mode always tries the real API and lets its
+  /// error through instead of answering with simulated data. Use it where a
+  /// simulated answer would look like a real result about the user's own
+  /// input, such as an upload they recorded or a question they asked.
   Future<T> run<T>({
     required String operation,
     required Future<T> Function() live,
     required T Function() simulated,
     Duration? timeout,
+    bool isLiveOnly = false,
   }) async {
     switch (mode) {
       case DemoMode.off:
@@ -47,6 +54,9 @@ class DemoFallback {
         await Future<void>.delayed(offlineDelay);
         return await _simulate(operation, simulated, 'offline mode');
       case DemoMode.fallback:
+        if (isLiveOnly) {
+          return await live().timeout(timeout ?? liveTimeout);
+        }
         return await _tryLive(
           operation,
           live,
@@ -84,7 +94,11 @@ class DemoFallback {
       _skipLiveUntil = null;
       return result;
     } on Object catch (error) {
-      _skipLiveUntil = _clock().add(retryLiveAfter);
+      // A 4xx answer (e.g. no summary yet) means the backend is up, so
+      // only this call is simulated; outages skip the API for a while.
+      if (!_isClientError(error)) {
+        _skipLiveUntil = _clock().add(retryLiveAfter);
+      }
       return await _simulate(operation, simulated, error);
     }
   }
@@ -102,4 +116,17 @@ class DemoFallback {
     scheduleMicrotask(() => onSimulated?.call(operation, reason));
     return simulated();
   }
+}
+
+bool _isClientError(Object error) {
+  if (error is! ApiException) {
+    return false;
+  }
+  final status = error.statusCode;
+  return status != null &&
+      status >= 400 &&
+      status < 500 &&
+      status != 401 &&
+      status != 408 &&
+      status != 429;
 }

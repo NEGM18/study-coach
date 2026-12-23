@@ -62,6 +62,28 @@ void main() {
     expect(readiness['score'], 0.8);
   });
 
+  test('reads the private audio link of a recorded lecture', () async {
+    when(() => adapter.fetch(any(), any(), any())).thenAnswer(
+      (_) async => _jsonResponse(<String, Object?>{
+        'lecture_id': 29,
+        'url': 'https://example.test/signed/29.m4a',
+        'content_type': 'audio/mp4',
+        'expires_in': 3600,
+      }),
+    );
+    final audio = await build(DemoMode.off).getLectureAudio(29);
+    expect(audio['url'], 'https://example.test/signed/29.m4a');
+    final request =
+        verify(() => adapter.fetch(captureAny(), any(), any())).captured.single
+            as RequestOptions;
+    expect(request.path, endsWith('/lectures/29/audio'));
+  });
+
+  test('a demo lecture has no recording to play', () async {
+    final audio = await build(DemoMode.offline).getLectureAudio(demoLectureId);
+    expect(audio['url'], isNull);
+  });
+
   test('serves the sample lecture when the API is slow', () async {
     when(() => adapter.fetch(any(), any(), any()))
         .thenAnswer((_) => Completer<ResponseBody>().future);

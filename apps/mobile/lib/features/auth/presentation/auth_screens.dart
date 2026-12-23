@@ -1,13 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/auth/domain/auth_models.dart';
+import 'package:study_coach/features/auth/presentation/auth_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
-/// Sign-in for the review build is device-side only: Supabase auth is wired
-/// in main.dart but not required, so any valid email and password enter.
+/// Accounts live in Supabase Auth when the build has SUPABASE_URL and
+/// SUPABASE_ANON_KEY; without them sign-in stays on this device (see
+/// DeviceAuthRepository).
+
+/// The message to show for a failed auth call.
+String authFailureMessage(AppLocalizations l10n, AuthFailureKind kind) =>
+    switch (kind) {
+      AuthFailureKind.invalidCredentials => l10n.authInvalidCredentials,
+      AuthFailureKind.emailTaken => l10n.authEmailTaken,
+      AuthFailureKind.emailNotConfirmed => l10n.authEmailNotConfirmed,
+      AuthFailureKind.weakPassword => l10n.authWeakPassword,
+      AuthFailureKind.rateLimited => l10n.authRateLimited,
+      AuthFailureKind.network => l10n.authNetworkError,
+      AuthFailureKind.unknown => l10n.authUnknownError,
+    };
 
 bool isValidEmail(String value) =>
     RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value.trim());
@@ -142,14 +156,41 @@ class _AuthFormScreenState extends ConsumerState<AuthFormScreen> {
       return;
     }
     setState(() => _isBusy = true);
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (!mounted) {
-      return;
+    final l10n = AppLocalizations.of(context);
+    final auth = ref.read(authControllerProvider);
+    try {
+      final outcome = widget.isSignUp
+          ? await auth.signUp(
+              name: _name.text,
+              email: _email.text,
+              password: _password.text,
+            )
+          : await auth.signIn(email: _email.text, password: _password.text);
+      if (mounted) {
+        _onOutcome(outcome, l10n);
+      }
+    } on AuthFailure catch (failure) {
+      if (mounted) {
+        showAppSnack(context, authFailureMessage(l10n, failure.kind));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
     }
-    ref
-        .read(sessionProvider.notifier)
-        .signIn(name: widget.isSignUp ? _name.text : null, email: _email.text);
-    context.go(widget.isSignUp ? '/setup/courses' : '/');
+  }
+
+  void _onOutcome(AuthOutcome outcome, AppLocalizations l10n) {
+    switch (outcome) {
+      case AuthOutcome.needsEmailConfirmation:
+        showAppSnack(context, l10n.authConfirmEmail(_email.text.trim()));
+        context.pushReplacement('/login');
+      case AuthOutcome.signedInOnDevice:
+        showAppSnack(context, l10n.authDeviceOnly);
+        context.go(widget.isSignUp ? '/setup/courses' : '/');
+      case AuthOutcome.signedIn:
+        context.go(widget.isSignUp ? '/setup/courses' : '/');
+    }
   }
 
   @override
@@ -267,16 +308,41 @@ class AlignTextButton extends StatelessWidget {
   );
 }
 
-class ForgotPasswordScreen extends StatefulWidget {
+class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
   @override
-  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+  ConsumerState<ForgotPasswordScreen> createState() =>
+      _ForgotPasswordScreenState();
 }
 
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   final _email = TextEditingController();
   bool _isSent = false;
+  bool _isBusy = false;
+
+  Future<void> _send() async {
+    final l10n = AppLocalizations.of(context);
+    if (!isValidEmail(_email.text)) {
+      showAppSnack(context, l10n.emailInvalid);
+      return;
+    }
+    setState(() => _isBusy = true);
+    try {
+      await ref.read(authControllerProvider).sendPasswordReset(_email.text);
+      if (mounted) {
+        setState(() => _isSent = true);
+      }
+    } on AuthFailure catch (failure) {
+      if (mounted) {
+        showAppSnack(context, authFailureMessage(l10n, failure.kind));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -335,13 +401,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       const SizedBox(height: 20),
                       AppButton(
                         label: l10n.sendLink,
-                        onPressed: () {
-                          if (isValidEmail(_email.text)) {
-                            setState(() => _isSent = true);
-                          } else {
-                            showAppSnack(context, l10n.emailInvalid);
-                          }
-                        },
+                        isLoading: _isBusy,
+                        onPressed: _send,
                       ),
                     ],
             ),

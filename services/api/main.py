@@ -18,9 +18,11 @@ from ml_core.schemas import LectureSummaryRow, TopicMastery
 from services.api.config import Settings
 from services.api.schemas import (
     Course,
+    CourseMembership,
     ExamReadinessResult,
     Health,
     Lecture,
+    LectureChunk,
     Mastery,
     QueuedLecture,
     QuizAttemptRequest,
@@ -103,9 +105,42 @@ async def health() -> Health:
 
 @router.get("/courses", response_model=list[Course])
 async def courses(user: User) -> list[dict]:
-    return await user.backend.select(
-        "courses", user.bearer_token, select="course_id,code,name,name_ar,description", order="course_id"
+    rows = await user.backend.select(
+        "courses",
+        user.bearer_token,
+        select="course_id,code,name,name_ar,description,course_members(user_id)",
+        order="course_id",
     )
+    # Row-level security returns only the caller's own membership rows.
+    return [{**row, "is_member": bool(row.pop("course_members", None))} for row in rows]
+
+
+@router.post("/courses/{course_id}/join", response_model=CourseMembership)
+async def join_course(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User) -> dict:
+    found = await user.backend.select(
+        "courses", user.bearer_token, select="course_id", course_id=f"eq.{course_id}", limit="1"
+    )
+    if not found:
+        raise HTTPException(404, "Course not found")
+    await user.backend.insert_ignore_duplicates(
+        "course_members",
+        user.bearer_token,
+        {"course_id": course_id, "user_id": user.user_id, "role": "student"},
+        on_conflict="course_id,user_id",
+    )
+    rows = await user.backend.select(
+        "course_members",
+        user.bearer_token,
+        select="course_id,role",
+        course_id=f"eq.{course_id}",
+        user_id=f"eq.{user.user_id}",
+        limit="1",
+    )
+    if not rows:
+        raise HTTPException(503, "Backend temporarily unavailable")
+    # A first plan ("assess every topic") so the plan screen isn't empty.
+    await user.backend.try_rpc("api_init_study_plan", {"p_user_id": user.user_id, "p_course_id": course_id})
+    return rows[0]
 
 
 @router.get("/courses/{course_id}/topics", response_model=list[Topic])
@@ -240,6 +275,33 @@ async def lecture(lecture_id: LecturePath, user: User) -> dict:
     if not rows:
         raise HTTPException(404, "Lecture not found")
     return rows[0]
+
+
+@router.get("/lectures", response_model=list[Lecture])
+async def course_lectures(course_id: CourseQuery, user: User) -> list[dict]:
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "lectures",
+        user.bearer_token,
+        select="lecture_id,course_id,title,source_type,status,created_at",
+        course_id=f"eq.{course_id}",
+        order="created_at.desc,lecture_id.desc",
+    )
+
+
+@router.get("/lectures/{lecture_id}/chunks", response_model=list[LectureChunk])
+async def lecture_chunks(lecture_id: LecturePath, user: User) -> list[dict]:
+    visible = await lecture(lecture_id, user)
+    course_id = visible["course_id"]
+    await user.require_membership(course_id)
+    return await user.backend.select(
+        "lecture_chunks",
+        user.bearer_token,
+        select="chunk_id,text,topic_id,start_s,end_s,slide_no",
+        lecture_id=f"eq.{lecture_id}",
+        course_id=f"eq.{course_id}",
+        order="slide_no.asc.nullslast,start_s.asc.nullslast,chunk_id",
+    )
 
 
 @router.get("/lectures/{lecture_id}/summary", response_model=LectureSummaryRow)

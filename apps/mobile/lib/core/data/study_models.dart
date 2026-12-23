@@ -17,6 +17,7 @@ class Course {
     required this.code,
     required this.name,
     this.nameAr,
+    this.isMember = false,
   });
 
   factory fromJson(Json json) => Course(
@@ -24,12 +25,16 @@ class Course {
     code: _string(json['code']) ?? '',
     name: _string(json['name']) ?? '',
     nameAr: _string(json['name_ar']),
+    isMember: json['is_member'] == true,
   );
 
   final int id;
   final String code;
   final String name;
   final String? nameAr;
+
+  /// Whether the signed-in student has joined this course on the server.
+  final bool isMember;
 
   String displayName({required bool isArabic}) =>
       isArabic ? (nameAr ?? name) : name;
@@ -61,6 +66,9 @@ class Topic {
 
 enum LectureStatus { pending, processing, done, failed }
 
+/// Where the server is in processing a lecture (`stage` from the API).
+enum LectureStage { queued, reading, topics, summary, done, failed }
+
 enum SourceType { audio, slides, pdf }
 
 class Lecture {
@@ -72,6 +80,11 @@ class Lecture {
     required this.status,
     required this.createdAt,
     this.titleAr,
+    this.stage,
+    this.progress,
+    this.stageProgress,
+    this.durationSeconds,
+    this.isFallback = false,
   });
 
   factory fromJson(Json json) => Lecture(
@@ -90,6 +103,13 @@ class Lecture {
     createdAt:
         DateTime.tryParse(_string(json['created_at']) ?? '')?.toLocal() ??
         DateTime.now(),
+    stage: LectureStage.values
+        .where((stage) => stage.name == json['stage'])
+        .firstOrNull,
+    progress: _double(json['progress']),
+    stageProgress: _double(json['stage_progress']),
+    durationSeconds: _double(json['duration_s']),
+    isFallback: json['is_fallback'] == true,
   );
 
   final int id;
@@ -99,6 +119,30 @@ class Lecture {
   final SourceType sourceType;
   final LectureStatus status;
   final DateTime createdAt;
+
+  /// Server-side stage; null from older APIs and simulated data.
+  final LectureStage? stage;
+
+  /// Overall progress in [0, 1], when the API reports it.
+  final double? progress;
+
+  /// Progress inside the current stage (audio transcription), in [0, 1].
+  final double? stageProgress;
+  final double? durationSeconds;
+
+  /// True when part of the content is stand-in text because AI processing
+  /// failed.
+  final bool isFallback;
+
+  /// [stage], or a best guess from [status] when the API sends none.
+  LectureStage get effectiveStage =>
+      stage ??
+      switch (status) {
+        LectureStatus.pending => LectureStage.queued,
+        LectureStatus.processing => LectureStage.reading,
+        LectureStatus.done => LectureStage.done,
+        LectureStatus.failed => LectureStage.failed,
+      };
 
   String displayTitle({required bool isArabic}) =>
       isArabic ? (titleAr ?? title) : title;

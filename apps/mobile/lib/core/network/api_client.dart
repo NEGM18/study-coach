@@ -36,8 +36,9 @@ class ApiClient {
              BaseOptions(
                baseUrl: normalizeApiBaseUrl(apiBaseUrl),
                connectTimeout: const Duration(seconds: 15),
-               receiveTimeout: const Duration(seconds: 30),
-               sendTimeout: const Duration(seconds: 30),
+               receiveTimeout: const Duration(seconds: 60),
+               // Lecture uploads can be tens of MB on mobile data.
+               sendTimeout: const Duration(minutes: 5),
                headers: <String, Object?>{
                  Headers.acceptHeader: Headers.jsonContentType,
                },

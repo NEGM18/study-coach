@@ -24,6 +24,12 @@ class Course(BaseModel):
     name: str
     name_ar: str
     description: str
+    is_member: bool = False
+
+
+class CourseMembership(BaseModel):
+    course_id: int
+    role: Literal["student", "admin"]
 
 
 class Topic(BaseModel):
@@ -40,6 +46,15 @@ class Lecture(BaseModel):
     source_type: SourceType
     status: LectureStatus
     created_at: datetime
+
+
+class LectureChunk(BaseModel):
+    chunk_id: str
+    text: str
+    topic_id: int | None
+    start_s: float | None
+    end_s: float | None
+    slide_no: int | None
 
 
 class QueuedLecture(BaseModel):

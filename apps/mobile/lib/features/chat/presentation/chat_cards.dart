@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/audio/lecture_player.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
@@ -28,9 +29,157 @@ class CoachReply extends StatelessWidget {
       CoachReplyKind.quiz => _QuizReply(courseId: courseId),
       CoachReplyKind.flashcards => _FlashcardsReply(courseId: courseId),
       CoachReplyKind.upload => const _UploadReply(),
-      CoachReplyKind.grounded ||
-      null => _GroundedReply(courseId: courseId, query: message.query ?? ''),
+      CoachReplyKind.grounded || null => _answerOrQuote(courseId),
     };
+  }
+
+  Widget _answerOrQuote(int courseId) {
+    final answer = message.answer;
+    if (answer == null) {
+      return const _CoachOfflineReply();
+    }
+    return _AnswerReply(
+      answer: answer,
+      lectureId: message.lectureId,
+      isGrounded: message.isGrounded,
+      quotes: message.quotes,
+    );
+  }
+}
+
+/// The coach's answer. When the lectures cover the question it comes with
+/// the teacher's own words, each playable from the moment it was said;
+/// otherwise a note says the answer is not from the student's lectures.
+class _AnswerReply extends StatelessWidget {
+  const new({
+    required this.answer,
+    required this.isGrounded,
+    required this.quotes,
+    this.lectureId,
+  });
+
+  final String answer;
+  final int? lectureId;
+  final bool isGrounded;
+  final List<ChatQuote> quotes;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final id = lectureId;
+    return _ReplyColumn(
+      text: answer,
+      card: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (isGrounded && quotes.isNotEmpty) ...<Widget>[
+            Text(
+              l10n.chatFromLectures,
+              style: textTheme.labelMedium?.copyWith(color: AppColors.accent),
+            ),
+            for (final quote in quotes) ...<Widget>[
+              const SizedBox(height: 8),
+              _LectureQuoteCard(quote: quote),
+            ],
+          ] else
+            Text(
+              l10n.chatNotFromLectures,
+              style: textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+            ),
+          if (id != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton(
+                label: l10n.openLecture,
+                kind: AppButtonKind.ghost,
+                isSmall: true,
+                icon: Icons.chevron_left_rounded,
+                onPressed: () => context.push('/lectures/$id'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One of the teacher's lines, with where it is from and, for a recording,
+/// a button that plays it from the moment the teacher says it.
+class _LectureQuoteCard extends StatelessWidget {
+  const new({required this.quote});
+
+  final ChatQuote quote;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final startS = quote.startS;
+    final slideNo = quote.slideNo;
+    final where = startS != null
+        ? formatClock(startS)
+        : slideNo != null
+        ? l10n.chatQuoteSlide(slideNo)
+        : null;
+    return GlassCard(
+      padding: const EdgeInsetsDirectional.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          QuoteBlock(
+            text: quote.text,
+            source: <String>[quote.lectureTitle, ?where].join(' · '),
+          ),
+          if (quote.hasAudio && startS != null) ...<Widget>[
+            const SizedBox(height: 8),
+            _QuotePlayButton(lectureId: quote.lectureId, startS: startS),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Plays the lecture recording from [startS], or pauses it while it plays.
+///
+/// Watching the player keeps it alive while the card is on screen; it is
+/// stopped and released once no card or lecture screen shows that lecture.
+class _QuotePlayButton extends ConsumerWidget {
+  const new({required this.lectureId, required this.startS});
+
+  final int lectureId;
+  final double startS;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final player = ref.watch(lecturePlayerProvider(lectureId));
+    return StreamBuilder<bool>(
+      stream: player.playingStream,
+      builder: (context, playing) {
+        final isPlaying = playing.data ?? false;
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AppButton(
+            label: isPlaying
+                ? l10n.pauseRecording
+                : l10n.chatPlayFrom(formatClock(startS)),
+            isSmall: true,
+            icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            onPressed: () async {
+              final isOk = isPlaying
+                  ? await player.togglePlay()
+                  : await player.playFrom(startS);
+              if (!isOk && context.mounted) {
+                showAppSnack(context, l10n.recordingUnavailable);
+              }
+            },
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -465,59 +614,12 @@ class _UploadReply extends StatelessWidget {
   }
 }
 
-class _GroundedReply extends ConsumerWidget {
-  const new({required this.courseId, required this.query});
-
-  final int courseId;
-  final String query;
+/// No answer came back from the coach. Says so plainly instead of quoting a
+/// lecture line that may have nothing to do with the question.
+class _CoachOfflineReply extends StatelessWidget {
+  const new();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final lecture = ref.watch(latestLectureProvider(courseId));
-    if (lecture.isLoading) {
-      return const _Loading();
-    }
-    final value = lecture.value;
-    if (value == null) {
-      return _ReplyColumn(text: l10n.replyUnknown);
-    }
-    final transcript = ref.watch(transcriptProvider(value.id)).value;
-    final summary = ref.watch(summaryProvider(value.id)).value;
-    if (transcript == null || summary == null) {
-      return const _Loading();
-    }
-    final lines = <String>[
-      for (final segment in transcript) segment.text,
-      for (final point in summary) point.text,
-    ];
-    final index = bestMatchingLine(query, lines);
-    if (index < 0) {
-      return _ReplyColumn(text: l10n.replyUnknown);
-    }
-    final source = index < transcript.length
-        ? formatClock(transcript[index].start)
-        : summary[index - transcript.length].chunkId;
-    return _ReplyColumn(
-      text: l10n.replyGrounded(
-        value.displayTitle(isArabic: isArabicContext(context)),
-      ),
-      card: GlassCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            QuoteBlock(text: lines[index], source: source),
-            const SizedBox(height: 12),
-            AppButton(
-              label: l10n.openLecture,
-              kind: AppButtonKind.ghost,
-              isSmall: true,
-              icon: Icons.chevron_left_rounded,
-              onPressed: () => context.push('/lectures/${value.id}'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _ReplyColumn(text: AppLocalizations.of(context).replyCoachOffline);
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_coach/core/demo/demo_fallback.dart';
 import 'package:study_coach/core/demo/demo_mode.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 
 void main() {
   group('DemoMode.parse', () {
@@ -48,6 +49,38 @@ void main() {
       );
     });
 
+    test(
+      'live-only calls ask the real API even while live is skipped',
+      () async {
+        final log = <String>[];
+        final fallback = build(DemoMode.fallback, simulatedLog: log);
+        // A slow call starts the skip window for ordinary calls.
+        await fallback.run(
+          operation: 'slow',
+          live: () => Completer<String>().future,
+          simulated: () => 'fake',
+        );
+        final answer = await fallback.run(
+          operation: 'POST /chat',
+          live: () async => 'live answer',
+          simulated: () => 'fake',
+          isLiveOnly: true,
+        );
+        expect(answer, 'live answer');
+        await expectLater(
+          fallback.run<String>(
+            operation: 'POST /chat',
+            live: () async => throw StateError('down'),
+            simulated: () => 'fake',
+            isLiveOnly: true,
+          ),
+          throwsStateError,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(log, <String>['slow']);
+      },
+    );
+
     test('fallback mode prefers live data', () async {
       final log = <String>[];
       final fallback = build(DemoMode.fallback, simulatedLog: log);
@@ -86,6 +119,30 @@ void main() {
         expect(next, 'fake');
         expect(liveCalls, 0);
         expect(log, <String>['slow', 'next']);
+      },
+    );
+
+    test(
+      'a 4xx answer simulates that call only, without skipping live',
+      () async {
+        final fallback = build(DemoMode.fallback);
+        final missing = await fallback.run<String>(
+          operation: 'summary',
+          live: () async => throw const ApiException(
+            kind: ApiErrorKind.badResponse,
+            message: 'not found',
+            statusCode: 404,
+          ),
+          simulated: () => 'fake',
+        );
+        expect(missing, 'fake');
+
+        final next = await fallback.run<String>(
+          operation: 'next',
+          live: () async => 'live',
+          simulated: () => 'fake',
+        );
+        expect(next, 'live');
       },
     );
 

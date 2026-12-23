@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
@@ -13,8 +17,7 @@ import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
-/// A file the student picked. The review build has no file-picker plugin, so
-/// "choose file" attaches a small SAMPLE file of the chosen type.
+/// A file the student picked or recorded.
 class _PickedFile {
   const new(this.name, this.sizeLabel, this.contentType, this.bytes);
 
@@ -24,26 +27,45 @@ class _PickedFile {
   final List<int> bytes;
 }
 
-_PickedFile _sampleFile(SourceType type) => switch (type) {
-  SourceType.pdf => _PickedFile(
-    'DS_Lecture5_Graphs.pdf',
-    '4.2 MB',
-    'application/pdf',
-    '%PDF-1.4 sample'.codeUnits,
-  ),
-  SourceType.slides => _PickedFile(
-    'DS_Lecture5_Graphs.pptx',
-    '6.8 MB',
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    'PK sample'.codeUnits,
-  ),
-  SourceType.audio => _PickedFile(
-    'ds_lec05_20261213.m4a',
-    '38 MB',
-    'audio/mp4',
-    'ftypM4A sample'.codeUnits,
-  ),
+/// Extensions the picker offers per lecture type; video counts as a recording.
+const Map<SourceType, List<String>> _extensions = <SourceType, List<String>>{
+  SourceType.audio: <String>[
+    'm4a',
+    'mp3',
+    'wav',
+    'aac',
+    'ogg',
+    'flac',
+    'mp4',
+    'mov',
+    'webm',
+    '3gp',
+  ],
+  SourceType.slides: <String>['pptx', 'ppt', 'pdf'],
+  SourceType.pdf: <String>['pdf'],
 };
+
+const Map<String, String> _contentTypes = <String, String>{
+  'm4a': 'audio/mp4',
+  'mp3': 'audio/mpeg',
+  'wav': 'audio/wav',
+  'aac': 'audio/aac',
+  'ogg': 'audio/ogg',
+  'flac': 'audio/flac',
+  'mp4': 'video/mp4',
+  'mov': 'video/quicktime',
+  'webm': 'video/webm',
+  '3gp': 'video/3gpp',
+  'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'ppt': 'application/vnd.ms-powerpoint',
+  'pdf': 'application/pdf',
+};
+
+const int _maxUploadBytes = 50 * 1000 * 1000;
+
+String _sizeLabel(int bytes) => bytes >= 1000 * 1000
+    ? '${(bytes / 1000000).toStringAsFixed(1)} MB'
+    : '${(bytes / 1000).ceil()} KB';
 
 enum _Stage { form, uploading, done, failed }
 
@@ -65,12 +87,110 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   double _progress = 0;
   int? _lectureId;
   Timer? _ticker;
+  final AudioRecorder _recorder = AudioRecorder();
+  bool _isRecording = false;
+  int _recordSeconds = 0;
+  Timer? _recordTimer;
 
   @override
   void dispose() {
     _title.dispose();
     _ticker?.cancel();
+    _recordTimer?.cancel();
+    unawaited(_recorder.dispose());
     super.dispose();
+  }
+
+  Future<void> _pickFile() async {
+    final l10n = AppLocalizations.of(context);
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: _extensions[_type],
+    );
+    if (picked.isEmpty || !mounted) {
+      return;
+    }
+    final file = picked.first;
+    final extension = (file.extension ?? '')
+        .replaceFirst('.', '')
+        .toLowerCase();
+    final contentType = _contentTypes[extension];
+    if (contentType == null) {
+      showAppSnack(context, l10n.uploadUnsupported);
+      return;
+    }
+    final bytes = await file.readAsBytes();
+    if (!mounted) {
+      return;
+    }
+    if (bytes.length > _maxUploadBytes) {
+      showAppSnack(context, l10n.maxSize(50));
+      return;
+    }
+    setState(() {
+      _file = _PickedFile(
+        file.name,
+        _sizeLabel(bytes.length),
+        contentType,
+        bytes,
+      );
+      if (_title.text.trim().isEmpty) {
+        _title.text = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+      }
+    });
+  }
+
+  Future<void> _toggleRecording() async {
+    final l10n = AppLocalizations.of(context);
+    if (_isRecording) {
+      _recordTimer?.cancel();
+      final path = await _recorder.stop();
+      setState(() => _isRecording = false);
+      if (path == null) {
+        return;
+      }
+      final bytes = await File(path).readAsBytes();
+      if (!mounted) {
+        return;
+      }
+      final stamp = DateTime.now();
+      setState(() {
+        _type = SourceType.audio;
+        _file = _PickedFile(
+          'recording_${stamp.hour}${stamp.minute}.m4a',
+          _sizeLabel(bytes.length),
+          'audio/mp4',
+          bytes,
+        );
+        if (_title.text.trim().isEmpty) {
+          _title.text = l10n.recordedLectureTitle;
+        }
+      });
+      return;
+    }
+    if (!await _recorder.hasPermission()) {
+      if (mounted) {
+        showAppSnack(context, l10n.micPermissionNeeded);
+      }
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    final path =
+        '${dir.path}/lecture_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _recorder.start(
+      const RecordConfig(bitRate: 64000, sampleRate: 16000, numChannels: 1),
+      path: path,
+    );
+    setState(() {
+      _isRecording = true;
+      _recordSeconds = 0;
+      _file = null;
+    });
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() => _recordSeconds++);
+      }
+    });
   }
 
   Future<void> _upload(int courseId) async {
@@ -157,7 +277,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     final file = _file;
     final canUpload = file != null && _title.text.trim().isNotEmpty;
     final types = <(SourceType, String, String)>[
-      (SourceType.audio, l10n.typeAudio, 'm4a · mp3'),
+      (SourceType.audio, l10n.typeAudio, 'mp3 · m4a · mp4'),
       (SourceType.slides, l10n.typeSlides, 'pptx'),
       (SourceType.pdf, l10n.typePdf, 'pdf'),
     ];
@@ -199,22 +319,23 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         ),
         const SizedBox(height: 12),
         AppButton(
-          label: l10n.recordInApp,
-          kind: AppButtonKind.ghost,
-          icon: Icons.fiber_manual_record_rounded,
-          onPressed: () => showAppSnack(context, l10n.recordSoon),
+          label: _isRecording
+              ? l10n.stopRecording(
+                  '${_recordSeconds ~/ 60}:${(_recordSeconds % 60).toString().padLeft(2, '0')}',
+                )
+              : l10n.recordInApp,
+          kind: _isRecording ? AppButtonKind.primary : AppButtonKind.ghost,
+          icon: _isRecording
+              ? Icons.stop_rounded
+              : Icons.fiber_manual_record_rounded,
+          onPressed: _toggleRecording,
         ),
         const SizedBox(height: 20),
         Text(l10n.file, style: textTheme.labelLarge),
         const SizedBox(height: 10),
         if (file == null)
           GlassCard(
-            onTap: () => setState(() {
-              _file = _sampleFile(_type);
-              if (_title.text.isEmpty) {
-                _title.text = l10n.sampleLectureTitle;
-              }
-            }),
+            onTap: _isRecording ? null : _pickFile,
             padding: const EdgeInsetsDirectional.all(22),
             child: Column(
               children: <Widget>[

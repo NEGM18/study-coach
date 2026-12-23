@@ -161,7 +161,7 @@
   "prefPlanUpdated": "Plan updated",
   "processingFailedBody": "We couldn't read this file. Try uploading it again.",
   "processingFailedTitle": "Processing failed",
-  "processingNote": "You can close the app; we'll notify you when it's done.",
+  "processingNote": "You can leave this screen; processing continues on the server and the lecture will be ready when you come back.",
   "questionCount": "Number of questions",
   "questionNumber": "Question {n}",
   "questionOf": "Question {current} of {total}",
@@ -178,7 +178,7 @@
   "recordSoon": "Recording is coming soon",
   "reminderNote": "We'll remind you every day at 8 PM.",
   "replyFlashcards": "I made flashcards from your latest lecture:",
-  "replyGrounded": "Here is what the professor said in \"{title}\":",
+  "replyCoachOffline": "I couldn't reach the coach just now, so I have no answer yet. Check your internet and ask again.",
   "replyNoLecture": "No lecture is ready yet. Upload one and I'll summarise it.",
   "replyPlan": "Today's plan is {count} tasks in {minutes} minutes. We start with {topic}.",
   "replyPlanEmpty": "No tasks today. Take a quiz so I can see your level.",
@@ -186,7 +186,6 @@
   "replyReadiness": "Your readiness in {name} is {pct}, with the exam in {days} days. {remaining} topics still need assessing.",
   "replyReadinessNone": "There's no score yet for {name}. Answer a few questions and I'll work it out.",
   "replySummary": "Here's your latest lecture in the professor's words:",
-  "replyUnknown": "I can't find that in your lectures. Try asking another way.",
   "replyUpload": "Upload the lecture and I'll make a summary and questions.",
   "replyWeak": "These are your {n} weakest topics:",
   "replyWeakNone": "I don't have enough data yet. Take a quiz first.",
@@ -231,6 +230,9 @@
   "suggestSummary": "Summarise my last lecture",
   "suggestWeak": "What are my weak spots?",
   "swipeHint": "Swipe one way if you know it, the other to review again",
+  "recordingUnavailable": "Couldn't load the recording. Check your internet and try again.",
+  "pauseRecording": "Pause",
+  "playRecording": "Play recording",
   "tabContent": "Content",
   "tabExam": "Exam",
   "tabLectures": "Lectures",
@@ -271,5 +273,59 @@
   "wrongWithAnswer": "Not quite — the right answer: {answer}",
   "yourAnswer": "Your answer",
   "newChat": "New chat",
-  "askCoach": "Ask the coach"
+  "askCoach": "Ask the coach",
+  "authConfirmEmail": "Account created. We sent a confirmation link to {email}. Open it, then log in.",
+  "@authConfirmEmail": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "authDeviceOnly": "Can't reach the server, so you're signed in on this device only.",
+  "authEmailNotConfirmed": "Confirm your email first: open the link we sent you.",
+  "authEmailTaken": "An account with this email already exists. Log in instead.",
+  "authInvalidCredentials": "Wrong email or password.",
+  "authNetworkError": "Can't reach the server. Check your internet and try again.",
+  "authRateLimited": "Too many tries. Wait a minute and try again.",
+  "authUnknownError": "Something went wrong. Try again.",
+  "authWeakPassword": "Choose a stronger password.",
+  "uploadUnsupported": "That file type isn't supported for this lecture type.",
+  "recordedLectureTitle": "Recorded lecture",
+  "micPermissionNeeded": "Allow microphone access to record the lecture.",
+  "stopRecording": "Recording {time} · tap to stop",
+  "@stopRecording": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "addSubject": "Add a new subject",
+  "newSubjectName": "Subject name",
+  "newSubjectHint": "e.g. Computer Networks",
+  "createSubject": "Add",
+  "subjectCreateFailed": "Couldn't add the subject. Try again.",
+  "stepTranscribe": "Transcribing the recording",
+  "transcribedOf": "{done} of {total} transcribed",
+  "fallbackContentTitle": "Some content is a placeholder",
+  "fallbackContentBody": "AI couldn't process part of this lecture, so some points and questions here are stand-ins. Try uploading it again.",
+  "chatFromLectures": "From your lectures",
+  "chatNotFromLectures": "Your lectures don't cover this yet, so this answer is from general knowledge, not from your teacher.",
+  "chatPlayFrom": "Listen from {time}",
+  "@chatPlayFrom": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "chatQuoteSlide": "slide {number}",
+  "@chatQuoteSlide": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  }
 }

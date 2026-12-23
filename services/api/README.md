@@ -36,6 +36,16 @@ concurrent uploads.
 counts. The database grades the answer and queues a mastery job in the same
 transaction as the attempt.
 
+`GET /api/v1/courses` adds `is_member` to each course for the caller.
+`POST /api/v1/courses/{course_id}/join` makes the caller a student of the course (safe to repeat) and,
+where the database has `api_init_study_plan`, creates a first "assess every topic" study plan.
+
+`GET /api/v1/lectures?course_id=1` lists course lectures, newest first, without
+storage paths. `GET /api/v1/lectures/{lecture_id}/chunks` returns ordered
+excerpts with `chunk_id`, `text`, nullable `topic_id`, `slide_no`, `start_s` and
+`end_s`. Both require membership and use the caller's row-level permissions.
+A lecture hidden by row-level security is indistinguishable from a missing one (404).
+
 `GET /api/v1/lectures/{lecture_id}/summary` returns the stored summary with
 source chunk IDs. It returns 404 until a summary is available.
 `GET /api/v1/lectures/{lecture_id}/questions` returns the lecture's question

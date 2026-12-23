@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/mic_permission.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/chat/domain/chat_message.dart';
 import 'package:study_coach/features/chat/presentation/app_drawer.dart';
@@ -18,6 +19,19 @@ import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Home: an AI chat with the study coach. Answers come as rich cards, and
 /// quick chips under the chat open the other screens.
+/// Starts or stops a voice question; the first time, explains why the app
+/// wants the microphone before the phone asks.
+Future<void> _toggleVoice(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool isStarting,
+}) async {
+  if (isStarting && !await explainMicOnce(context, MicUse.voice)) {
+    return;
+  }
+  await ref.read(voiceControllerProvider.notifier).toggle();
+}
+
 class ChatScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
@@ -59,6 +73,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToEnd();
   }
 
+  /// The phone refused the microphone: say how to allow it, and try again.
+  Future<void> _explainDeniedMic() async {
+    if (await showMicDenied(context, MicUse.voice) && mounted) {
+      await ref.read(voiceControllerProvider.notifier).toggle();
+    }
+  }
+
   void _ask(String text, CoachReplyKind kind) {
     ref.read(chatControllerProvider.notifier).ask(text, kind);
     _scrollToEnd();
@@ -70,6 +91,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ..listen(chatControllerProvider, (_, _) => _scrollToEnd())
       ..listen(voiceControllerProvider, (previous, next) {
         if (next.issue == VoiceIssue.none || previous?.issue == next.issue) {
+          return;
+        }
+        if (next.issue == VoiceIssue.noPermission) {
+          ref.read(voiceControllerProvider.notifier).clearIssue();
+          unawaited(_explainDeniedMic());
           return;
         }
         final l10n = AppLocalizations.of(context);
@@ -550,7 +576,12 @@ class _Composer extends ConsumerWidget {
                               unawaited(
                                 voice.phase == VoicePhase.speaking
                                     ? notifier.stopSpeaking()
-                                    : notifier.toggle(),
+                                    : _toggleVoice(
+                                        context,
+                                        ref,
+                                        isStarting:
+                                            voice.phase == VoicePhase.idle,
+                                      ),
                               );
                             },
                     );

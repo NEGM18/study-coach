@@ -42,7 +42,7 @@ import {
   selectQuestions,
 } from "./quiz_selection.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
-import { answerFeedback, draftFeedback, FEEDBACK_SCHEMA_PROPERTIES } from "./quiz_feedback.ts";
+import { answerFeedback, draftFeedback, FEEDBACK_SCHEMA_PROPERTIES, questionForStudent } from "./quiz_feedback.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
 } from "./fair_use.ts";
@@ -443,17 +443,6 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
   return { ...result, mastery_by: by, ...(await feedbackFor(question[0])) };
 }
 
-/**
- * A question as the app gets it before answering: the hint, but not the key,
- * the explanation or the source excerpt (the explanation names the answer).
- */
-function questionForStudent(q: Json): Json {
-  return {
-    question_id: q.question_id, topic_id: q.topic_id, stem: q.stem, choices: q.choices,
-    answer_agreement: q.answer_agreement ?? null, hint: q.hint ?? null, has_source: q.chunk_id != null,
-  };
-}
-
 /** The right choice, why, and the lecture part to read, sent after the answer is graded. */
 async function feedbackFor(question: Json): Promise<Json> {
   const chunkId = question.chunk_id as string | null | undefined;
@@ -471,7 +460,6 @@ async function feedbackFor(question: Json): Promise<Json> {
 
 // ------------------------------------------------------------------ quiz questions
 
-const QUESTION_COLUMNS = "question_id,course_id,lecture_id,topic_id,stem,choices,answer_agreement";
 
 /**
  * `GET /quiz-questions`: the questions of a new quiz by lecture, topic(s), the whole
@@ -499,13 +487,13 @@ async function quizQuestions(uid: string, params: URLSearchParams): Promise<Json
     throw new HttpError(422, "All topic_id values must belong to the course");
   }
   // deno-lint-ignore no-explicit-any
-  let query: any = db.from("quiz_questions").select(QUESTION_COLUMNS).eq("course_id", courseId);
+  // select("*") so hint and chunk_id come along once 0018 is applied; questionForStudent drops the key.
+  let query: any = db.from("quiz_questions").select("*").eq("course_id", courseId);
   if (request.lectureId !== null) query = query.eq("lecture_id", request.lectureId);
   if (request.topicIds.length) query = query.in("topic_id", request.topicIds);
-  const candidates = (must(await query.order("question_id")) as Json[]).map((row) => {
-    const { course_id: _course, ...rest } = row;
-    return rest as unknown as Candidate;
-  });
+  const candidates = (must(await query.order("question_id")) as Json[]).map((row) =>
+    ({ ...questionForStudent(row), lecture_id: row.lecture_id ?? null }) as unknown as Candidate
+  );
   const picked = selectQuestions(candidates, request, {
     lastResult: await lastResults(uid, candidates.map((c) => c.question_id)),
     mastery: await masteryMap(uid, topicOrder),

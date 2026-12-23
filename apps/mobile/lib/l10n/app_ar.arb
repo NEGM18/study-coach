@@ -79,6 +79,24 @@
     }
   },
   "checkEmailTitle": "شوف إيميلك",
+  "resendEmail": "ابعت الإيميل تاني",
+  "resendEmailIn": "ابعت الإيميل تاني بعد {seconds} ثانية",
+  "resendEmailSent": "اتبعت تاني. شوف الإيميل.",
+  "resendEmailTooSoon": "بعتنا إيميلات كتير دلوقتي. استنى كام دقيقة وجرّب تاني.",
+  "resendEmailFailed": "مقدرناش نبعته. اتأكد من النت وجرّب تاني.",
+  "resendEmailHint": "موصلكش؟ بص في السبام الأول.",
+  "sessionExpiredTitle": "سجّل دخول تاني",
+  "sessionExpiredBody": "الجلسة بتاعتك خلصت، فالتطبيق مش قادر يوصل لحسابك. محاضراتك واختباراتك وخطتك محفوظة.",
+  "sessionExpiredSignIn": "سجّل دخول تاني",
+  "micAllowTitle": "اسمح بالميكروفون",
+  "micDeniedTitle": "الميكروفون مقفول",
+  "micWhyRecord": "Study Coach بيسجّل المحاضرة عشان يكتبهالك ويعمل الملخص والاختبار.",
+  "micWhyVoice": "Study Coach بيسمع سؤالك عشان المدرب يرد عليك بصوته.",
+  "micOnlyWhenAsked": "الميكروفون بيشتغل بس وانت بتسجّل. مفيش حاجة بتتبعت غير لما ترفع أو تبعت.",
+  "micDeniedSteps": "افتح الإعدادات في موبايلك، وبعدين التطبيقات، AI Study Coach، الأذونات، الميكروفون، واختار سماح. وارجع جرّب تاني.",
+  "micContinue": "كمّل",
+  "micTryAgain": "جرّب تاني",
+  "micNotNow": "مش دلوقتي",
   "chooseFile": "اختار ملف",
   "slidePhotos": "صور السلايدات",
   "slidePhotosHint": "اختارها بترتيب السلايدات، لحد {n} صورة. هنقرا الكلام اللي في كل واحدة.",
@@ -757,6 +775,28 @@
   "removeDate": "امسح الميعاد",
   "saveFailed": "معرفناش نحفظ. اتأكد من النت وجرّب تاني.",
   "saveAndExit": "احفظ واخرج",
+  "quizSavedForLater": "اتحفظ. هتكمّل من سؤال {n}.",
+  "@quizSavedForLater": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "quizResumedTitle": "كمّلنا من مكان ما وقفت",
+  "quizResumedBody": "سؤال {n} من {total}. إجاباتك اللي فاتت محفوظة.",
+  "@quizResumedBody": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "quizStartOver": "ابدأ من الأول",
+  "unfinishedQuizzes": "اختبارات مكمّلتهاش",
   "searchCourses": "دوّر على مادة",
   "seeDetails": "التفاصيل",
   "seeResult": "شوف النتيجة",
@@ -828,8 +868,8 @@
   "typeSlides": "سلايدات",
   "uploadAnother": "ارفع محاضرة تانية",
   "uploadBackgroundNote": "ممكن تكمل استخدام التطبيق وإحنا بنعالجها.",
-  "uploadDoneBody": "الملخص والأسئلة والكروت جاهزين.",
-  "uploadDoneTitle": "المحاضرة جاهزة!",
+  "uploadDoneBody": "بنعمل الملخص والأسئلة والكروت دلوقتي. صفحة المحاضرة بتوريك كل خطوة.",
+  "uploadDoneTitle": "المحاضرة اترفعت",
   "uploadFailedBody": "مقدرناش نعالج الملف. جرّب تاني.",
   "uploadFailedTitle": "الرفع فشل",
   "uploadLecture": "ارفع محاضرة",

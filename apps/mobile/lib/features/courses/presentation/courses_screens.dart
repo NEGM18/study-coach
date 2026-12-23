@@ -318,6 +318,13 @@ class _LecturesTab extends ConsumerWidget {
             icon: Icons.upload_rounded,
             onPressed: () => context.push('/upload?course=$courseId'),
           ),
+          const SizedBox(height: 10),
+          AppButton(
+            label: l10n.recordInApp,
+            kind: AppButtonKind.ghost,
+            icon: Icons.fiber_manual_record_rounded,
+            onPressed: () => context.push('/record?course=$courseId'),
+          ),
           const SizedBox(height: 12),
           ...lectures.when(
             loading: () => <Widget>[const LoadingView()],

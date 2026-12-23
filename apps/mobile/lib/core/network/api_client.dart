@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/network/api_exception.dart';
+import 'package:study_coach/core/network/reachability.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 export 'package:study_coach/core/network/api_exception.dart';
@@ -28,6 +29,7 @@ class ApiClient {
   new({
     required String apiBaseUrl,
     this.tokenGetter,
+    this.reachability,
     Dio? dio,
     HttpClientAdapter? httpClientAdapter,
   }) : _dio =
@@ -68,6 +70,9 @@ class ApiClient {
 
   final Dio _dio;
   final AccessTokenGetter? tokenGetter;
+
+  /// Told after each call whether the server could be reached.
+  final Reachability? reachability;
 
   String get baseUrl => _dio.options.baseUrl;
 
@@ -167,9 +172,16 @@ class ApiClient {
 
   Future<Response<T>> _guard<T>(Future<Response<T>> Function() request) async {
     try {
-      return await request();
+      final response = await request();
+      reachability?.report(isReachable: true);
+      return response;
     } on DioException catch (error) {
-      throw ApiException.fromDioException(error);
+      final exception = ApiException.fromDioException(error);
+      if (exception.kind != ApiErrorKind.cancelled) {
+        // An error answer still means the server is there.
+        reachability?.report(isReachable: !isConnectionProblem(exception));
+      }
+      throw exception;
     }
   }
 }
@@ -189,5 +201,9 @@ final accessTokenGetterProvider = Provider<AccessTokenGetter>((ref) {
 final apiClientProvider = Provider<ApiClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final tokenGetter = ref.watch(accessTokenGetterProvider);
-  return ApiClient(apiBaseUrl: config.apiBaseUrl, tokenGetter: tokenGetter);
+  return ApiClient(
+    apiBaseUrl: config.apiBaseUrl,
+    tokenGetter: tokenGetter,
+    reachability: ref.watch(reachabilityProvider),
+  );
 });

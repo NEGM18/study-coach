@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ml_core.schemas import Attempt, Chunk, LectureSummaryRow, StudyPlanItem, Topic, TopicMastery
+from ml_core.schemas import Attempt, Chunk, Flashcard, LectureSummaryRow, StudyPlanItem, Topic, TopicMastery
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "db" / "migrations"
 TABLE_FOR: dict[type, str] = {
@@ -14,6 +14,7 @@ TABLE_FOR: dict[type, str] = {
     TopicMastery: "topic_mastery",
     LectureSummaryRow: "lecture_summaries",
     StudyPlanItem: "study_plan_items",
+    Flashcard: "flashcards",
 }
 
 

@@ -62,6 +62,46 @@ void main() {
     expect(readiness['score'], 0.8);
   });
 
+  test("reads and makes a lecture's flashcards on the real API", () async {
+    final card = <String, Object?>{
+      'card_id': 3,
+      'position': 1,
+      'front': 'Which state can run next?',
+      'back': 'Ready.',
+      'chunk_id': 'c001',
+      'start_s': 12.5,
+    };
+    when(() => adapter.fetch(any(), any(), any()))
+        .thenAnswer((_) async => _jsonResponse(<Object?>[card]));
+    final api = build(DemoMode.off);
+
+    expect(await api.getLectureFlashcards(9), <Json>[card]);
+    expect(await api.makeLectureFlashcards(9), <Json>[card]);
+
+    final requests = verify(() => adapter.fetch(captureAny(), any(), any()))
+        .captured
+        .cast<RequestOptions>();
+    expect(
+      requests.map((r) => '${r.method} ${r.path}'),
+      everyElement(endsWith('/lectures/9/flashcards')),
+    );
+    expect(requests.map((r) => r.method), <String>['GET', 'POST']);
+    expect(requests.last.receiveTimeout, const Duration(seconds: 100));
+  });
+
+  test('making flashcards never answers with the sample deck', () async {
+    when(() => adapter.fetch(any(), any(), any())).thenThrow(
+      DioException.connectionError(
+        requestOptions: RequestOptions(),
+        reason: 'offline',
+      ),
+    );
+    final api = build(DemoMode.fallback);
+
+    await expectLater(api.makeLectureFlashcards(9), throwsA(anything));
+    expect(await api.getLectureFlashcards(9), isNotEmpty);
+  });
+
   test('reads the private audio link of a recorded lecture', () async {
     when(() => adapter.fetch(any(), any(), any())).thenAnswer(
       (_) async => _jsonResponse(<String, Object?>{

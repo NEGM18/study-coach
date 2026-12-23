@@ -17,6 +17,7 @@ RPC_ERRORS = {
     403: "Course membership required",
     404: "Question not found",
     409: "An attempt with this order already exists",
+    410: "Invite expired",
     422: "The selected answer or request data is invalid",
 }
 

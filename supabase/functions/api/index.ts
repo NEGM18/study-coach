@@ -20,6 +20,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
+import { cleanQuizResult, historyLimit, historySummary, InvalidQuizResult } from "./quiz_history.ts";
+import * as uploads from "./resumable_uploads.ts";
 import {
   buildWeek,
   type ChangeReason,
@@ -46,6 +48,7 @@ import {
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
 } from "./fair_use.ts";
+import { retryDecision, retryJobUpdate, retryResponse } from "./lecture_retry.ts";
 import {
   isMissingFunction,
   lectureForStudent,
@@ -196,13 +199,17 @@ async function courseInvite(uid: string, courseId: number): Promise<Json> {
   if (error?.code === "PT403") throw new HttpError(403, "Course membership required");
   const code = must({ data, error }) as Json | null;
   if (typeof code?.code !== "string") throw new HttpError(502, "Invalid response from backend");
-  return { course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}` };
+  // expires_at is null until migration 0023 is applied.
+  return {
+    course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}`, expires_at: code.expires_at ?? null,
+  };
 }
 
 async function inviteCourse(code: string): Promise<Json> {
   if (!INVITE_CODE.test(code)) throw new HttpError(422, "Invalid invite code");
   const { data, error } = await db.rpc("api_invite_course", { p_code: code });
   if (error?.code === "PT404") throw new HttpError(404, "Invite not found");
+  if (error?.code === "PT410") throw new HttpError(410, "Invite expired");
   return must({ data, error }) as Json;
 }
 
@@ -550,6 +557,14 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   const extension = UPLOAD_TYPES[sourceType][media];
   if (!extension) throw new HttpError(415, "Unsupported content type for this lecture source");
   const bytes = new Uint8Array(await req.arrayBuffer());
+  return await acceptLecture(req, uid, courseId, title, sourceType, media, extension, bytes);
+}
+
+/** Checks, stores and queues a lecture's bytes: from POST /lectures, or a finished resumable upload. */
+async function acceptLecture(
+  req: Request, uid: string, courseId: number, title: string, sourceType: string, media: string, extension: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<Json> {
   if (!bytes.length) throw new HttpError(422, "Lecture content is required");
   if (bytes.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
   // A classmate already uploaded this exact file: share their lecture, store and process nothing.
@@ -620,6 +635,103 @@ async function sharedUpload(shared: Json): Promise<Json> {
   const job = await latestJob(shared.lecture_id as number);
   console.log(`lecture ${shared.lecture_id}: shared with a classmate's upload, nothing processed again`);
   return sharedUploadResponse(shared, (job?.payload?.stage as string | undefined) ?? null);
+}
+
+// --- resumable uploads (resumable_uploads.ts): the app sends a lecture in parts and resumes after a drop.
+// Parts sit in the lecture bucket under uploads/<user>/; the upload_id is a signed ticket, so no table.
+
+const partStore: uploads.PartStore = {
+  async put(path, bytes, media) {
+    must(await db.storage.from(BUCKET).upload(path, bytes, { contentType: media, upsert: true }));
+  },
+  async list(folder) {
+    const rows = must(await db.storage.from(BUCKET).list(folder, { limit: 1000 })) as Array<
+      { name: string; id: string | null; metadata: { size?: number } | null }
+    >;
+    // Supabase lists a sub-folder with a null id.
+    return rows.map((f) => ({ name: f.name, size: f.id === null ? null : Number(f.metadata?.size ?? 0) }));
+  },
+  async get(path) {
+    const { data, error } = await db.storage.from(BUCKET).download(path);
+    if (error || !data) {
+      console.error(error);
+      throw new HttpError(503, "Backend temporarily unavailable");
+    }
+    return new Uint8Array(await data.arrayBuffer());
+  },
+  async remove(paths) {
+    must(await db.storage.from(BUCKET).remove(paths));
+  },
+};
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+function lectureTitle(url: URL): string {
+  const title = (url.searchParams.get("title") ?? "").trim();
+  if (!title || title.length > 200) throw new HttpError(422, "Lecture title is required");
+  return title;
+}
+
+/** `POST /lectures/uploads`: checks the lecture like POST /lectures would, before any byte is sent. */
+async function startUpload(req: Request, uid: string, url: URL): Promise<Json> {
+  const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
+  lectureTitle(url);
+  const sourceType = url.searchParams.get("source_type") ?? "";
+  if (!(sourceType in UPLOAD_TYPES)) throw new HttpError(422, "Invalid source_type");
+  await requireMember(uid, courseId);
+  const media = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const extension = UPLOAD_TYPES[sourceType][media];
+  if (!extension) throw new HttpError(415, "Unsupported content type for this lecture source");
+  const size = positiveInt(url.searchParams.get("size"), "size");
+  if (size > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
+  // Fair use: refuse before any byte is sent when the limit is already reached (estimated from the
+  // size). Nothing is recorded here; the real charge comes at complete, like POST /lectures.
+  for (const c of uploadCharges(FAIR_USE_CONFIG, sourceType, null, size)) await fairUse.check(uid, c.metric, c.amount);
+  try {
+    await uploads.sweepExpired(partStore, uid, nowSeconds());
+  } catch (error) {
+    console.error("sweeping old uploads failed", error); // never block a new upload on cleanup
+  }
+  const ticket = uploads.newTicket(
+    { uid, course_id: courseId, source_type: sourceType, media, extension, size },
+    nowSeconds(),
+  );
+  return { upload_id: await uploads.signTicket(ticket, SERVICE_KEY), ...(await uploads.uploadState(partStore, ticket)) };
+}
+
+async function uploadTicket(uid: string, token: string): Promise<uploads.UploadTicket> {
+  return await uploads.readTicket(token, SERVICE_KEY, uid, nowSeconds());
+}
+
+/** `PUT /lectures/uploads/{id}/parts/{n}`: one part; sending it again replaces it. */
+async function putUploadPart(req: Request, uid: string, token: string, index: number): Promise<Json> {
+  const ticket = await uploadTicket(uid, token);
+  uploads.partLength(ticket, index); // 422 before reading the body
+  await uploads.putPart(partStore, ticket, index, new Uint8Array(await req.arrayBuffer()));
+  return { part: index, stored: true };
+}
+
+/** `POST /lectures/uploads/{id}/complete`: joins the parts and queues the lecture like POST /lectures. */
+async function completeUpload(req: Request, uid: string, token: string, url: URL): Promise<Json> {
+  const ticket = await uploadTicket(uid, token);
+  const title = lectureTitle(url);
+  await requireMember(uid, ticket.course_id);
+  const earlier = await uploads.completedLecture(partStore, ticket);
+  if (earlier !== null) {
+    // The first complete went through but its answer was lost on the way back. It was charged
+    // then; this returns its lecture without running acceptLecture, so nothing is charged again.
+    return newUploadResponse({ lecture_id: earlier, status: "pending", title });
+  }
+  const bytes = await uploads.joinParts(partStore, ticket);
+  const result = await acceptLecture(
+    req, uid, ticket.course_id, title, ticket.source_type, ticket.media, ticket.extension, bytes,
+  );
+  try {
+    await uploads.markCompleted(partStore, ticket, result.lecture_id as number);
+  } catch (error) {
+    console.error("clearing upload parts failed", error); // the expiry sweep removes them later
+  }
+  return result;
 }
 
 // Processing runs in stages, saved in jobs.payload so any invocation can resume it:
@@ -1492,6 +1604,30 @@ async function watchWorkerJob(job: Job, auth: string): Promise<void> {
   if (data?.length) await workerRun(job.job_id, WORKER_HEALTH_MS);
 }
 
+/** "Try again" on a failed lecture: the same file goes through every stage again (lecture_retry.ts). */
+async function retryLecture(uid: string, lectureId: number, auth: string): Promise<Response> {
+  const lecture = await visibleLecture(uid, lectureId);
+  const job = await latestJob(lectureId);
+  const decision = retryDecision(String(lecture.status ?? ""), job?.payload);
+  if (!decision.ok) {
+    const detail = decision.reason === "retry_limit"
+      ? "This lecture was tried too many times; upload a clearer file"
+      : "Only a lecture whose processing failed can be tried again";
+    return json({ detail, reason: decision.reason }, decision.status);
+  }
+  if (!job) throw new HttpError(409, "This lecture has no processing job");
+  const route = workerConfigured() ? "worker" : "gemini";
+  const { data } = await db.from("jobs").update(retryJobUpdate(job.payload, route, decision.retries, now()))
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  // Someone else's retry won the race: theirs is already running, so this one only reports it.
+  if (data?.length) {
+    await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(route === "worker" ? handToWorker(lectureId, auth) : runJob(lectureId, auth));
+  }
+  return json(retryResponse(lectureId, decision.retries), 202);
+}
+
 /** Moves a worker job to this function's Gemini processing. Status "running" keeps the worker's poll loop off it. */
 async function switchToGemini(job: Job, reason: string): Promise<boolean> {
   const payload = {
@@ -2022,14 +2158,24 @@ async function studyStats(uid: string, today: string): Promise<Json> {
   };
 }
 
+/** The student's own row; university and faculty read as "" until migration 0024 is applied. */
+async function profileRow(uid: string): Promise<Json | null> {
+  const full = await db.from("users").select("display_name,locale,daily_minutes,university,faculty")
+    .eq("user_id", uid).limit(1);
+  if (full.error?.code !== "42703") return (must(full) as Json[])[0] ?? null;
+  const old = await db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1);
+  const row = (must(old) as Json[])[0];
+  return row ? { ...row, university: "", faculty: "" } : null;
+}
+
 async function profile(uid: string): Promise<Json> {
   const today = studyToday();
   const [users, exams, stats] = await Promise.all([
-    db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1),
+    profileRow(uid),
     examDates(uid, today),
     studyStats(uid, today),
   ]);
-  const user = (must(users) as Json[])[0] ?? { display_name: "", locale: "ar", daily_minutes: 60 };
+  const user = users ?? { display_name: "", locale: "ar", daily_minutes: 60, university: "", faculty: "" };
   return { user_id: uid, ...user, time_zone: STUDY_TIME_ZONE, today, ...stats, exam_dates: exams };
 }
 
@@ -2084,6 +2230,126 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
       .eq("source_key", key.source_key).eq("studied_on", today).select("session_id"),
   );
   return { studied_on: today, ...(await studyStats(uid, today)) };
+}
+
+// ------------------------------------------------------------------ topic detail
+
+import { historyChange, HISTORY_POINTS, pickQuotes, type QuoteChunk, quoteRow, trimHistory } from "./topic_detail.ts";
+
+const QUOTE_CANDIDATES = 200;
+
+/** `GET /courses/{cid}/topics/{tid}`: one topic's mastery history, tries and lecture quotes. */
+async function topicDetail(uid: string, courseId: number, topicId: number): Promise<Json> {
+  await requireMember(uid, courseId);
+  const topics = must(
+    await db.from("course_topics").select("topic_id,course_id,name,description").eq("topic_id", topicId)
+      .eq("course_id", courseId).limit(1),
+  ) as Json[];
+  if (!topics.length) throw new HttpError(404, "Topic not found");
+  const current = must(
+    await db.from("topic_mastery").select("mastery,updated_at").eq("user_id", uid).eq("topic_id", topicId).limit(1),
+  ) as Json[];
+  const history = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at", { ascending: false }).limit(HISTORY_POINTS * 10),
+  ) as { mastery: number; recorded_at: string }[];
+  const first = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at").limit(1),
+  ) as { mastery: number; recorded_at: string }[];
+  const tries = must(
+    await db.from("quiz_attempts").select("is_correct").eq("user_id", uid).eq("topic_id", topicId),
+  ) as Json[];
+  return {
+    ...topics[0],
+    mastery: current[0]?.mastery ?? null,
+    mastery_updated_at: current[0]?.updated_at ?? null,
+    history: trimHistory(history),
+    change: historyChange([...first, ...history]),
+    attempts: tries.length,
+    correct: tries.filter((t) => t.is_correct === true).length,
+    quotes: await topicQuotes(courseId, topicId),
+  };
+}
+
+/** A few lecture excerpts Model C tagged with the topic, from the course's finished lectures. */
+async function topicQuotes(courseId: number, topicId: number): Promise<Json[]> {
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,topic_confidence,start_s,slide_no")
+      .eq("course_id", courseId).eq("topic_id", topicId).limit(QUOTE_CANDIDATES),
+  ) as unknown as QuoteChunk[];
+  if (!chunks.length) return [];
+  const lectures = must(
+    await db.from("lectures").select("lecture_id,title").eq("status", "done")
+      .in("lecture_id", [...new Set(chunks.map((c) => c.lecture_id))]),
+  ) as Json[];
+  const titles = new Map(lectures.map((l) => [l.lecture_id as number, String(l.title ?? "")]));
+  return pickQuotes(chunks.filter((c) => titles.has(c.lecture_id)))
+    .map((c) => quoteRow(c, titles.get(c.lecture_id) ?? ""));
+}
+
+// ------------------------------------------------------------------ account deletion
+
+import { type AccountStore, deleteAccount, InvalidDeleteRequest, parseDeleteRequest } from "./account.ts";
+
+const accountStore: AccountStore = {
+  async uploadedLectures(uid) {
+    const uploads = must(await db.from("lecture_uploads").select("lecture_id").eq("user_id", uid)) as Json[];
+    const ids = uploads.map((u) => u.lecture_id as number);
+    const fields = "lecture_id,course_id,storage_path";
+    const byUploader = must(await db.from("lectures").select(fields).eq("uploaded_by", uid)) as Json[];
+    const byUpload = ids.length ? must(await db.from("lectures").select(fields).in("lecture_id", ids)) as Json[] : [];
+    return [...byUploader, ...byUpload].map((l) => ({
+      lecture_id: l.lecture_id as number,
+      course_id: l.course_id as number,
+      storage_path: (l.storage_path as string | null) ?? null,
+    }));
+  },
+  async sharedCourses(uid, courseIds) {
+    if (!courseIds.length) return new Set();
+    const others = must(
+      await db.from("course_members").select("course_id").in("course_id", courseIds).neq("user_id", uid),
+    ) as Json[];
+    return new Set(others.map((r) => r.course_id as number));
+  },
+  async deleteLectures(lectureIds) {
+    must(await db.from("lectures").delete().in("lecture_id", lectureIds));
+  },
+  async removeFiles(paths) {
+    const { error } = await db.storage.from(BUCKET).remove(paths);
+    if (error) {
+      console.error("account deletion: files not removed:", error);
+      throw error;
+    }
+  },
+  async ownFiles(uid) {
+    const prefix = `uploads/${uid}`;
+    const { data } = await db.storage.from(BUCKET).list(prefix, { limit: 1000 });
+    return (data ?? []).map((f) => `${prefix}/${f.name}`);
+  },
+  async deleteAuthUser(uid) {
+    const { error } = await db.auth.admin.deleteUser(uid);
+    if (error) throw error;
+  },
+};
+
+/** `DELETE /me` with `{ "confirm": "DELETE" }`: removes the student's account and what is theirs alone. */
+async function deleteMe(uid: string, body: Json): Promise<Json> {
+  try {
+    parseDeleteRequest(body);
+  } catch (error) {
+    if (error instanceof InvalidDeleteRequest) throw new HttpError(422, error.message);
+    throw error;
+  }
+  try {
+    const result = await deleteAccount(accountStore, uid);
+    console.log(`account deleted: ${result.deleted_lectures} own lectures, ${result.kept_shared_lectures} kept for classes`);
+    return { ...result };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error("account deletion failed:", error);
+    throw new HttpError(503, "Could not delete the account right now");
+  }
 }
 
 // ------------------------------------------------------------------ flashcard reviews
@@ -2369,6 +2635,44 @@ async function optionalJsonBody(req: Request): Promise<unknown> {
   }
 }
 
+// ------------------------------------------------------------------ quiz history
+
+function checkedQuiz<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidQuizResult) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+/** Saves a finished quiz once per source_key; answers with the new history totals. */
+async function saveQuizResult(uid: string, body: Json): Promise<Json> {
+  const row = checkedQuiz(() => cleanQuizResult(body));
+  await requireMember(uid, row.course_id);
+  must(
+    await db.from("quiz_results").upsert({ user_id: uid, ...row }, { onConflict: "user_id,source_key", ignoreDuplicates: true })
+      .select("result_id"),
+  );
+  return await quizHistory(uid, null, 1);
+}
+
+/** The summary ("14 quizzes · 71% correct") and the newest finished quizzes, optionally for one course. */
+async function quizHistory(uid: string, courseId: number | null, limit: number): Promise<Json> {
+  if (courseId !== null) await requireMember(uid, courseId);
+  const totals = await db.rpc("api_quiz_totals", { p_user_id: uid, p_course_id: courseId });
+  if (totals.error) {
+    console.error(totals.error);
+    throw new HttpError(503, "Backend temporarily unavailable");
+  }
+  let query = db.from("quiz_results")
+    .select("result_id,course_id,lecture_id,title,question_count,correct_count,elapsed_s,finished_at")
+    .eq("user_id", uid);
+  if (courseId !== null) query = query.eq("course_id", courseId);
+  const items = must(await query.order("finished_at", { ascending: false }).limit(limit)) as Json[];
+  return historySummary((totals.data as Json[] | null)?.[0], items);
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -2407,6 +2711,9 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/invites\/([^/]+)\/join$/)) && method === "POST") {
     return json(await joinByInvite(uid, m[1]));
   }
+  if ((m = path.match(/^\/courses\/(\d+)\/topics\/(\d+)$/)) && method === "GET") {
+    return json(await topicDetail(uid, positiveInt(m[1], "course_id"), positiveInt(m[2], "topic_id")));
+  }
   if ((m = path.match(/^\/courses\/(\d+)\/topics$/)) && method === "GET") {
     const courseId = positiveInt(m[1], "course_id");
     await requireMember(uid, courseId);
@@ -2432,6 +2739,20 @@ async function route(req: Request): Promise<Response> {
     )));
   }
   if (path === "/lectures" && method === "POST") return json(await uploadLecture(req, uid, url), 202);
+  if (path === "/lectures/uploads" && method === "POST") return json(await startUpload(req, uid, url), 201);
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/))) {
+    if (method === "GET") return json(await uploads.uploadState(partStore, await uploadTicket(uid, m[1])));
+    if (method === "DELETE") {
+      await uploads.removeUpload(partStore, await uploadTicket(uid, m[1]));
+      return new Response(null, { status: 204, headers: cors });
+    }
+  }
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/parts\/(\d+)$/)) && method === "PUT") {
+    return json(await putUploadPart(req, uid, m[1], Number(m[2])));
+  }
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/complete$/)) && method === "POST") {
+    return json(await completeUpload(req, uid, m[1], url), 202);
+  }
   if ((m = path.match(/^\/lectures\/(\d+)$/)) && method === "GET") {
     const lecture = lectureForStudent(await visibleLecture(uid, positiveInt(m[1], "lecture_id")), uid);
     return json(await withProgress(lecture, req.headers.get("Authorization") ?? ""));
@@ -2441,6 +2762,9 @@ async function route(req: Request): Promise<Response> {
     // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
     EdgeRuntime.waitUntil(runJob(lecture.lecture_id as number, req.headers.get("Authorization") ?? ""));
     return json({ lecture_id: lecture.lecture_id, accepted: true }, 202);
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/retry$/)) && method === "POST") {
+    return await retryLecture(uid, positiveInt(m[1], "lecture_id"), req.headers.get("Authorization") ?? "");
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/chunks$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
@@ -2501,6 +2825,12 @@ async function route(req: Request): Promise<Response> {
   }
   if (path === "/quiz-questions" && method === "GET") return json(await quizQuestions(uid, url.searchParams));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
+  if (path === "/quiz-results" && method === "POST") return json(await saveQuizResult(uid, await jsonBody(req)), 201);
+  if (path === "/quiz-results" && method === "GET") {
+    const rawCourse = url.searchParams.get("course_id");
+    const courseId = rawCourse === null ? null : positiveInt(rawCourse, "course_id");
+    return json(await quizHistory(uid, courseId, checkedQuiz(() => historyLimit(url.searchParams.get("limit")))));
+  }
   if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
     const questionId = positiveInt(m[1], "question_id");
     const body = await req.json().catch(() => ({}));
@@ -2534,6 +2864,7 @@ async function route(req: Request): Promise<Response> {
   }
   if (path === "/me" && method === "GET") return json(await profile(uid));
   if (path === "/me" && method === "PATCH") return json(await updateProfile(uid, await jsonBody(req)));
+  if (path === "/me" && method === "DELETE") return json(await deleteMe(uid, await jsonBody(req)));
   if (path === "/exam-dates" && method === "GET") return json(await examDates(uid, studyToday()));
   if ((m = path.match(/^\/exam-dates\/(\d+)$/)) && method === "PUT") {
     return json(await setExamDate(uid, positiveInt(m[1], "course_id"), await jsonBody(req)));
@@ -2558,6 +2889,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof HttpError) return json({ detail: error.message }, error.status);
     if (error instanceof UsageLimitError) return json({ detail: error.message, ...error.body }, error.status);
+    if (error instanceof uploads.UploadError) return json({ detail: error.message }, error.status);
     console.error(error);
     return json({ detail: "Internal error" }, 500);
   }

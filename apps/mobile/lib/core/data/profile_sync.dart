@@ -1,7 +1,9 @@
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:study_coach/core/data/quiz_history.dart';
 import 'package:study_coach/core/data/student_profile.dart';
+import 'package:study_coach/core/data/student_school.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
@@ -41,12 +43,31 @@ class ProfileSync {
       }
       final profile = StudentProfile.fromJson(json);
       _session.applyProfile(profile);
+      _ref
+          .read(studentSchoolProvider.notifier)
+          .apply(university: profile.university, faculty: profile.faculty);
       final localName = _ref.read(sessionProvider).userName.trim();
       if (profile.displayName.isEmpty && localName.isNotEmpty) {
         await _api.updateProfile(<String, Object?>{'display_name': localName});
       }
     } on Object catch (error) {
       _warn('Could not load the profile: $error');
+    }
+  }
+
+  /// Replaces the quiz history with the server's, so it survives a restart
+  /// and another phone. Failures are logged; the screens keep local data.
+  Future<void> loadQuizHistory() async {
+    if (!_hasAccount) {
+      return;
+    }
+    try {
+      final history = QuizHistory.fromJson(await _api.getQuizResults());
+      if (history != null) {
+        _session.applyQuizHistory(history.records, history.totals);
+      }
+    } on Object catch (error) {
+      _warn('Could not load the quiz history: $error');
     }
   }
 
@@ -108,6 +129,26 @@ class ProfileSync {
     }, undo: () => _session.setUserName(before));
   }
 
+  /// Saves the student's university and faculty; false (and the old values
+  /// back) on failure.
+  Future<bool> setSchool({
+    required String university,
+    required String faculty,
+  }) async {
+    String clean(String text) => text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final school = _ref.read(studentSchoolProvider.notifier);
+    final before = _ref.read(studentSchoolProvider);
+    school.apply(university: clean(university), faculty: clean(faculty));
+    return await _saveProfile(
+      <String, Object?>{
+        'university': clean(university),
+        'faculty': clean(faculty),
+      },
+      undo: () =>
+          school.apply(university: before.university, faculty: before.faculty),
+    );
+  }
+
   /// Checks or unchecks a plan task. A checked task counts today toward the
   /// streak with its minutes; unchecking it takes that back.
   Future<void> toggleTask(int courseId, PlanItem item) async {
@@ -146,16 +187,37 @@ class ProfileSync {
     final scope = lectureId == null
         ? 'course-${record.courseId}'
         : 'lecture-$lectureId';
+    final sourceKey = '$scope-${record.finishedAt.millisecondsSinceEpoch}';
     try {
       final json = await _api.addStudySession(
         source: 'quiz',
-        sourceKey: '$scope-${record.finishedAt.millisecondsSinceEpoch}',
+        sourceKey: sourceKey,
         courseId: record.courseId,
         minutes: quizMinutes(elapsed),
       );
       _applyStats(json);
     } on Object catch (error) {
       _warn('Could not save the finished quiz: $error');
+    }
+    if (record.total <= 0) {
+      return;
+    }
+    try {
+      final json = await _api.addQuizResult(
+        courseId: record.courseId,
+        lectureId: lectureId,
+        title: record.title,
+        questionCount: record.total,
+        correctCount: record.correct,
+        elapsedSeconds: elapsed.inSeconds.clamp(0, 86400),
+        sourceKey: sourceKey,
+      );
+      final history = QuizHistory.fromJson(json);
+      if (history != null) {
+        _session.applyQuizTotals(history.totals);
+      }
+    } on Object catch (error) {
+      _warn('Could not save the quiz to the history: $error');
     }
   }
 

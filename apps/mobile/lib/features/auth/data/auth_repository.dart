@@ -24,6 +24,9 @@ abstract interface class AuthRepository {
 
   Future<void> sendPasswordReset(String email);
 
+  /// Sends the sign-up confirmation email again.
+  Future<void> resendConfirmation(String email);
+
   Future<void> signOut();
 }
 
@@ -85,6 +88,10 @@ class SupabaseAuthRepository implements AuthRepository {
   @override
   Future<void> sendPasswordReset(String email) =>
       _guard(() => _auth.resetPasswordForEmail(email.trim()));
+
+  @override
+  Future<void> resendConfirmation(String email) =>
+      _guard(() => _auth.resend(type: sb.OtpType.signup, email: email.trim()));
 
   @override
   Future<void> signOut() => _guard(_auth.signOut);
@@ -168,6 +175,9 @@ class DeviceAuthRepository implements AuthRepository {
 
   @override
   Future<void> sendPasswordReset(String email) async {}
+
+  @override
+  Future<void> resendConfirmation(String email) async {}
 
   @override
   Future<void> signOut() async => _user = null;

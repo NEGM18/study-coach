@@ -50,7 +50,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts supabase/functions/api/shared_lectures.ts supabase/functions/api/quiz_selection.ts supabase/functions/api/notifications.ts supabase/functions/api/plan_week.ts
+      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts supabase/functions/api/shared_lectures.ts supabase/functions/api/quiz_selection.ts supabase/functions/api/notifications.ts supabase/functions/api/plan_week.ts supabase/functions/api/lecture_retry.ts supabase/functions/api/resumable_uploads.ts
       - run: deno test --allow-net supabase/functions/api/
 
   mobile:
@@ -71,6 +71,10 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze --fatal-infos
       - run: flutter test
+      # Deliverable 8: the whole student journey, sign-up to updated plan,
+      # through the real app and API client (test/e2e/).
+      - name: Student journey (end to end)
+        run: flutter test test/e2e --reporter expanded
 
   # Compiles the Android side (Kotlin service for screen-off lecture
   # recording, manifest), which flutter test does not touch.

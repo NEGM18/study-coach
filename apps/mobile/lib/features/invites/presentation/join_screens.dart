@@ -13,6 +13,10 @@ import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/presentation/auth_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
+/// Whether an error means the invite link ran out (links work 7 days).
+bool isInviteExpired(Object error) =>
+    error is ApiException && error.statusCode == 410;
+
 /// Whether an error means the invite code itself is wrong or gone.
 bool isInviteNotFound(Object error) =>
     error is ApiException &&
@@ -164,7 +168,11 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
       setState(() => _isJoining = false);
       showAppSnack(
         context,
-        isInviteNotFound(error) ? l10n.joinInviteNotFound : l10n.joinFailed,
+        isInviteExpired(error)
+            ? l10n.joinInviteExpiredBody
+            : isInviteNotFound(error)
+            ? l10n.joinInviteNotFound
+            : l10n.joinFailed,
       );
     }
   }
@@ -190,7 +198,9 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
                       .watch(invitePreviewProvider(code))
                       .when(
                         loading: () => const LoadingView(),
-                        error: (error, _) => isInviteNotFound(error)
+                        error: (error, _) => isInviteExpired(error)
+                            ? const _InviteNotFound(isExpired: true)
+                            : isInviteNotFound(error)
                             ? const _InviteNotFound()
                             : ErrorView(
                                 onRetry: () =>
@@ -226,6 +236,11 @@ class _InviteCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final course = preview.course;
     final name = course.displayName(isArabic: isArabicContext(context));
+    final students = preview.studentCount;
+    final lectures = preview.lectureCount;
+    final classSize = students == null || lectures == null
+        ? null
+        : '${l10n.inviteStudents(students)} · ${l10n.inviteLectures(lectures)}';
     return ListView(
       padding: const EdgeInsetsDirectional.all(20),
       children: <Widget>[
@@ -255,6 +270,16 @@ class _InviteCard extends StatelessWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
+              if (classSize != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  classSize,
+                  key: const ValueKey<String>('invite-class-size'),
+                  style: textTheme.labelLarge?.copyWith(
+                    color: AppColors.accent,
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Text(
                 course.isMember ? l10n.joinAlreadyMember : l10n.joinInviteBody,
@@ -286,15 +311,18 @@ class _InviteCard extends StatelessWidget {
 }
 
 class _InviteNotFound extends StatelessWidget {
-  const new();
+  const new({this.isExpired = false});
+
+  /// The link worked once and ran out, rather than never existing.
+  final bool isExpired;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return EmptyState(
-      icon: Icons.link_off_rounded,
-      title: l10n.errorTitle,
-      body: l10n.joinInviteNotFound,
+      icon: isExpired ? Icons.timer_off_rounded : Icons.link_off_rounded,
+      title: isExpired ? l10n.joinInviteExpiredTitle : l10n.errorTitle,
+      body: isExpired ? l10n.joinInviteExpiredBody : l10n.joinInviteNotFound,
       action: AppButton(
         label: l10n.joinEnterCode,
         icon: Icons.vpn_key_rounded,

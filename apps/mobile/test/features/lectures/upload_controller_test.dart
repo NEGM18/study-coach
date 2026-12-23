@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_coach/core/network/api_client.dart';
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
 import 'package:study_coach/features/lectures/data/lecture_uploader.dart';
 import 'package:study_coach/features/lectures/domain/upload_outcome.dart';
@@ -119,6 +120,26 @@ void main() {
     api.startError = apiError(415);
     await startUpload();
     expect(task()!.phase, UploadPhase.failed);
+    expect(store.task, isNull);
+  });
+
+  test('a fair-use limit stops the upload and says which one', () async {
+    api.startError = const ApiException(
+      kind: ApiErrorKind.badResponse,
+      message: 'limit',
+      statusCode: 429,
+      data: <String, Object?>{
+        'code': 'usage_limit_reached',
+        'metric': 'lecture_minutes',
+        'used': 300,
+        'limit': 300,
+      },
+    );
+    await startUpload();
+    expect(task()!.phase, UploadPhase.limited);
+    expect(task()!.limit!.metric, 'lecture_minutes');
+    // Not retried like a busy server's 429.
+    expect(api.calls, <String>['start']);
     expect(store.task, isNull);
   });
 

@@ -11,6 +11,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/core/widgets/usage_limit_notice.dart';
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
 import 'package:study_coach/features/lectures/domain/lecture_recording.dart';
 import 'package:study_coach/features/lectures/domain/upload_outcome.dart';
@@ -254,6 +255,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                 },
               ),
               UploadPhase.done => _buildDone(context, task!),
+              UploadPhase.limited => _buildLimited(context, task!),
               UploadPhase.failed => EmptyState(
                 icon: Icons.cloud_off_rounded,
                 title: l10n.uploadFailedTitle,
@@ -426,6 +428,25 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           label: l10n.uploadLectureCta,
           icon: Icons.upload_rounded,
           onPressed: canUpload ? () => _upload(courseId) : null,
+        ),
+      ],
+    );
+  }
+
+  /// A fair-use limit stopped the upload: say which one and when it resets.
+  Widget _buildLimited(BuildContext context, UploadTask task) {
+    final l10n = AppLocalizations.of(context);
+    final limit = task.limit;
+    return ListView(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 24),
+      children: <Widget>[
+        if (limit != null) UsageLimitNotice(limit: limit),
+        const SizedBox(height: 16),
+        AppButton(
+          label: l10n.usageLimitBack,
+          icon: Icons.arrow_back_rounded,
+          isExpanded: false,
+          onPressed: ref.read(uploadControllerProvider.notifier).dismiss,
         ),
       ],
     );

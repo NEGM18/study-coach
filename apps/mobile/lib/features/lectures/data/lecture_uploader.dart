@@ -106,6 +106,12 @@ class UploadCancelled implements Exception {
   const new();
 }
 
+/// A fair-use limit stopped the upload (the server's 429 with its limit).
+class UploadLimited implements Exception {
+  const new(this.limit);
+  final UsageLimit limit;
+}
+
 /// The server refused the file; trying again won't help.
 class UploadRefused implements Exception {
   const new(this.statusCode, this.message);
@@ -286,8 +292,14 @@ class LectureUploader {
 Exception classifyUploadError(Object error) {
   if (error is UploadCancelled ||
       error is UploadInterrupted ||
+      error is UploadLimited ||
       error is UploadRefused) {
     return error as Exception;
+  }
+  // Checked before the 429 retry below: a reached limit doesn't pass by itself.
+  final limit = UsageLimit.of(error);
+  if (limit != null) {
+    return UploadLimited(limit);
   }
   if (error is TimeoutException || error is SocketException) {
     return UploadInterrupted(error);

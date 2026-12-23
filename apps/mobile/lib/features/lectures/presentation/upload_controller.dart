@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/network/api_exception.dart' show UsageLimit;
 import 'package:study_coach/core/network/study_coach_api.dart' show Json;
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
 import 'package:study_coach/features/lectures/data/lecture_uploader.dart';
@@ -176,6 +177,8 @@ class UploadController extends Notifier<UploadTask?> {
       _waitAndRetry(error);
     } on UploadCancelled {
       // cancel() already updated the state.
+    } on UploadLimited catch (error) {
+      _fail(limit: error.limit);
     } on UploadRefused catch (error) {
       developer.log('Upload refused: $error', name: 'upload');
       _fail();
@@ -272,12 +275,15 @@ class UploadController extends Notifier<UploadTask?> {
     _retryTimer = Timer(retryDelay(retries), () => unawaited(_run()));
   }
 
-  void _fail() {
+  void _fail({UsageLimit? limit}) {
     final task = state;
     if (task == null || task.phase == UploadPhase.cancelled) {
       return;
     }
-    state = task.copyWith(phase: UploadPhase.failed);
+    state = task.copyWith(
+      phase: limit == null ? UploadPhase.failed : UploadPhase.limited,
+      limit: limit,
+    );
     // A recording stays on the phone so the student can send it again.
     unawaited(_forget(task, keepRecording: true));
   }

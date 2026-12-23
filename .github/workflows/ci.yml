@@ -25,6 +25,24 @@ jobs:
       - uses: astral-sh/setup-uv@v3
       - run: uv run --locked --python 3.12 --extra api --extra dev python -m pytest -q services/api/tests
 
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: db/tests/run.sh
+
   edge-function:
     runs-on: ubuntu-latest
     steps:
@@ -32,7 +50,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts
+      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts supabase/functions/api/shared_lectures.ts
       - run: deno test --allow-net supabase/functions/api/
 
   mobile:

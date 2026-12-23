@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:study_coach/core/data/student_profile.dart';
 
 /// One finished quiz, kept for the history list and stats.
 class QuizRecord {
@@ -17,11 +18,14 @@ class QuizRecord {
   final DateTime finishedAt;
 }
 
-/// Device-side state for the review build: who is signed in, setup answers,
-/// checked plan tasks and quiz history. Kept in memory for the app session.
+/// Device-side state: who is signed in, setup answers, checked plan tasks
+/// and quiz history, kept in memory for the app session.
 ///
-/// The API has no endpoints for profile, exam dates or notifications yet, so
-/// the seeded values below are SIMULATED sample data (see README, Demo mode).
+/// For a signed-in account the name, daily minutes, exam dates, streak and
+/// weekly minutes come from the server (`GET /me`, see ProfileSync) and every
+/// change is saved there. The seeded values in [SessionState.initial] are
+/// SIMULATED sample data, shown only before sign-in and in demo mode (see
+/// README, Demo mode). Notification switches are still device-only.
 class SessionState {
   const new({
     required this.isOnboarded,
@@ -37,6 +41,8 @@ class SessionState {
     required this.weeklyMinutes,
     required this.unreadNotifications,
     required this.notificationPrefs,
+    this.hasStudiedToday = false,
+    this.hasServerAccount = false,
   });
 
   factory initial() {
@@ -90,6 +96,14 @@ class SessionState {
   final Map<int, DateTime> examDates;
   final int dailyMinutes;
   final int streakDays;
+
+  /// Whether today already counts toward [streakDays].
+  final bool hasStudiedToday;
+
+  /// Whether a real (Supabase) account is signed in, so the profile, exam
+  /// dates and streak are saved on the server. False for local and demo
+  /// sign-ins, which keep everything on the phone.
+  final bool hasServerAccount;
   final Set<String> doneTaskKeys;
   final List<QuizRecord> quizHistory;
   final List<int> weeklyMinutes;
@@ -141,8 +155,12 @@ class SessionState {
     Set<int>? selectedCourseIds,
     Map<int, DateTime>? examDates,
     int? dailyMinutes,
+    int? streakDays,
+    bool? hasStudiedToday,
     Set<String>? doneTaskKeys,
     List<QuizRecord>? quizHistory,
+    List<int>? weeklyMinutes,
+    bool? hasServerAccount,
     int? unreadNotifications,
     Map<String, bool>? notificationPrefs,
   }) {
@@ -154,10 +172,12 @@ class SessionState {
       selectedCourseIds: selectedCourseIds ?? this.selectedCourseIds,
       examDates: examDates ?? this.examDates,
       dailyMinutes: dailyMinutes ?? this.dailyMinutes,
-      streakDays: streakDays,
+      streakDays: streakDays ?? this.streakDays,
+      hasStudiedToday: hasStudiedToday ?? this.hasStudiedToday,
+      hasServerAccount: hasServerAccount ?? this.hasServerAccount,
       doneTaskKeys: doneTaskKeys ?? this.doneTaskKeys,
       quizHistory: quizHistory ?? this.quizHistory,
-      weeklyMinutes: weeklyMinutes,
+      weeklyMinutes: weeklyMinutes ?? this.weeklyMinutes,
       unreadNotifications: unreadNotifications ?? this.unreadNotifications,
       notificationPrefs: notificationPrefs ?? this.notificationPrefs,
     );
@@ -169,7 +189,8 @@ class SessionController extends Notifier<SessionState> {
   SessionState build() => SessionState.initial();
 
   /// A real account starts empty: no sample courses, quizzes, streak or
-  /// exam dates. Login then restores the joined courses from the server.
+  /// exam dates. Login then restores the joined courses and the profile
+  /// (name, exam dates, streak) from the server.
   void startAccount({required String name, required String email}) {
     state = SessionState(
       isOnboarded: true,
@@ -179,12 +200,13 @@ class SessionController extends Notifier<SessionState> {
       selectedCourseIds: const <int>{},
       examDates: <int, DateTime>{},
       dailyMinutes: 60,
-      streakDays: 1,
+      streakDays: 0,
       doneTaskKeys: const <String>{},
       quizHistory: const <QuizRecord>[],
       weeklyMinutes: List<int>.filled(7, 0),
       unreadNotifications: 0,
       notificationPrefs: state.notificationPrefs,
+      hasServerAccount: true,
     );
   }
 
@@ -193,11 +215,13 @@ class SessionController extends Notifier<SessionState> {
   void signIn({String? name, String? email}) => state = state.copyWith(
     isSignedIn: true,
     isOnboarded: true,
+    hasServerAccount: false,
     userName: name != null && name.trim().isNotEmpty ? name.trim() : null,
     email: email != null && email.trim().isNotEmpty ? email.trim() : null,
   );
 
-  void signOut() => state = state.copyWith(isSignedIn: false);
+  void signOut() =>
+      state = state.copyWith(isSignedIn: false, hasServerAccount: false);
 
   void setSelectedCourses(Set<int> courseIds) =>
       state = state.copyWith(selectedCourseIds: courseIds);
@@ -214,8 +238,36 @@ class SessionController extends Notifier<SessionState> {
     examDates: <int, DateTime>{...state.examDates, courseId: date},
   );
 
+  void clearExamDate(int courseId) => state = state.copyWith(
+    examDates: <int, DateTime>{...state.examDates}..remove(courseId),
+  );
+
   void setDailyMinutes(int minutes) =>
       state = state.copyWith(dailyMinutes: minutes);
+
+  void setUserName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isNotEmpty) {
+      state = state.copyWith(userName: trimmed);
+    }
+  }
+
+  /// Uses the server's profile. An empty server name keeps the local one
+  /// (the name given at sign-up), which ProfileSync then saves.
+  void applyProfile(StudentProfile profile) => state = state.copyWith(
+    userName: profile.displayName.isEmpty ? null : profile.displayName,
+    dailyMinutes: profile.dailyMinutes,
+    examDates: profile.examDates,
+    streakDays: profile.streakDays,
+    hasStudiedToday: profile.hasStudiedToday,
+    weeklyMinutes: profile.weeklyMinutes,
+  );
+
+  void applyStudyStats(StudyStats stats) => state = state.copyWith(
+    streakDays: stats.streakDays,
+    hasStudiedToday: stats.hasStudiedToday,
+    weeklyMinutes: stats.weeklyMinutes,
+  );
 
   void toggleTask(String key) {
     final next = <String>{...state.doneTaskKeys};

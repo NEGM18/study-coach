@@ -1,5 +1,6 @@
 """Test the API against a fake Supabase service without network calls."""
 
+import hashlib
 import json
 from collections.abc import Iterator
 from dataclasses import replace
@@ -39,6 +40,11 @@ class SupabaseStub:
         self.is_member = True
         self.has_lecture = True
         self.enqueue_status = 200
+        self.shared_lecture: dict | None = None  # api_share_lecture's answer (a classmate's lecture)
+        self.race_lecture: dict | None = (
+            None  # api_enqueue_lecture_shared's answer when a classmate won a race
+        )
+        self.has_sharing = True  # False: migration 0014 is not applied
         self.init_plan_status = 200
         self.invite_status = 200
         self.course_topics: list[dict[str, object]] = [
@@ -99,6 +105,14 @@ class SupabaseStub:
             assert request.headers["apikey"] == "server"
             if path == "/rest/v1/rpc/api_enqueue_lecture":
                 return httpx.Response(self.enqueue_status, json=LECTURE_RESULT)
+            if path in {"/rest/v1/rpc/api_share_lecture", "/rest/v1/rpc/api_enqueue_lecture_shared"}:
+                if not self.has_sharing:
+                    return httpx.Response(
+                        404, json={"code": "PGRST202", "message": "Could not find the function"}
+                    )
+                if path.endswith("share_lecture"):
+                    return httpx.Response(200, content=json.dumps(self.shared_lecture).encode())
+                return httpx.Response(self.enqueue_status, json=self.race_lecture or LECTURE_RESULT)
             if path == "/rest/v1/rpc/api_record_quiz_attempt":
                 return httpx.Response(200, json=ATTEMPT_RESULT)
             if path == "/rest/v1/rpc/api_init_study_plan":
@@ -445,15 +459,84 @@ def test_upload_stores_bytes_then_enqueues_job(client: TestClient, upstream: Sup
     response = client.post(LECTURE_UPLOAD, content=file, headers={**AUTH, "Content-Type": "application/pdf"})
 
     assert response.status_code == 202
-    assert response.json() == LECTURE_RESULT
-    upload, enqueue = upstream.requests[-2:]
+    assert response.json() == {**LECTURE_RESULT, "is_shared": False, "is_own_upload": True}
+    share, upload, enqueue = upstream.requests[-3:]
+    assert share.url.path == "/rest/v1/rpc/api_share_lecture"
     assert upload.url.path.startswith("/storage/v1/object/lectures/")
     assert upload.content == file
-    assert enqueue.url.path == "/rest/v1/rpc/api_enqueue_lecture"
+    assert enqueue.url.path == "/rest/v1/rpc/api_enqueue_lecture_shared"
     payload = json.loads(enqueue.content)
     assert payload["p_user_id"] == USER_ID
     assert payload["p_course_id"] == 1
     assert payload["p_source_type"] == "pdf"
+    assert payload["p_content_sha256"] == hashlib.sha256(file).hexdigest()
+    assert json.loads(share.content)["p_content_sha256"] == payload["p_content_sha256"]
+
+
+def test_upload_of_a_classmates_file_shares_their_lecture(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.shared_lecture = {
+        "lecture_id": 9,
+        "job_id": 4,
+        "status": "done",
+        "title": "Lecture 3",
+        "is_shared": True,
+        "is_own_upload": False,
+    }
+    response = client.post(
+        LECTURE_UPLOAD, content=b"%PDF-1.4", headers={**AUTH, "Content-Type": "application/pdf"}
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {
+        "lecture_id": 9,
+        "job_id": 4,
+        "status": "done",
+        "is_shared": True,
+        "is_own_upload": False,
+    }
+    paths = [r.url.path for r in upstream.requests]
+    assert not any(p.startswith("/storage/") for p in paths), "a shared file is never stored again"
+    assert not any("enqueue" in p for p in paths), "and never processed again"
+
+
+def test_upload_that_loses_a_race_removes_its_copy(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.race_lecture = {
+        "lecture_id": 9,
+        "job_id": 4,
+        "status": "processing",
+        "is_shared": True,
+        "is_own_upload": False,
+    }
+    response = client.post(
+        LECTURE_UPLOAD, content=b"%PDF-1.4", headers={**AUTH, "Content-Type": "application/pdf"}
+    )
+
+    assert response.status_code == 202
+    assert response.json()["lecture_id"] == 9
+    assert response.json()["is_shared"] is True
+    stored = next(r for r in upstream.requests if r.method == "POST" and r.url.path.startswith("/storage/"))
+    deletion = next(r for r in upstream.requests if r.method == "DELETE")
+    assert json.loads(deletion.content) == {
+        "prefixes": [stored.url.path.removeprefix("/storage/v1/object/lectures/")]
+    }
+
+
+def test_upload_works_before_the_sharing_migration(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.has_sharing = False
+    response = client.post(
+        LECTURE_UPLOAD, content=b"%PDF-1.4", headers={**AUTH, "Content-Type": "application/pdf"}
+    )
+
+    assert response.status_code == 202
+    assert response.json()["is_shared"] is False
+    assert upstream.requests[-1].url.path == "/rest/v1/rpc/api_enqueue_lecture"
+
+
+def test_lecture_says_whether_a_classmate_uploaded_it(client: TestClient, upstream: SupabaseStub) -> None:
+    assert client.get(f"{PREFIX}/lectures/1", headers=AUTH).json()["shared_by_classmate"] is False
+    listed = client.get(f"{PREFIX}/lectures", params={"course_id": 1}, headers=AUTH).json()
+    assert [row["shared_by_classmate"] for row in listed] == [False]
+    assert all("uploaded_by" not in row for row in listed)
 
 
 def test_large_upload_is_forwarded_in_chunks(upstream: SupabaseStub, settings: Settings) -> None:
@@ -510,9 +593,7 @@ def test_upload_cleanup_requires_definite_database_rejection(
     deletions = [r for r in upstream.requests if r.method == "DELETE"]
     assert bool(deletions) is cleanup
     if cleanup:
-        payload = json.loads(
-            next(r.content for r in upstream.requests if r.url.path.endswith("enqueue_lecture"))
-        )
+        payload = json.loads(next(r.content for r in upstream.requests if "enqueue_lecture" in r.url.path))
         assert json.loads(deletions[0].content) == {"prefixes": [payload["p_storage_path"]]}
 
 

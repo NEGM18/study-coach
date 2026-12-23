@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/l10n/language_toggle.dart';
@@ -160,6 +161,22 @@ class ProfileScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _editName(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) =>
+          _NameDialog(initial: ref.read(sessionProvider).userName),
+    );
+    if (name == null || name.trim().isEmpty || !context.mounted) {
+      return;
+    }
+    final isSaved = await ref.read(profileSyncProvider).setDisplayName(name);
+    if (!isSaved && context.mounted) {
+      showAppSnack(context, l10n.saveFailed);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -188,6 +205,7 @@ class ProfileScreen extends ConsumerWidget {
               padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 20, 24),
               children: <Widget>[
                 GlassCard(
+                  onTap: () => _editName(context, ref),
                   child: Row(
                     children: <Widget>[
                       UserAvatar(initial: session.initial, size: 56),
@@ -205,6 +223,12 @@ class ProfileScreen extends ConsumerWidget {
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.editName,
+                        icon: const Icon(Icons.edit_outlined),
+                        color: AppColors.textSecondary,
+                        onPressed: () => _editName(context, ref),
                       ),
                     ],
                   ),
@@ -408,6 +432,52 @@ class _SettingTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _NameDialog extends StatefulWidget {
+  const new({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _name = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      backgroundColor: AppColors.sheet,
+      title: Text(l10n.editName),
+      content: TextField(
+        controller: _name,
+        autofocus: true,
+        maxLength: 80,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(labelText: l10n.yourName),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_name.text),
+          child: Text(l10n.save),
+        ),
+      ],
     );
   }
 }

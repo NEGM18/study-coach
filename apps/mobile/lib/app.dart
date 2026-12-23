@@ -10,6 +10,7 @@ import 'package:study_coach/core/offline/offline_sync.dart';
 import 'package:study_coach/core/router/app_router.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/features/lectures/presentation/upload_controller.dart';
+import 'package:study_coach/features/notifications/presentation/notice_alerts.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 export 'package:study_coach/core/l10n/locale_provider.dart';
@@ -47,10 +48,12 @@ class _StudyCoachAppState extends ConsumerState<StudyCoachApp> {
   Widget build(BuildContext context) {
     final locale = ref.watch(localeProvider);
     final router = ref.watch(appRouterProvider);
-    // Keeps the phone's study reminders in step with the plan, and sends
-    // quiz answers given offline once the server answers again.
+    // Keeps the phone's study reminders in step with the plan, checks for
+    // new notices (lecture ready, plan updated) while open, and sends quiz
+    // answers given offline once the server answers again.
     ref
       ..watch(reminderSyncProvider)
+      ..watch(noticeWatcherProvider)
       ..watch(offlineSyncProvider);
     final network = ref.watch(connectivityProvider);
 

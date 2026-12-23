@@ -39,6 +39,7 @@ from ml_core.topics.extract import extract_file
 from ml_core.topics.predict import classify_chunks
 from services.worker.answer_check import KeyCheckFailed, answer_check_settings, check_answer_key
 from services.worker.flashcard_generator import FlashcardGenerationError, generate_flashcards
+from services.worker.gemini import track_usage
 from services.worker.lecture_summary import LectureSummaryError, generate_lecture_summary
 from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
 
@@ -57,12 +58,16 @@ class Database(Protocol):
     def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None: ...
     def insert_questions(self, rows: list[dict]) -> None: ...
     def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None: ...
+    def record_llm_call(self, row: dict) -> None: ...
     def attempts(self, user_id: str) -> list[Attempt]: ...
     def topic_course(self, topic_id: int) -> int: ...
     def course_mastery(self, user_id: str, course_id: int) -> list[TopicMastery]: ...
     def save_mastery_and_plan(
         self, course_id: int, mastery: TopicMastery, previous: list[TopicMastery], plan: list[StudyPlanItem]
     ) -> int: ...
+
+
+LLM_FEATURE = "lecture_processing"  # groups the worker's Gemini calls in public.student_llm_costs
 
 
 def _no_progress(stage: str) -> None:
@@ -126,9 +131,12 @@ def process_lecture(job: dict, db: Database, settings: dict, progress: Progress 
     # so the app does not ask for a summary that is still being written.
     db.set_lecture_status(lecture_id, "processing")
     progress("summary")
-    summarized = store_summary(timed, db, lecture_id)
-    drafted = draft_questions(timed, predictions, settings, db, lecture_id)
-    carded = store_flashcards(timed, predictions, settings, db, lecture_id)
+    with track_usage(
+        lambda row: db.record_llm_call({**row, "lecture_id": lecture_id, "feature": LLM_FEATURE})
+    ):
+        summarized = store_summary(timed, db, lecture_id)
+        drafted = draft_questions(timed, predictions, settings, db, lecture_id)
+        carded = store_flashcards(timed, predictions, settings, db, lecture_id)
     db.set_lecture_status(lecture_id, "done")
     return (
         f"lecture {lecture_id}: {saved} chunks saved, {summarized} summary points, "

@@ -3,6 +3,7 @@
 /// connection or a closed app stopped picks up where it left off.
 library;
 
+import 'package:study_coach/core/network/api_exception.dart' show UsageLimit;
 import 'package:study_coach/features/lectures/domain/upload_outcome.dart';
 
 enum UploadPhase {
@@ -19,6 +20,9 @@ enum UploadPhase {
 
   /// The server refused the file (wrong type, too big, not a member...).
   failed,
+
+  /// A fair-use limit stopped it; [UploadTask.limit] says which.
+  limited,
 
   cancelled;
 
@@ -46,6 +50,7 @@ class UploadTask {
     this.outcome,
     this.retries = 0,
     this.bytesPerSecond,
+    this.limit,
   });
 
   factory fromJson(Map<String, Object?> json) => UploadTask(
@@ -93,6 +98,9 @@ class UploadTask {
   /// Measured send speed while sending, for the time left. Not saved.
   final double? bytesPerSecond;
 
+  /// The fair-use limit that stopped the upload, in [UploadPhase.limited].
+  final UsageLimit? limit;
+
   /// About how long the rest takes at the measured speed, or null.
   Duration? get timeLeft {
     final speed = bytesPerSecond;
@@ -115,6 +123,7 @@ class UploadTask {
     UploadOutcome? outcome,
     int? retries,
     double? bytesPerSecond,
+    UsageLimit? limit,
   }) => UploadTask(
     localId: localId,
     courseId: courseId,
@@ -132,6 +141,7 @@ class UploadTask {
     outcome: outcome ?? this.outcome,
     retries: retries ?? this.retries,
     bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
+    limit: limit ?? this.limit,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{

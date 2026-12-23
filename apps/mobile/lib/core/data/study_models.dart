@@ -232,18 +232,37 @@ class SummaryPoint {
   final String text;
 }
 
+/// One excerpt of a lecture (`GET /lectures/{id}/chunks`): a stretch of the
+/// recording, or one slide or page, with the syllabus topic Model C gave it.
 class TranscriptSegment {
-  const new({required this.start, required this.end, required this.text});
+  const new({
+    required this.start,
+    required this.end,
+    required this.text,
+    this.chunkId,
+    this.topicId,
+    this.slideNo,
+  });
 
   factory fromJson(Json json) => TranscriptSegment(
     start: _double(json['start_s']) ?? 0,
     end: _double(json['end_s']) ?? 0,
     text: _string(json['text']) ?? '',
+    chunkId: _string(json['chunk_id']),
+    topicId: (json['topic_id'] as num?)?.toInt(),
+    slideNo: (json['slide_no'] as num?)?.toInt(),
   );
 
   final double start;
   final double end;
   final String text;
+  final String? chunkId;
+
+  /// Null until Model C has tagged the excerpt.
+  final int? topicId;
+
+  /// Set for slides and PDF pages; recordings have times instead.
+  final int? slideNo;
 }
 
 class QuizQuestion {

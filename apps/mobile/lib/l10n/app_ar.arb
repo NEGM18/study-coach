@@ -882,6 +882,94 @@
       }
     }
   },
+  "usageTitle": "استخدامك الشهر ده",
+  "usageLectureMinutes": "دقايق المحاضرات",
+  "usageQuizGenerations": "اختبارات وكروت اتعملت",
+  "usageCoachMessages": "أسئلة للمدرّس",
+  "usageOfLimit": "{used} من {limit}",
+  "@usageOfLimit": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "usageUnlimited": "{used} · من غير حد",
+  "@usageUnlimited": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "usageResetsOn": "بيتجدد يوم {date}",
+  "@usageResetsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitTitle": "وصلت للحد بتاع الشهر ده",
+  "usageLimitBody": "{what}: استخدمت {used} من {limit} الشهر ده. رصيدك هيتجدد يوم {date}.",
+  "@usageLimitBody": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitBack": "رجوع",
+  "contentAllTopics": "الكل · {count}",
+  "@contentAllTopics": {
+    "description": "First topic chip in a lecture's Content tab: every excerpt, with the count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCountChip": "{name} · {count}",
+  "@topicCountChip": {
+    "description": "A topic chip: the syllabus topic Model C tagged and how many excerpts carry it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicFilterLabel": "المواضيع في المحاضرة",
+  "slideNumber": "شريحة {number}",
+  "@slideNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageNumber": "صفحة {number}",
+  "@pageNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "uploadSentOf": "{sent} من {total}",
   "@uploadSentOf": {
     "placeholders": {

@@ -36,7 +36,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      # The runner image already has the Android SDK; AGP downloads any missing parts.
+      - run: echo "sdk.dir=$ANDROID_HOME" > local.properties
       - run: ./gradlew :app:assembleDebug --console=plain
       - uses: actions/upload-artifact@v4
         with:

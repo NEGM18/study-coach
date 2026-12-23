@@ -1,62 +1,34 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:study_coach/core/network/study_coach_api.dart';
+import 'package:study_coach/features/flashcards/domain/flashcard.dart';
 
-class Flashcard {
-  const new({required this.front, required this.back, required this.source});
+export 'package:study_coach/features/flashcards/domain/flashcard.dart';
 
-  final String front;
-  final String back;
+/// Reads and makes a lecture's flashcards through [StudyCoachApi]. The server
+/// writes them with the lecture's summary and quiz.
+class FlashcardsRepository {
+  const new(this._api);
 
-  /// Chunk the card came from, shown as its source.
-  final String source;
+  final StudyCoachApi _api;
+
+  Future<List<Flashcard>> fetch(int lectureId) async =>
+      Flashcard.fromRows(await _api.getLectureFlashcards(lectureId));
+
+  /// Has the server write cards for a finished lecture that has none yet.
+  /// An empty result means the lecture teaches too little for cards.
+  Future<List<Flashcard>> make(int lectureId) async =>
+      Flashcard.fromRows(await _api.makeLectureFlashcards(lectureId));
 }
 
-// DEMO MODE: the API has no flashcard endpoint yet. These SIMULATED cards are
-// hand-written from the sample "Binary Search Trees" summary in demo_data.dart.
-const List<Flashcard> _demoCards = <Flashcard>[
-  Flashcard(
-    front: 'يعني إيه binary search tree؟',
-    back: 'كل key على الشمال أصغر من ال node، وكل key على اليمين أكبر منها.',
-    source: 'ds_lec03_c001',
-  ),
-  Flashcard(
-    front: 'ال search في BST بياخد وقت قد إيه؟',
-    back: 'O(h) حيث h ارتفاع الشجرة: log n لو balanced، و n في أسوأ حالة.',
-    source: 'ds_lec03_c002',
-  ),
-  Flashcard(
-    front: 'إيه اللي يحصل لو دخلنا أرقام مترتبة؟',
-    back: 'الشجرة بتبقى زي linked list وال search يبقى O(n).',
-    source: 'ds_lec03_c003',
-  ),
-  Flashcard(
-    front: 'إزاي بنعمل insert؟',
-    back: 'بنمشي نفس طريق ال search لحد أول مكان فاضي ونحط ال node هناك.',
-    source: 'ds_lec03_c004',
-  ),
-  Flashcard(
-    front: 'إيه حالات ال delete؟',
-    back: 'node من غير أولاد، أو ليها ابن واحد، أو ليها ابنين.',
-    source: 'ds_lec03_c005',
-  ),
-  Flashcard(
-    front: 'node ليها ابنين: بنستبدلها بإيه؟',
-    back: 'بال inorder successor: أصغر قيمة في ال right subtree.',
-    source: 'ds_lec03_c005',
-  ),
-  Flashcard(
-    front: 'أنهي traversal بيطلع الأرقام مترتبة؟',
-    back: 'ال inorder traversal بيطلعها تصاعدي.',
-    source: 'ds_lec03_c006',
-  ),
-  Flashcard(
-    front: 'level-order traversal بيستخدم أنهي structure؟',
-    back: 'Queue.',
-    source: 'ds_lec03_c006',
-  ),
-];
+final flashcardsRepositoryProvider = Provider<FlashcardsRepository>(
+  (ref) => FlashcardsRepository(ref.watch(studyCoachApiProvider)),
+);
 
+/// Auto-disposed so reopening a lecture's cards fetches the current deck,
+/// for example after it finished processing.
 final FutureProviderFamily<List<Flashcard>, int> flashcardsProvider =
-    FutureProvider.family<List<Flashcard>, int>(
-      (ref, lectureId) async => _demoCards,
+    FutureProvider.autoDispose.family<List<Flashcard>, int>(
+      (ref, lectureId) =>
+          ref.watch(flashcardsRepositoryProvider).fetch(lectureId),
     );

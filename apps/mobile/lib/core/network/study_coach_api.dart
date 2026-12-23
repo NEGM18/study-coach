@@ -16,6 +16,10 @@ export 'package:study_coach/core/demo/demo_data.dart' show Json;
 /// failing call returns SIMULATED data from [DemoStore] instead (see
 /// lib/core/demo/). With demo mode off this is a thin wrapper over
 /// [ApiClient] and errors reach the caller as [ApiException].
+/// Writing a deck is one Gemini call on the server; allow it more than the
+/// default receive timeout.
+const Duration _makeCardsTimeout = Duration(seconds: 100);
+
 class StudyCoachApi {
   new({required this.client, required this.fallback, required this.store});
 
@@ -189,6 +193,31 @@ class StudyCoachApi {
     simulated: () => store.questions(lectureId),
   );
 
+  /// The lecture's generated flashcards in order (`GET /lectures/{id}/flashcards`).
+  /// Each row has `front`, `back`, and the `chunk_id`, `start_s` and
+  /// `slide_no` of the excerpt its answer comes from. Empty until made.
+  Future<List<Json>> getLectureFlashcards(int lectureId) => fallback.run(
+    operation: 'GET /lectures/$lectureId/flashcards',
+    live: () => _getList('/lectures/$lectureId/flashcards'),
+    simulated: () => store.flashcards(lectureId),
+  );
+
+  /// Asks the server to write flashcards for a finished lecture that has none
+  /// yet, such as one processed before cards existed. Returns the deck, which
+  /// can be empty when the lecture teaches too little. Always asks the real
+  /// API in fallback mode: a sample deck would look like cards made from the
+  /// student's own lecture.
+  Future<List<Json>> makeLectureFlashcards(int lectureId) => fallback.run(
+    operation: 'POST /lectures/$lectureId/flashcards',
+    timeout: _makeCardsTimeout,
+    isLiveOnly: true,
+    live: () => _postList(
+      '/lectures/$lectureId/flashcards',
+      options: Options(receiveTimeout: _makeCardsTimeout),
+    ),
+    simulated: () => store.flashcards(lectureId),
+  );
+
   /// [attempt] has the `QuizAttemptRequest` fields: `question_id`,
   /// `attempt_order`, `selected_index`, and optionally `response_time_ms`,
   /// `attempt_count`, `hint_count`.
@@ -236,6 +265,14 @@ class StudyCoachApi {
     return Map<String, Object?>.from(
       response.data ?? const <String, Object?>{},
     );
+  }
+
+  Future<List<Json>> _postList(String path, {Options? options}) async {
+    final response = await client.post<List<dynamic>>(path, options: options);
+    return <Json>[
+      for (final row in response.data ?? const <dynamic>[])
+        Map<String, Object?>.from(row as Map),
+    ];
   }
 
   Future<Json> _post(

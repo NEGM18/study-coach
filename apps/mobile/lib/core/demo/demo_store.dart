@@ -129,6 +129,11 @@ class DemoStore {
     for (final question in demoQuestions) question.toJson(),
   ];
 
+  /// Every finished lecture shows the sample deck in demo mode.
+  List<Json> flashcards(int lectureId) => <Json>[
+    for (final card in demoFlashcards) <String, Object?>{...card},
+  ];
+
   /// Grades one answer like `POST /quiz-attempts` and updates mastery.
   Json recordAttempt(Json request) {
     final questionId = request['question_id']! as int;

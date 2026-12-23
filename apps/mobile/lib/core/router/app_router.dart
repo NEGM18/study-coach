@@ -9,6 +9,8 @@ import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
 import 'package:study_coach/features/progress/presentation/progress_screen.dart';
+import 'package:study_coach/features/quick_session/domain/quick_session_plan.dart';
+import 'package:study_coach/features/quick_session/presentation/quick_session_screen.dart';
 import 'package:study_coach/features/quiz/presentation/quiz_screens.dart';
 import 'package:study_coach/features/setup/presentation/setup_screens.dart';
 import 'package:study_coach/features/study_plan/presentation/study_plan_screen.dart';
@@ -108,6 +110,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => QuizScreen(
           lectureId: _id(state, 'lectureId'),
           courseId: _query(state, 'course'),
+          maxQuestions: _query(state, 'max'),
+        ),
+      ),
+      // Opened by the watch: studycoach://app/session/quick?minutes=2&source=watch
+      GoRoute(
+        path: quickSessionRoutePath,
+        builder: (context, state) => QuickSessionScreen(
+          minutes: _query(state, 'minutes') ?? defaultQuickSessionMinutes,
         ),
       ),
       GoRoute(

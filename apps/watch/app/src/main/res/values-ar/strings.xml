@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">مدرب الدراسة</string>
+    <string name="nudge_question">معاك دقيقتين؟</string>
+    <string name="nudge_body">شكلك هادي والمكان ساكت. نعمل جلسة سريعة؟</string>
+    <string name="nudge_yes">أيوه</string>
+    <string name="nudge_not_now">مش دلوقتي</string>
+    <string name="opened_on_phone">اتفتح على موبايلك</string>
+    <string name="phone_not_reached">افتح مدرب الدراسة على موبايلك</string>
+    <string name="main_title">تنبيهات المذاكرة</string>
+    <string name="main_on">شغّالة: الساعة بتشيّك كل كام دقيقة</string>
+    <string name="main_off">مقفولة</string>
+    <string name="turn_on">شغّل</string>
+    <string name="turn_off">اقفل</string>
+    <string name="try_nudge">جرّب تنبيه</string>
+    <string name="resting_learned">نبضك وانت مرتاح: %1$d</string>
+    <string name="resting_learning">بنتعلم نبضك وانت مرتاح (بنبدأ من %1$d)</string>
+    <string name="permissions_needed">محتاجين إذن النبض والمايك</string>
+    <string name="no_heart_rate">الساعة دي مفيهاش حساس نبض</string>
+    <string name="channel_nudge">تنبيهات المذاكرة</string>
+    <string name="channel_monitor">فحص التنبيهات</string>
+    <string name="monitor_title">تنبيهات المذاكرة شغّالة</string>
+    <string name="monitor_body">بتشيّك النبض ومستوى الصوت. الصوت نفسه مش بيتسجل.</string>
+</resources>

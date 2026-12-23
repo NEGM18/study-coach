@@ -32,6 +32,19 @@
   },
   "allDoneTitle": "خلصت خطة النهارده!",
   "anotherQuiz": "اختبار تاني",
+  "answerKeyChecked": "الإجابة اتراجعت",
+  "@answerKeyChecked": {
+    "description": "Marker on a quiz question whose answer key every self-consistency sample agreed with"
+  },
+  "answerKeyMostlyAgreed": "الإجابة متفق عليها {pct}",
+  "@answerKeyMostlyAgreed": {
+    "description": "Marker on a quiz question whose answer key most, not all, self-consistency samples agreed with",
+    "placeholders": {
+      "pct": {
+        "type": "String"
+      }
+    }
+  },
   "average": "المتوسط",
   "backToChat": "ارجع للشات",
   "backToLogin": "ارجع لتسجيل الدخول",
@@ -186,6 +199,15 @@
   "file": "الملف",
   "finalExam": "الامتحان النهائي",
   "flashcardTeaser": "مراجعة سريعة بالكروت",
+  "flashcardsCheckAgain": "شوف تاني",
+  "flashcardsEmptyBody": "أقدر أعملها دلوقتي من محتوى المحاضرة.",
+  "flashcardsEmptyTitle": "لسه مفيش كروت للمحاضرة دي",
+  "flashcardsMake": "اعمل الكروت",
+  "flashcardsMakeFailed": "معرفتش أعمل الكروت دلوقتي. جرّب تاني.",
+  "flashcardsNoneBody": "المحاضرة دي مفيهاش محتوى كفاية لكروت مراجعة.",
+  "flashcardsNoneTitle": "مفيش كروت",
+  "flashcardsProcessingBody": "الكروت هتبقى جاهزة مع الملخص والأسئلة.",
+  "flashcardsProcessingTitle": "المحاضرة لسه بتتجهز",
   "flashcardsTitle": "كروت المراجعة",
   "forgotPassword": "نسيت كلمة السر؟",
   "forgotPasswordBody": "اكتب إيميلك وهنبعتلك لينك تغيّر بيه كلمة السر.",
@@ -752,5 +774,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "quickSessionTitle": "جلسة سريعة",
+  "quickSessionPreparing": "بنجهّز لك كام سؤال سريع من المادة اللي محتاجة شغل أكتر…"
 }

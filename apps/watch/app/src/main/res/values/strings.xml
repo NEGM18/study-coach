@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Study Coach</string>
+    <string name="nudge_question">Do you have 2 minutes?</string>
+    <string name="nudge_body">You seem calm and it\'s quiet. A quick session now?</string>
+    <string name="nudge_yes">Yes</string>
+    <string name="nudge_not_now">Not now</string>
+    <string name="opened_on_phone">Opened on your phone</string>
+    <string name="phone_not_reached">Open Study Coach on your phone</string>
+    <string name="main_title">Study nudges</string>
+    <string name="main_on">On: the watch checks every few minutes</string>
+    <string name="main_off">Off</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
+    <string name="try_nudge">Try a nudge</string>
+    <string name="resting_learned">Your resting heart rate: %1$d</string>
+    <string name="resting_learning">Learning your resting heart rate (starts at %1$d)</string>
+    <string name="permissions_needed">Heart rate and microphone access are needed</string>
+    <string name="no_heart_rate">This watch has no heart-rate sensor</string>
+    <string name="channel_nudge">Study nudges</string>
+    <string name="channel_monitor">Nudge checks</string>
+    <string name="monitor_title">Study nudges are on</string>
+    <string name="monitor_body">Checks heart rate and noise level. Audio is never saved.</string>
+</resources>

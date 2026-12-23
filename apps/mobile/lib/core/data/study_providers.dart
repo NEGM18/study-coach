@@ -76,6 +76,17 @@ final FutureProviderFamily<List<QuizQuestion>, int> questionsProvider =
       return rows.map(QuizQuestion.fromJson).toList();
     });
 
+/// How many flashcards a lecture has, for its "N cards" button. The cards
+/// themselves are read by the flashcards feature.
+final FutureProviderFamily<int, int> flashcardCountProvider = FutureProvider
+    .autoDispose
+    .family<int, int>((ref, lectureId) async {
+      final rows = await ref
+          .watch(studyCoachApiProvider)
+          .getLectureFlashcards(lectureId);
+      return rows.length;
+    });
+
 final FutureProviderFamily<Readiness, int> readinessProvider =
     FutureProvider.family<Readiness, int>((ref, courseId) async {
       final row = await ref

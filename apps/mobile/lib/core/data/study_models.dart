@@ -245,6 +245,7 @@ class QuizQuestion {
     required this.topicId,
     required this.stem,
     required this.choices,
+    this.answerAgreement,
   });
 
   factory fromJson(Json json) => QuizQuestion(
@@ -255,12 +256,28 @@ class QuizQuestion {
       for (final choice in (json['choices'] as List<Object?>?) ?? <Object?>[])
         '$choice',
     ],
+    answerAgreement: _double(json['answer_agreement']),
   );
 
   final int id;
   final int topicId;
   final String stem;
   final List<String> choices;
+
+  /// Share of the self-consistency samples that chose the stored answer
+  /// (0..1); null when the question was not checked.
+  final double? answerAgreement;
+
+  AnswerCheck get answerCheck => answerCheckFor(answerAgreement);
+}
+
+/// How sure the server is of a question's answer key.
+enum AnswerCheck { unchecked, agreed, mostlyAgreed }
+
+/// Every sample agreed (1.0) -> agreed; a passing majority -> mostlyAgreed.
+AnswerCheck answerCheckFor(double? agreement) {
+  if (agreement == null) return AnswerCheck.unchecked;
+  return agreement >= 0.999 ? AnswerCheck.agreed : AnswerCheck.mostlyAgreed;
 }
 
 /// `mm:ss` for a time in seconds.

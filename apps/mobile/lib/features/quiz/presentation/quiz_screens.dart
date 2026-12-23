@@ -155,10 +155,18 @@ class _Answer {
 
 /// Question → feedback → next, then the results.
 class QuizScreen extends ConsumerStatefulWidget {
-  const new({required this.lectureId, this.courseId, super.key});
+  const new({
+    required this.lectureId,
+    this.courseId,
+    this.maxQuestions,
+    super.key,
+  });
 
   final int lectureId;
   final int? courseId;
+
+  /// Caps the quiz length, e.g. 3 questions for a 2-minute watch session.
+  final int? maxQuestions;
 
   @override
   ConsumerState<QuizScreen> createState() => _QuizScreenState();
@@ -303,7 +311,11 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
         error: (_, _) => ErrorView(
           onRetry: () => ref.invalidate(questionsProvider(widget.lectureId)),
         ),
-        data: (rows) {
+        data: (all) {
+          final max = widget.maxQuestions;
+          final rows = max == null || max >= all.length
+              ? all
+              : all.take(max).toList();
           if (_index >= rows.length) {
             return _QuizResults(
               answers: _answers,
@@ -378,6 +390,13 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
             padding: const EdgeInsetsDirectional.all(20),
             children: <Widget>[
               Text(question.stem, style: textTheme.titleLarge),
+              if (question.answerCheck != AnswerCheck.unchecked) ...<Widget>[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: AnswerCheckMarker(question: question),
+                ),
+              ],
               const SizedBox(height: 18),
               for (final (index, choice) in question.choices.indexed)
                 Padding(
@@ -657,5 +676,33 @@ class _MasteryDelta extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Small marker under the stem: how sure the server is of the answer key
+/// (self-consistency check). Nothing is shown for unchecked questions.
+class AnswerCheckMarker extends StatelessWidget {
+  const new({required this.question, super.key});
+
+  final QuizQuestion question;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return switch (question.answerCheck) {
+      AnswerCheck.unchecked => const SizedBox.shrink(),
+      AnswerCheck.agreed => StatusPill(
+        label: l10n.answerKeyChecked,
+        color: AppColors.success,
+        icon: Icons.verified_outlined,
+      ),
+      AnswerCheck.mostlyAgreed => StatusPill(
+        label: l10n.answerKeyMostlyAgreed(
+          percent(question.answerAgreement ?? 0),
+        ),
+        color: AppColors.warning,
+        icon: Icons.info_outline_rounded,
+      ),
+    };
   }
 }

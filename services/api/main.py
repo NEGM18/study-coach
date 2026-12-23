@@ -23,6 +23,7 @@ from services.api.schemas import (
     Health,
     Lecture,
     LectureChunk,
+    LectureFlashcard,
     Mastery,
     QueuedLecture,
     QuizAttemptRequest,
@@ -324,11 +325,43 @@ async def lecture_questions(lecture_id: LecturePath, user: User) -> list[dict]:
     return await user.backend.select(
         "quiz_questions",
         user.bearer_token,
-        select="question_id,topic_id,stem,choices",
+        select="question_id,topic_id,stem,choices,answer_agreement",
         lecture_id=f"eq.{lecture_id}",
         course_id=f"eq.{visible_lecture['course_id']}",
         order="question_id",
     )
+
+
+@router.get("/lectures/{lecture_id}/flashcards", response_model=list[LectureFlashcard])
+async def lecture_flashcards(lecture_id: LecturePath, user: User) -> list[dict]:
+    """The lecture's generated cards in order, with the time or slide each answer comes from."""
+    visible_lecture = await lecture(lecture_id, user)
+    cards = await user.backend.select(
+        "flashcards",
+        user.bearer_token,
+        select="card_id,position,front,back,chunk_id,topic_id",
+        lecture_id=f"eq.{lecture_id}",
+        course_id=f"eq.{visible_lecture['course_id']}",
+        order="position",
+    )
+    if not cards:
+        return []
+    chunks = await user.backend.select(
+        "lecture_chunks",
+        user.bearer_token,
+        select="chunk_id,start_s,slide_no",
+        lecture_id=f"eq.{lecture_id}",
+        course_id=f"eq.{visible_lecture['course_id']}",
+    )
+    sources = {row["chunk_id"]: row for row in chunks}
+    return [{**card, **_card_source(sources.get(card.get("chunk_id") or ""))} for card in cards]
+
+
+def _card_source(chunk: dict | None) -> dict[str, object]:
+    return {
+        "start_s": chunk.get("start_s") if chunk else None,
+        "slide_no": chunk.get("slide_no") if chunk else None,
+    }
 
 
 @router.post("/quiz-attempts", response_model=QuizAttemptResult, status_code=201)

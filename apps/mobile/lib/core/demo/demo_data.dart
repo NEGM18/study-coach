@@ -194,6 +194,67 @@ const List<Json> demoTranscript = <Json>[
   },
 ];
 
+/// Flashcards in the shape of `GET /lectures/{id}/flashcards`, hand-written
+/// from the sample "Binary Search Trees" transcript above.
+const List<Json> demoFlashcards = <Json>[
+  {
+    'card_id': 1,
+    'position': 1,
+    'front': 'يعني إيه binary search tree؟',
+    'back': 'كل key على الشمال أصغر من ال node، وكل key على اليمين أكبر منها.',
+    'chunk_id': 'ds_lec03_c001',
+    'start_s': 7.4,
+  },
+  {
+    'card_id': 2,
+    'position': 2,
+    'front': 'ال search في BST بياخد وقت قد إيه؟',
+    'back': 'O(h) حيث h ارتفاع الشجرة: log n لو balanced، و n في أسوأ حالة.',
+    'chunk_id': 'ds_lec03_c002',
+    'start_s': 31.8,
+  },
+  {
+    'card_id': 3,
+    'position': 3,
+    'front': 'إيه اللي يحصل لو دخلنا أرقام مترتبة؟',
+    'back': 'الشجرة بتبقى زي linked list وال search يبقى O(n).',
+    'chunk_id': 'ds_lec03_c003',
+    'start_s': 40.5,
+  },
+  {
+    'card_id': 4,
+    'position': 4,
+    'front': 'إزاي بنعمل insert؟',
+    'back': 'بنمشي نفس طريق ال search لحد أول مكان فاضي ونحط ال node هناك.',
+    'chunk_id': 'ds_lec03_c004',
+    'start_s': 57.3,
+  },
+  {
+    'card_id': 5,
+    'position': 5,
+    'front': 'إيه حالات ال delete؟',
+    'back': 'node من غير أولاد، أو ليها ابن واحد، أو ليها ابنين.',
+    'chunk_id': 'ds_lec03_c005',
+    'start_s': 66.1,
+  },
+  {
+    'card_id': 6,
+    'position': 6,
+    'front': 'node ليها ابنين: بنستبدلها بإيه؟',
+    'back': 'بال inorder successor: أصغر قيمة في ال right subtree.',
+    'chunk_id': 'ds_lec03_c005',
+    'start_s': 75.0,
+  },
+  {
+    'card_id': 7,
+    'position': 7,
+    'front': 'أنهي traversal بيطلع الأرقام مترتبة؟',
+    'back': 'ال inorder traversal بيطلعها تصاعدي.',
+    'chunk_id': 'ds_lec03_c006',
+    'start_s': 84.6,
+  },
+];
+
 /// Grounded summary points; each cites the chunk it came from.
 const List<Json> demoSummaryPoints = <Json>[
   {

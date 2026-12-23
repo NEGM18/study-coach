@@ -368,6 +368,27 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{},
   );
 
+  /// The student's notices, newest first, with `unread_count`. The server
+  /// writes them (lecture ready or failed, plan updated, exam soon).
+  Future<Json> getNotifications({int limit = 50}) => fallback.run(
+    operation: 'GET /notifications',
+    live: () =>
+        _getMap('/notifications', query: <String, dynamic>{'limit': limit}),
+    simulated: store.notifications,
+  );
+
+  /// Marks [ids] read, or every notice when null; returns `unread_count`.
+  Future<Json> markNotificationsRead([List<int>? ids]) => fallback.run(
+    operation: 'POST /notifications/read',
+    live: () => _post(
+      '/notifications/read',
+      data: ids == null
+          ? <String, Object?>{}
+          : <String, Object?>{'notification_ids': ids},
+    ),
+    simulated: () => store.markNoticesRead(ids),
+  );
+
   Future<List<Json>> _getList(
     String path, {
     Map<String, dynamic>? query,

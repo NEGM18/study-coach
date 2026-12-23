@@ -2047,6 +2047,89 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ notifications
+// Audit rows 2 and 3 (migration 0016). The database writes the notices; the rules are in
+// notifications.ts with their tests.
+import {
+  InvalidNoticeInput,
+  isMissingNotices,
+  NOTICE_COLUMNS,
+  noticeLimit,
+  noticeList,
+  readNoticeIds,
+  unavailableNoticeList,
+} from "./notifications.ts";
+
+const UNREAD_SCAN_LIMIT = 500;
+
+function noticeInput<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidNoticeInput) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+async function memberCourseIds(uid: string): Promise<Set<number>> {
+  const rows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  return new Set(rows.map((row) => row.course_id as number));
+}
+
+/** Unread notices of courses the student is still in, as the list shows them. */
+async function unreadCount(uid: string, courseIds: Set<number>): Promise<number | null> {
+  const { data, error } = await db.from("notifications").select("course_id").eq("user_id", uid)
+    .is("read_at", null).limit(UNREAD_SCAN_LIMIT);
+  if (error) {
+    if (isMissingNotices(error)) return null;
+    must({ data, error });
+  }
+  return (data as Json[]).filter((row) => row.course_id === null || courseIds.has(row.course_id as number)).length;
+}
+
+/** The student's notices, newest first. Writes the exam notices due today first. */
+async function listNotifications(uid: string, params: URLSearchParams): Promise<Json> {
+  const limit = noticeInput(() => noticeLimit(params.get("limit")));
+  const sync = await db.rpc("api_sync_exam_notifications", { p_user_id: uid, p_today: studyToday() });
+  if (sync.error) {
+    if (isMissingNotices(sync.error)) return unavailableNoticeList();
+    console.error("exam notices failed", sync.error); // the list still works without today's exam notice
+  }
+  const courseIds = await memberCourseIds(uid);
+  const { data, error } = await db.from("notifications").select(NOTICE_COLUMNS).eq("user_id", uid)
+    .order("created_at", { ascending: false }).order("notification_id", { ascending: false }).limit(limit);
+  if (error) {
+    if (isMissingNotices(error)) return unavailableNoticeList();
+    must({ data, error });
+  }
+  const unread = await unreadCount(uid, courseIds);
+  return noticeList(data as Json[], courseIds, unread ?? 0);
+}
+
+/** Marks the listed notices read, or all of them; answers the new unread count. */
+async function markNotificationsRead(uid: string, body: unknown): Promise<Json> {
+  const ids = noticeInput(() => readNoticeIds(body));
+  let update = db.from("notifications").update({ read_at: now() }).eq("user_id", uid).is("read_at", null);
+  if (ids) update = update.in("notification_id", ids);
+  const { error } = await update.select("notification_id");
+  if (error) {
+    if (isMissingNotices(error)) return { unread_count: 0, is_available: false };
+    must({ data: null, error });
+  }
+  const unread = await unreadCount(uid, await memberCourseIds(uid));
+  return { unread_count: unread ?? 0, is_available: true };
+}
+
+async function optionalJsonBody(req: Request): Promise<unknown> {
+  const text = await req.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(422, "Body must be JSON");
+  }
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -2214,6 +2297,10 @@ async function route(req: Request): Promise<Response> {
     return json(await addStudySession(uid, await jsonBody(req)), 201);
   }
   if (path === "/study-sessions" && method === "DELETE") return json(await removeStudySession(uid, url.searchParams));
+  if (path === "/notifications" && method === "GET") return json(await listNotifications(uid, url.searchParams));
+  if (path === "/notifications/read" && method === "POST") {
+    return json(await markNotificationsRead(uid, await optionalJsonBody(req)));
+  }
   throw new HttpError(404, "Not found");
 }
 

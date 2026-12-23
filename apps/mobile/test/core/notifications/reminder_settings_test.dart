@@ -74,4 +74,25 @@ void main() {
     expect(settings.isDailyOn, isFalse);
     expect(settings.isExamOn, isFalse);
   });
+
+  test('lecture and plan alerts are on, but ring only once allowed', () async {
+    final container = makeContainer();
+    final settings = await container.read(reminderSettingsProvider.future);
+    expect(settings.isLectureReadyOn, isTrue);
+    expect(settings.isPlanUpdatedOn, isTrue);
+    expect(settings.showsLectureAlerts, isFalse);
+
+    final notifier = container.read(reminderSettingsProvider.notifier);
+    expect(await notifier.setLectureReadyOn(isOn: true), isTrue);
+    expect(scheduler.permissionAsks, 1);
+    expect(
+      container.read(reminderSettingsProvider).value!.showsLectureAlerts,
+      isTrue,
+    );
+    await notifier.setPlanUpdatedOn(isOn: false);
+    final saved = await const ReminderSettingsStore().load();
+    expect(saved.isLectureReadyOn, isTrue);
+    expect(saved.isPlanUpdatedOn, isFalse);
+    expect(saved.isAllowed, isTrue);
+  });
 }

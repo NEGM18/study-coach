@@ -1,17 +1,23 @@
 // Study Coach API as a Supabase Edge Function (review build, Dec 2026).
 //
-// Mirrors services/api (FastAPI) under /api/v1 so the app can run without a
-// laptop or Railway, and does the worker's lecture processing with Gemini:
-// transcript/excerpts, topic tags, summary and quiz questions. Quiz answers
-// update mastery with the knowledge stub (smoothed correct rate, as in
-// ml_core/knowledge/features.py) and rebuild the plan (ml_core study_plan.py).
-// The Python models in ml_core run only in services/worker.
+// Mirrors services/api (FastAPI) under /api/v1 so the app talks to one API.
+//
+// The three models run in the Python worker (services/worker), reached at
+// WORKER_URL: lecture jobs go to its transcribe (Model B), content filter and
+// topic tagging (Model C) path, and each quiz answer goes to its mastery update
+// (Model A). The worker also writes the grounded summary and quiz with Gemini.
+// Only when the worker can't be reached (or gives up on a lecture) does this
+// function fall back to its own Gemini processing below, and to the knowledge
+// stub (smoothed correct rate) for mastery. jobs.payload.path says which path
+// ran ("worker" or "gemini"), payload.models which model versions, and the
+// lecture responses carry it as processed_by.
 //
 // Secrets: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are
-// provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL) are set as
-// Edge Function secrets. Nothing here is a client secret.
+// provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL), WORKER_URL
+// and WORKER_SECRET are set as Edge Function secrets. Nothing here is a client secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
+import { WorkerClient } from "./worker_client.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -26,6 +32,17 @@ const PRIOR_STRENGTH = 2.0;
 const TARGET_MASTERY = 0.75;
 const MINUTES: Record<string, number> = { assess: 10, practice: 20, review: 5 };
 const QUESTIONS_PER_LECTURE = 5;
+// Python worker (services/worker/server.py). Without both, everything runs on the Gemini path, as before.
+const WORKER_URL = Deno.env.get("WORKER_URL") ?? "";
+const WORKER_SECRET = (Deno.env.get("WORKER_SECRET") ?? "").trim();
+const WORKER_HEALTH_MS = 4_000;
+const WORKER_QUIZ_MS = 15_000;
+const WORKER_HEALTH_CACHE_MS = 30_000;
+const WORKER_STALL_MS = 3 * 60_000; // a running worker job beats every 30 s; a pending one is re-woken this often
+const worker = new WorkerClient(WORKER_URL, WORKER_SECRET, WORKER_HEALTH_MS, WORKER_HEALTH_CACHE_MS);
+const workerConfigured = () => worker.configured();
+const workerHealth = (fresh = false) => worker.health(fresh);
+const workerRun = (jobId: number, timeoutMs: number) => worker.run(jobId, timeoutMs);
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -222,7 +239,9 @@ async function readiness(uid: string, courseId: number, topicIds: number[]): Pro
 }
 
 /** What the worker does for a quiz_attempt job, done right away. */
-async function updateMastery(uid: string, courseId: number, topicId: number, jobId: number): Promise<void> {
+async function updateMastery(
+  uid: string, courseId: number, topicId: number, jobId: number, note: string | null = null,
+): Promise<void> {
   const attempts = must(
     await db.from("quiz_attempts").select("is_correct").eq("user_id", uid).eq("topic_id", topicId),
   ) as Json[];
@@ -249,7 +268,8 @@ async function updateMastery(uid: string, courseId: number, topicId: number, job
     if (!error) break;
     console.error("save mastery failed", error);
   }
-  await db.from("jobs").update({ status: "done", updated_at: new Date().toISOString() }).eq("job_id", jobId);
+  await db.from("jobs").update({ status: "done", updated_at: new Date().toISOString(), error: note?.slice(0, 500) ?? null })
+    .eq("job_id", jobId);
 }
 
 /** ml_core/knowledge/study_plan.py: weakest first, unassessed ranked by discounted readiness. */
@@ -268,6 +288,35 @@ function buildPlan(topicIds: number[], scores: Map<number, number>): Json[] {
     const action = score === undefined ? "assess" : score < TARGET_MASTERY ? "practice" : "review";
     return { topic_id: topicId, position: i + 1, action, minutes: MINUTES[action], mastery: score ?? null };
   });
+}
+
+/** Model A on the worker; the stub here only when the worker can't take the job. */
+async function masteryUpdate(uid: string, courseId: number, topicId: number, jobId: number): Promise<string> {
+  let reason = "no worker configured";
+  if (workerConfigured()) {
+    const health = await workerHealth();
+    reason = health.ok ? "worker failed" : `worker unreachable (${health.reason})`;
+    if (health.ok) {
+      const answer = await workerRun(jobId, WORKER_QUIZ_MS);
+      if (answer?.status === 200) {
+        const models = answer.body.models as Json | undefined;
+        console.log(`quiz job ${jobId}: mastery on the worker path (knowledge ${models?.knowledge ?? "?"})`);
+        return "worker";
+      }
+      if (answer?.status === 409) return "worker"; // its poll loop took the job first
+      if (!answer) reason = `worker unreachable (${worker.last?.reason ?? "no answer"})`;
+    }
+  }
+  // Take the job only if nobody has it: a slow worker that already claimed it will still save Model A's score.
+  const { data } = await db.from("jobs").update({ status: "running", updated_at: now() })
+    .eq("job_id", jobId).eq("status", "pending").select("job_id");
+  if (!data?.length) {
+    console.log(`quiz job ${jobId}: left to the worker, which already has it`);
+    return "worker";
+  }
+  console.warn(`quiz job ${jobId}: mastery from the knowledge stub (${reason})`);
+  await updateMastery(uid, courseId, topicId, jobId, `fallback: knowledge stub (${reason})`);
+  return "stub";
 }
 
 async function recordAttempt(uid: string, body: Json): Promise<Json> {
@@ -301,8 +350,8 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
   const question = must(
     await db.from("quiz_questions").select("course_id").eq("question_id", body.question_id).limit(1),
   ) as Json[];
-  await updateMastery(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
-  return result;
+  const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
+  return { ...result, mastery_by: by };
 }
 
 // ------------------------------------------------------------------ lectures
@@ -351,9 +400,14 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
     throw new HttpError(503, "Backend temporarily unavailable");
   }
   const queued = data as Json;
-  await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now() } }).eq("job_id", queued.job_id);
+  // Marked for the worker before anyone can poll it, so this function's own processing leaves it alone.
+  const route = workerConfigured() ? "worker" : "gemini";
+  await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now(), path: route } })
+    .eq("job_id", queued.job_id);
+  const auth = req.headers.get("Authorization") ?? "";
+  const lectureId = queued.lecture_id as number;
   // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
-  EdgeRuntime.waitUntil(runJob(queued.lecture_id as number, req.headers.get("Authorization") ?? "", bytes));
+  EdgeRuntime.waitUntil(route === "worker" ? handToWorker(lectureId, auth) : runJob(lectureId, auth, bytes));
   return { ...queued, stage: "queued" };
 }
 
@@ -375,7 +429,10 @@ const AUDIO_GAP_S = 20; // a window whose transcript ends this far before the wi
 const AUDIO_GAP_TRIES = 3;
 const MAX_STAGE_ERRORS = 2;
 
-type Job = { job_id: number; lecture_id: number; status: string; tries: number; payload: Json; updated_at: string; created_at: string };
+type Job = {
+  job_id: number; lecture_id: number; status: string; tries: number; payload: Json; updated_at: string; created_at: string;
+  error?: string | null;
+};
 type Lecture = { lecture_id: number; course_id: number; title: string; source_type: string; storage_path: string };
 type Segment = { start_s: number | null; end_s: number | null; slide_no: number | null; text: string; lang: string };
 type Work = { job: Job; lease: string; lecture: Lecture; topics: Json[]; bytes?: Uint8Array; started: number };
@@ -386,7 +443,7 @@ function now(): string {
 
 async function latestJob(lectureId: number): Promise<Job | null> {
   const rows = must(
-    await db.from("jobs").select("job_id,lecture_id,status,tries,payload,updated_at,created_at")
+    await db.from("jobs").select("job_id,lecture_id,status,tries,payload,updated_at,created_at,error")
       .eq("lecture_id", lectureId).neq("job_type", "quiz_attempt").order("job_id", { ascending: false }).limit(1),
   ) as Job[];
   return rows[0] ?? null;
@@ -401,7 +458,7 @@ function isStalled(job: Job): boolean {
 /** Takes the job's lease if nobody holds a live one. Returns the claimed job or null. */
 async function claimJob(lectureId: number): Promise<{ job: Job; lease: string } | null> {
   const job = await latestJob(lectureId);
-  if (!job || !isStalled(job)) return null;
+  if (!job || job.payload?.path === "worker" || !isStalled(job)) return null;
   const lease = crypto.randomUUID();
   const payload = { ...(job.payload ?? {}), lease };
   const { data } = await db.from("jobs")
@@ -439,7 +496,8 @@ async function runJob(lectureId: number, auth: string, bytes?: Uint8Array): Prom
   }, HEARTBEAT_MS);
   try {
     await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
-    if (Date.now() - Date.parse(work.job.created_at) > GIVE_UP_MS) {
+    const geminiFrom = (work.job.payload.gemini_at as string | undefined) ?? work.job.created_at;
+    if (Date.now() - Date.parse(geminiFrom) > GIVE_UP_MS) {
       await finishWithFallback(work, "timed out");
       return;
     }
@@ -937,7 +995,20 @@ async function lectureAudio(lecture: Json): Promise<Json> {
 
 /** Adds the job's live stage to a lecture row, and resumes a job whose worker stopped. */
 async function withProgress(row: Json, auth: string): Promise<Json> {
-  const job = await latestJob(row.lecture_id as number);
+  let job = await latestJob(row.lecture_id as number);
+  if (job?.payload?.path === "worker" && job.status === "failed") {
+    // The worker gave up on this lecture: process it here instead of showing "failed".
+    const reason = `worker failed: ${job.error ?? "no error saved"}`.slice(0, 200);
+    if (await switchToGemini(job, reason)) {
+      // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+      EdgeRuntime.waitUntil(runJob(row.lecture_id as number, auth));
+      job = await latestJob(row.lecture_id as number);
+      row = { ...row, status: "processing" };
+    }
+  } else if (job?.payload?.path === "worker" && job.status !== "done") {
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(watchWorkerJob(job, auth));
+  }
   const p = job?.payload ?? {};
   let stage = (p.stage as string) ?? (row.status === "done" ? "done" : "queued");
   if (row.status === "done") stage = "done";
@@ -959,7 +1030,53 @@ async function withProgress(row: Json, auth: string): Promise<Json> {
     stage_started_at: p.stage_at ?? null,
     is_fallback: fallbacks.length > 0,
     fallback_parts: fallbacks,
+    processed_by: (p.path as string | undefined) ?? "gemini",
+    models: p.path === "worker" ? (p.models ?? null) : null,
   };
+}
+
+// ------------------------------------------------------------------ python worker
+
+/** Right after upload: wake the worker for this lecture, or process it here if the worker is down. */
+async function handToWorker(lectureId: number, auth: string): Promise<void> {
+  const health = await workerHealth(true);
+  const answer = health.ok ? await workerRun((await latestJob(lectureId))!.job_id, WORKER_HEALTH_MS) : null;
+  if (answer && answer.status < 300) {
+    console.log(`lecture ${lectureId}: worker path (Models B and C)`, health.models ?? "");
+    return;
+  }
+  const job = await latestJob(lectureId);
+  if (!job || job.status !== "pending") return; // the worker's poll loop took it anyway
+  const reason = health.ok ? `worker answered ${answer?.status ?? "nothing"}` : `worker unreachable (${health.reason})`;
+  if (await switchToGemini(job, reason)) await runJob(lectureId, auth);
+}
+
+/** On status polls: re-wake a worker job that has waited a while, or take it over if the worker is gone. */
+async function watchWorkerJob(job: Job, auth: string): Promise<void> {
+  if (Date.now() - Date.parse(job.updated_at) < WORKER_STALL_MS) return;
+  const health = await workerHealth(true);
+  if (!health.ok) {
+    if (await switchToGemini(job, `worker unreachable (${health.reason})`)) await runJob(job.lecture_id, auth);
+    return;
+  }
+  // A running job with no heartbeat lost its worker (restart or crash): put it back in the worker's queue.
+  const { data } = await db.from("jobs").update({ status: "pending", updated_at: now() })
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  if (data?.length) await workerRun(job.job_id, WORKER_HEALTH_MS);
+}
+
+/** Moves a worker job to this function's Gemini processing. Status "running" keeps the worker's poll loop off it. */
+async function switchToGemini(job: Job, reason: string): Promise<boolean> {
+  const payload = {
+    ...(job.payload ?? {}), path: "gemini", path_reason: reason, gemini_at: now(),
+    lease: null, stage: "queued", stage_at: now(), stage_errors: 0,
+  };
+  const { data } = await db.from("jobs").update({ payload, status: "running", error: null, updated_at: now() })
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  if (!data?.length) return false;
+  console.warn(`lecture ${job.lecture_id}: Gemini path (${reason})`);
+  await db.from("lectures").update({ status: "processing" }).eq("lecture_id", job.lecture_id);
+  return true;
 }
 
 // ------------------------------------------------------------------ gemini
@@ -1289,7 +1406,13 @@ async function route(req: Request): Promise<Response> {
   const path = at >= 0 ? url.pathname.slice(at + 3) : (url.pathname.endsWith("/v1") ? "/" : url.pathname);
   const method = req.method;
   if (method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (path === "/health") return json({ status: "ok" });
+  if (path === "/health") {
+    const health = await workerHealth(true);
+    return json({
+      status: "ok",
+      worker: { configured: workerConfigured(), reachable: health.ok, status: health.status ?? null, models: health.models ?? null },
+    });
+  }
 
   const uid = await userId(req);
   let m: RegExpMatchArray | null;

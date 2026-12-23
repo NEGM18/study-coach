@@ -145,6 +145,57 @@
   },
   "examReadiness": "الجاهزية للامتحان",
   "feedbackSource": "من المحاضرة: الإجابة الصح متشرحة في الملخص.",
+  "explanationWhy": "ليه دي الإجابة",
+  "explanationLoading": "بكتب لك الشرح…",
+  "clearerQuestion": "أنهي شرح أوضح؟",
+  "clearerPick": "{label} أوضح",
+  "@clearerPick": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "clearerThanks": "شكرًا! هشرح لك بالطريقة دي أكتر.",
+  "clearerSaveFailed": "مقدرتش أحفظ اختيارك. جرّب تاني.",
+  "explanationSourceBoth": "الاتنين من {lecture}، سلايد {slide}",
+  "@explanationSourceBoth": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      },
+      "slide": {
+        "type": "int"
+      }
+    }
+  },
+  "explanationSourceBothNoSlide": "الاتنين من {lecture}",
+  "@explanationSourceBothNoSlide": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
+  "explanationSourceOne": "من {lecture}، سلايد {slide}",
+  "@explanationSourceOne": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      },
+      "slide": {
+        "type": "int"
+      }
+    }
+  },
+  "explanationSourceOneNoSlide": "من {lecture}",
+  "@explanationSourceOneNoSlide": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
   "file": "الملف",
   "finalExam": "الامتحان النهائي",
   "flashcardTeaser": "مراجعة سريعة بالكروت",
@@ -726,6 +777,58 @@
   },
   "quickSessionTitle": "جلسة سريعة",
   "quickSessionPreparing": "بنجهّز لك كام سؤال سريع من المادة اللي محتاجة شغل أكتر…",
+  "inviteClassmates": "ادعُ زمايلك",
+  "inviteSheetTitle": "ادعُ زمايلك لمادة {course}",
+  "inviteSheetBody": "أي حد معاه اللينك أو الكود ده يقدر ينضم للمادة ويشوف محاضراتها.",
+  "inviteCodeLabel": "كود الدعوة",
+  "inviteShare": "ابعت الدعوة",
+  "inviteCopyCode": "انسخ الكود",
+  "inviteCopied": "اتنسخ كود الدعوة",
+  "inviteShareText": "انضم معايا لمادة {course} على مدرب الدراسة الذكي: {link}\nلو اللينك مفتحش، دوس على \"انضم بكود\" في التطبيق واكتب {code}.",
+  "inviteLoadFailed": "معرفناش نجيب الدعوة. اتأكد من النت وجرّب تاني.",
+  "joinWithCode": "انضم بكود",
+  "joinCodeTitle": "انضم لمادة",
+  "joinCodeBody": "اكتب الكود اللي زميلك بعتهولك، أو الصق لينك الدعوة.",
+  "joinCodeHint": "مثلًا K7QM2XPA",
+  "joinCodeInvalid": "ده مش شكل كود دعوة. الكود 8 حروف وأرقام.",
+  "joinContinue": "كمّل",
+  "joinInviteTitle": "اتدعيت تنضم لمادة",
+  "joinInviteBody": "انضم عشان تشوف محاضرات المادة وكويزاتها وخطة المذاكرة.",
+  "joinCourseButton": "انضم للمادة",
+  "joinAlreadyMember": "إنت أصلًا في المادة دي.",
+  "joinOpenCourse": "افتح المادة",
+  "joinInviteNotFound": "الدعوة دي مش شغالة. اطلب من زميلك لينك أو كود جديد.",
+  "joinEnterCode": "اكتب كود",
+  "joinFailed": "معرفناش نضمّك للمادة. اتأكد من النت وجرّب تاني.",
+  "joinDone": "انضميت لمادة {course}",
+  "joinSignInFirst": "سجّل دخول عشان تنضم للمادة اللي اتدعيت لها.",
+  "@inviteSheetTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "@inviteShareText": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "link": {
+        "type": "String"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "@joinDone": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
   "navRecord": "سجّل",
   "recordLectureTitle": "سجّل محاضرة",
   "recordStart": "ابدأ التسجيل",

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/l10n/language_toggle.dart';
+import 'package:study_coach/core/notifications/reminder_sync.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
@@ -31,9 +32,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       // A saved Supabase session signs the user straight back in.
       final isRestored = ref.read(authControllerProvider).restore();
       final session = ref.read(sessionProvider);
+      final isIn = isRestored || session.isSignedIn;
+      // A tapped study reminder opens its own screen after sign-in.
+      final reminderRoute = isIn
+          ? ref.read(pendingReminderRouteProvider.notifier).take()
+          : null;
       context.go(
-        isRestored || session.isSignedIn
-            ? '/'
+        isIn
+            ? reminderRoute ?? '/'
             : session.isOnboarded
             ? '/welcome'
             : '/onboarding',

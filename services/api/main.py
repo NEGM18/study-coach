@@ -18,9 +18,11 @@ from ml_core.schemas import LectureSummaryRow, TopicMastery
 from services.api.config import Settings
 from services.api.schemas import (
     Course,
+    CourseInvite,
     CourseMembership,
     ExamReadinessResult,
     Health,
+    InviteCourse,
     Lecture,
     LectureChunk,
     LectureFlashcard,
@@ -57,6 +59,8 @@ UPLOAD_CONTENT = {
     for media_type in formats
 }
 DB_ID_MAX = 2_147_483_647
+# Invite codes are 8 characters; also accept them typed with spaces or a dash.
+InviteCode = Annotated[str, Path(min_length=4, max_length=16, pattern=r"^[A-Za-z0-9 -]+$")]
 
 
 @dataclass(frozen=True)
@@ -123,6 +127,10 @@ async def join_course(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user:
     )
     if not found:
         raise HTTPException(404, "Course not found")
+    return await add_membership(course_id, user)
+
+
+async def add_membership(course_id: int, user: Caller) -> dict:
     await user.backend.insert_ignore_duplicates(
         "course_members",
         user.bearer_token,
@@ -142,6 +150,49 @@ async def join_course(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user:
     # A first plan ("assess every topic") so the plan screen isn't empty.
     await user.backend.try_rpc("api_init_study_plan", {"p_user_id": user.user_id, "p_course_id": course_id})
     return rows[0]
+
+
+@router.get("/courses/{course_id}/invite", response_model=CourseInvite)
+async def course_invite(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], user: User) -> dict:
+    """The course's invite code and link for a member to share; made on first use."""
+    invite = await user.backend.rpc(
+        "api_course_invite", {"p_user_id": user.user_id, "p_course_id": course_id}
+    )
+    code = invite.get("code")
+    if not isinstance(code, str):
+        raise HTTPException(502, "Invalid response from backend")
+    base = user.backend.settings.invite_link_base
+    return {"course_id": course_id, "code": code, "url": f"{base}/{code}"}
+
+
+async def invite_course_row(code: str, user: Caller) -> dict:
+    try:
+        return await user.backend.rpc("api_invite_course", {"p_code": code})
+    except HTTPException as error:
+        if error.status_code == 404:
+            raise HTTPException(404, "Invite not found") from None
+        raise
+
+
+@router.get("/invites/{code}", response_model=InviteCourse)
+async def invite_preview(code: InviteCode, user: User) -> dict:
+    """Which course an invite opens, so the app can ask "join this course?"."""
+    row = await invite_course_row(code, user)
+    members = await user.backend.select(
+        "course_members",
+        user.bearer_token,
+        select="course_id",
+        course_id=f"eq.{row['course_id']}",
+        user_id=f"eq.{user.user_id}",
+        limit="1",
+    )
+    return {**row, "is_member": bool(members)}
+
+
+@router.post("/invites/{code}/join", response_model=CourseMembership)
+async def join_by_invite(code: InviteCode, user: User) -> dict:
+    row = await invite_course_row(code, user)
+    return await add_membership(int(row["course_id"]), user)
 
 
 @router.get("/courses/{course_id}/topics", response_model=list[Topic])

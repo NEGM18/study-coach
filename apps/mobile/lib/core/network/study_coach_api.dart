@@ -59,6 +59,32 @@ class StudyCoachApi {
     },
   );
 
+  /// The course's invite code and link, for a member to share with
+  /// classmates. The server makes it on first use. Live only in fallback mode:
+  /// a made-up code shared with a classmate would not work.
+  Future<Json> getCourseInvite(int courseId) => fallback.run(
+    operation: 'GET /courses/$courseId/invite',
+    isLiveOnly: true,
+    live: () => _getMap('/courses/$courseId/invite'),
+    simulated: () => store.courseInvite(courseId),
+  );
+
+  /// The course an invite code opens, with `is_member` for the caller.
+  Future<Json> getInvite(String code) => fallback.run(
+    operation: 'GET /invites/$code',
+    isLiveOnly: true,
+    live: () => _getMap('/invites/${Uri.encodeComponent(code)}'),
+    simulated: () => store.inviteCourse(code),
+  );
+
+  /// Joins the course an invite code opens. Safe to repeat.
+  Future<Json> joinByInvite(String code) => fallback.run(
+    operation: 'POST /invites/$code/join',
+    isLiveOnly: true,
+    live: () => _post('/invites/${Uri.encodeComponent(code)}/join'),
+    simulated: () => store.joinByInvite(code),
+  );
+
   /// Asks the coach a free question about [courseId]. The server answers
   /// with Gemini, grounded in the course's lectures. Always asks the real
   /// API in fallback mode; on failure it throws and the chat says the coach

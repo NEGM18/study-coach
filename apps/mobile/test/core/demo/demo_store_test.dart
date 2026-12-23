@@ -85,4 +85,12 @@ void main() {
       ]);
     }
   });
+
+  test('offline demo invites open and join a demo course', () {
+    final store = DemoStore();
+    final code = store.courseInvite(2)['code']! as String;
+    expect(store.inviteCourse(code.toLowerCase())['course_id'], 2);
+    expect(store.joinByInvite(code)['course_id'], 2);
+    expect(() => store.inviteCourse('NOPENOPE'), throwsA(isA<Object>()));
+  });
 }

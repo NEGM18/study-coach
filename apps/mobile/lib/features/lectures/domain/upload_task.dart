@@ -45,6 +45,7 @@ class UploadTask {
     this.lectureId,
     this.outcome,
     this.retries = 0,
+    this.bytesPerSecond,
   });
 
   factory fromJson(Map<String, Object?> json) => UploadTask(
@@ -89,6 +90,19 @@ class UploadTask {
   /// Failed tries in a row, for the wait before the next one.
   final int retries;
 
+  /// Measured send speed while sending, for the time left. Not saved.
+  final double? bytesPerSecond;
+
+  /// About how long the rest takes at the measured speed, or null.
+  Duration? get timeLeft {
+    final speed = bytesPerSecond;
+    if (speed == null || speed <= 0 || phase != UploadPhase.sending) {
+      return null;
+    }
+    final seconds = ((totalBytes - sentBytes) / speed).ceil();
+    return Duration(seconds: seconds < 1 ? 1 : seconds);
+  }
+
   /// 0 to 1, from bytes really sent.
   double get progress =>
       totalBytes == 0 ? 0 : (sentBytes / totalBytes).clamp(0, 1).toDouble();
@@ -100,6 +114,7 @@ class UploadTask {
     int? lectureId,
     UploadOutcome? outcome,
     int? retries,
+    double? bytesPerSecond,
   }) => UploadTask(
     localId: localId,
     courseId: courseId,
@@ -116,6 +131,7 @@ class UploadTask {
     lectureId: lectureId ?? this.lectureId,
     outcome: outcome ?? this.outcome,
     retries: retries ?? this.retries,
+    bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{

@@ -27,6 +27,10 @@ class UploadController extends Notifier<UploadTask?> {
   List<int>? _bytes;
   bool _isRunning = false;
   int _lastShownPercent = -1;
+  DateTime? _speedFrom;
+  int _speedFromBytes = 0;
+
+  DateTime _now() => ref.read(uploadClockProvider)();
 
   LectureUploader get _uploader => ref.read(lectureUploaderProvider);
 
@@ -155,6 +159,7 @@ class UploadController extends Notifier<UploadTask?> {
     }
     _isRunning = true;
     _cancelToken = CancelToken();
+    _speedFrom = null;
     state = task.copyWith(phase: UploadPhase.sending);
     try {
       final bytes = _bytes ??= await _store.readFile(task.filePath);
@@ -209,7 +214,24 @@ class UploadController extends Notifier<UploadTask?> {
       sentBytes: sentBytes,
       phase: UploadPhase.sending,
       retries: 0,
+      bytesPerSecond: _speed(sentBytes),
     );
+  }
+
+  /// Bytes per second since this try started, once it ran a moment.
+  double? _speed(int sentBytes) {
+    final now = _now();
+    final from = _speedFrom;
+    if (from == null) {
+      _speedFrom = now;
+      _speedFromBytes = sentBytes;
+      return null;
+    }
+    final seconds = now.difference(from).inMilliseconds / 1000;
+    if (seconds < 1) {
+      return null;
+    }
+    return (sentBytes - _speedFromBytes) / seconds;
   }
 
   void _setPhase(UploadPhase phase) {

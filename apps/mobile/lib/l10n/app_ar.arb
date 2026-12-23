@@ -917,5 +917,29 @@
       }
     }
   },
-  "uploadRefusedBody": "السيرفر رفض الملف. اتأكد من نوعه وحجمه وجرّب تاني."
+  "uploadRefusedBody": "السيرفر رفض الملف. اتأكد من نوعه وحجمه وجرّب تاني.",
+  "uploadSecondsLeft": "فاضل حوالي {n} ثانية",
+  "@uploadSecondsLeft": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadMinutesLeft": "فاضل حوالي {n} دقيقة",
+  "@uploadMinutesLeft": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadStoppedAt": "وقف عند {percent}",
+  "@uploadStoppedAt": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -244,6 +244,8 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
               UploadPhase.waitingForNetwork ||
               UploadPhase.finishing => UploadProgressView(
                 task: task!,
+                onRetry: uploads.retryNow,
+                onBack: () => context.go('/'),
                 onCancel: () async {
                   await uploads.cancel();
                   if (context.mounted) {
@@ -482,10 +484,29 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
 /// Real upload progress from bytes sent, with cancel. Also says when it
 /// waits for a connection and when the server is joining the parts.
 class UploadProgressView extends StatelessWidget {
-  const new({required this.task, required this.onCancel, super.key});
+  const new({
+    required this.task,
+    required this.onCancel,
+    this.onRetry,
+    this.onBack,
+    super.key,
+  });
 
   final UploadTask task;
   final VoidCallback onCancel;
+
+  /// Tries a waiting upload now instead of after its wait.
+  final VoidCallback? onRetry;
+  final VoidCallback? onBack;
+
+  static String _left(AppLocalizations l10n, Duration? left) {
+    if (left == null) {
+      return '';
+    }
+    return left.inSeconds < 60
+        ? ' · ${l10n.uploadSecondsLeft('${left.inSeconds}')}'
+        : ' · ${l10n.uploadMinutesLeft('${(left.inSeconds / 60).ceil()}')}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -522,7 +543,14 @@ class UploadProgressView extends StatelessWidget {
                 children: <Widget>[
                   Expanded(child: Text(status, style: textTheme.labelLarge)),
                   const SizedBox(width: 8),
-                  Text(percent(task.progress), style: textTheme.labelLarge),
+                  Text(
+                    isWaiting
+                        ? l10n.uploadStoppedAt(percent(task.progress))
+                        : percent(task.progress),
+                    style: textTheme.labelLarge?.copyWith(
+                      color: isWaiting ? AppColors.warning : null,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -549,10 +577,10 @@ class UploadProgressView extends StatelessWidget {
                   ),
                   Text(
                     l10n.uploadSentOf(
-                      _sizeLabel(task.sentBytes),
-                      _sizeLabel(task.totalBytes),
-                    ),
-                    textDirection: TextDirection.ltr,
+                          _sizeLabel(task.sentBytes),
+                          _sizeLabel(task.totalBytes),
+                        ) +
+                        _left(l10n, task.timeLeft),
                     style: textTheme.bodySmall?.copyWith(
                       color: AppColors.textMuted,
                     ),
@@ -565,12 +593,28 @@ class UploadProgressView extends StatelessWidget {
         const SizedBox(height: 16),
         InfoBanner(text: l10n.uploadKeepsGoing),
         const SizedBox(height: 16),
-        if (task.phase != UploadPhase.finishing)
+        if (isWaiting && onRetry != null) ...<Widget>[
+          AppButton(
+            label: l10n.retry,
+            icon: Icons.refresh_rounded,
+            onPressed: onRetry,
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (task.phase != UploadPhase.finishing) ...<Widget>[
           AppButton(
             label: l10n.uploadCancel,
-            kind: AppButtonKind.ghost,
+            kind: AppButtonKind.danger,
             icon: Icons.close_rounded,
             onPressed: onCancel,
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (onBack != null)
+          AppButton(
+            label: l10n.backToChat,
+            kind: AppButtonKind.ghost,
+            onPressed: onBack,
           ),
       ],
     );

@@ -23,6 +23,7 @@ void main() {
     UploadTask task,
     VoidCallback onCancel, {
     Locale locale = const Locale('en'),
+    VoidCallback? onRetry,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -30,7 +31,11 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
-          body: UploadProgressView(task: task, onCancel: onCancel),
+          body: UploadProgressView(
+            task: task,
+            onCancel: onCancel,
+            onRetry: onRetry,
+          ),
         ),
       ),
     );
@@ -49,16 +54,40 @@ void main() {
     expect(cancelled, 1);
   });
 
-  testWidgets('says it waits for the connection and keeps the bytes', (
+  testWidgets('says it waits for the connection and can try now', (
     tester,
   ) async {
+    var retried = 0;
     await pump(
       tester,
       _task(UploadPhase.waitingForNetwork, 6 * 1000 * 1000),
       () {},
+      onRetry: () => retried++,
     );
     expect(find.textContaining('No connection right now'), findsOneWidget);
-    expect(find.text('30%'), findsOneWidget);
+    expect(find.text('Stopped at 30%'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    expect(retried, 1);
+  });
+
+  test('time left comes from the measured speed', () {
+    const task = UploadTask(
+      localId: 'u1',
+      courseId: 3,
+      title: 'Lecture 7',
+      sourceType: 'pdf',
+      contentType: 'application/pdf',
+      fileName: 'lec7.pdf',
+      filePath: '/x',
+      totalBytes: 4200,
+      sentBytes: 2700,
+      bytesPerSecond: 150,
+    );
+    expect(task.timeLeft, const Duration(seconds: 10));
+    expect(
+      task.copyWith(phase: UploadPhase.waitingForNetwork).timeLeft,
+      isNull,
+    );
   });
 
   testWidgets('reads in Arabic', (tester) async {

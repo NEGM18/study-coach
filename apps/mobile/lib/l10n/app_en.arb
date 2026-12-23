@@ -62,6 +62,15 @@
   "examInDays": "Exam in {days} days",
   "examReadiness": "Exam readiness",
   "feedbackSource": "From the lecture: the right answer is explained in the summary.",
+  "quizReadThisPart": "Read this part: {place}",
+  "@quizReadThisPart": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "quizSourceBelow": "Read the lecture part below again.",
   "explanationWhy": "Why this is the answer",
   "explanationLoading": "Writing an explanation…",
   "clearerQuestion": "Which explanation is clearer?",
@@ -119,6 +128,7 @@
   "maxSize": "Max size {n} MB",
   "minutes": "minutes",
   "minutesLeftToday": "{n} min left today",
+  "todayGoalDone": "Today's goal done",
   "minutesProgress": "{done} of {total} min",
   "minutesShort": "{n} min",
   "minutesSuggested": "Suggested",
@@ -155,6 +165,29 @@
   "noticeLectureReadyBody": "The summary and questions are ready.",
   "noticeLectureReadyTitle": "BST lecture is ready",
   "noticePlanBody": "We changed today's plan based on your last quiz.",
+  "noticeLectureReadyNamed": "“{lecture}” is ready",
+  "noticeLectureReadyGeneric": "Your lecture is ready",
+  "noticeLectureReadyIn": "Its summary, quiz and flashcards are ready in {course}.",
+  "noticeLectureFailedNamed": "We couldn't process “{lecture}”",
+  "noticeLectureFailedGeneric": "We couldn't process your lecture",
+  "noticeLectureFailedBody": "Open it to try again, or upload a clearer file.",
+  "noticePlanTopicBody": "After your answers on {topic} ({mastery}), it's now step {step} of your plan: {action}.",
+  "noticePlanCourseTitle": "{course} plan updated",
+  "noticeExamToday": "Your {course} exam is today",
+  "noticeExamTomorrow": "Your {course} exam is tomorrow",
+  "noticeExamInDays": "{course} exam in {days} days",
+  "noticeExamPassed": "{course} exam day has passed",
+  "noticeExamSoonBody": "Your plan puts your weakest topics first until then.",
+  "noticesEmptyTitle": "No notifications yet",
+  "noticesEmptyBody": "We'll tell you here when a lecture is ready, your plan changes or an exam is near.",
+  "noticesUnavailable": "Notifications will show here once the server update is live.",
+  "noticeJustNow": "Just now",
+  "noticeMinutesAgo": "{n} min ago",
+  "noticeHoursAgo": "{n} h ago",
+  "noticeDaysAgo": "{n} d ago",
+  "noticeAlertChannelName": "Lecture and plan updates",
+  "noticeAlertChannelDescription": "When a lecture you uploaded is ready, or a quiz changes your study plan.",
+  "noticeMoreUpdates": "{n} more updates in Study Coach",
   "notifications": "Notifications",
   "onboard1Title": "Upload the lecture",
   "onboard1Body": "Audio, slides or PDF — I'll summarise it in the professor's own words.",
@@ -519,6 +552,78 @@
     }
   },
   "usageLimitBack": "Back",
+  "contentAllTopics": "All · {count}",
+  "@contentAllTopics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCountChip": "{name} · {count}",
+  "@topicCountChip": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicFilterLabel": "Topics in this lecture",
+  "slideNumber": "Slide {number}",
+  "@slideNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageNumber": "Page {number}",
+  "@pageNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "quizOnLabel": "Quiz on",
+  "quizScopeTopic": "A topic",
+  "quizScopeLecture": "A lecture",
+  "quizScopeCourse": "Whole course",
+  "courseQuizHint": "Questions from every topic, weakest first.",
+  "noFinishedLectures": "No finished lectures yet.",
+  "courseQuizOf": "Course quiz: {name}",
+  "quizShortNote": "Only {n} questions on this so far",
+  "quizEmptyTitle": "No questions here yet",
+  "quizEmptyBody": "Upload a lecture on this and I'll write questions from it.",
+  "planWhyQuiz": "You got {score} in {topic}",
+  "planWhyExam": "Your {course} exam is now on {date}",
+  "planWhyExamRemoved": "You removed the {course} exam date",
+  "planWhyDailyGoal": "Your daily goal is now {n} min",
+  "planDidAdd": "we added {n} min",
+  "planDidCut": "we took off {n} min",
+  "planDidMove": "we moved {task} to {day}",
+  "planDidReorder": "we reordered your tasks",
+  "planJoin": " and ",
+  "planChangeSentence": "{why}, so {did}.",
+  "planTaskAssess": "{topic} check",
+  "planTaskPractice": "{topic} practice",
+  "planTaskReview": "{topic} review",
+  "planDayToday": "today",
+  "planDayTomorrow": "tomorrow",
+  "planNoChangeAfterQuiz": "Your plan stays the same.",
+  "planDayEmpty": "Nothing planned this day.",
+  "planExamDay": "{course} exam",
+  "planFollowUp": "quick review",
+  "flashcardsPickNotSaved": "Couldn't save that pick. Check your connection.",
+  "cardsDueToday": "{n} due today",
+  "dueDeckTitle": "Cards due today",
+  "dueDeckEmptyTitle": "Nothing to review today",
+  "dueDeckEmptyBody": "Cards you mark to review again come back here the next day.",
+  "dueCardsTitle": "{n} flashcards to review today",
+  "dueCardsAction": "Review now",
   "deleteAccountConfirmWord": "DELETE",
   "deleteAccountTypeToConfirm": "Type \"{word}\" to confirm",
   "deleteAccountFailed": "Couldn't delete the account right now. Try again."

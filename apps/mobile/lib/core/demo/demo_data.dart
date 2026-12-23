@@ -122,27 +122,36 @@ const List<Json> demoSeedLectures = <Json>[
 ];
 
 /// Transcript segments, written in the style model B produces: Egyptian
-/// Arabic with English terms kept in Latin script, lowercased.
+/// Arabic with English terms kept in Latin script, lowercased, each tagged
+/// with a syllabus topic the way model C does.
 const List<Json> demoTranscript = <Json>[
   {
+    'chunk_id': 'ds_lec03_c001',
+    'topic_id': 13,
     'start_s': 0.0,
     'end_s': 7.4,
     'text': 'طيب يا جماعه النهارده هنتكلم عن ال binary search tree',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c002',
+    'topic_id': 13,
     'start_s': 7.4,
     'end_s': 15.9,
     'text': 'الفكره ببساطه ان كل node ليها key وكل اللي على الشمال اصغر منه وكل اللي على اليمين اكبر منه',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c003',
+    'topic_id': 13,
     'start_s': 15.9,
     'end_s': 23.2,
     'text': 'فلو عايز اعمل search عن رقم ببدا من ال root واقارن',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c004',
+    'topic_id': 13,
     'start_s': 23.2,
     'end_s': 31.8,
     'text':
@@ -150,42 +159,56 @@ const List<Json> demoTranscript = <Json>[
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c005',
+    'topic_id': 13,
     'start_s': 31.8,
     'end_s': 40.5,
     'text': 'وده معناه ان ال search بياخد o of h حيث h هو ارتفاع الشجره',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c006',
+    'topic_id': 13,
     'start_s': 40.5,
     'end_s': 49.0,
     'text': 'لو الشجره balanced يبقى h حوالي log n لكن لو دخلت الارقام مترتبه الشجره هتبقى زي linked list',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c007',
+    'topic_id': 13,
     'start_s': 49.0,
     'end_s': 57.3,
     'text': 'وساعتها ال worst case يبقى o of n وده سؤال بيجي في الامتحان كتير',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c008',
+    'topic_id': 13,
     'start_s': 57.3,
     'end_s': 66.1,
     'text': 'ال insert نفس فكره ال search بالظبط بنمشي لحد ما نلاقي مكان فاضي ونحط ال node الجديده',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c009',
+    'topic_id': 13,
     'start_s': 66.1,
     'end_s': 75.0,
     'text': 'اما ال delete فليه تلات حالات node من غير اولاد او ليها ابن واحد او ليها ابنين',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c010',
+    'topic_id': 13,
     'start_s': 75.0,
     'end_s': 84.6,
     'text': 'في حاله الابنين بنستبدلها بال inorder successor يعني اصغر قيمه في ال right subtree',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c011',
+    'topic_id': 14,
     'start_s': 84.6,
     'end_s': 92.0,
     'text':
@@ -202,7 +225,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 1,
     'front': 'يعني إيه binary search tree؟',
     'back': 'كل key على الشمال أصغر من ال node، وكل key على اليمين أكبر منها.',
-    'chunk_id': 'ds_lec03_c001',
+    'chunk_id': 'ds_lec03_c002',
     'start_s': 7.4,
   },
   {
@@ -210,7 +233,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 2,
     'front': 'ال search في BST بياخد وقت قد إيه؟',
     'back': 'O(h) حيث h ارتفاع الشجرة: log n لو balanced، و n في أسوأ حالة.',
-    'chunk_id': 'ds_lec03_c002',
+    'chunk_id': 'ds_lec03_c005',
     'start_s': 31.8,
   },
   {
@@ -218,7 +241,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 3,
     'front': 'إيه اللي يحصل لو دخلنا أرقام مترتبة؟',
     'back': 'الشجرة بتبقى زي linked list وال search يبقى O(n).',
-    'chunk_id': 'ds_lec03_c003',
+    'chunk_id': 'ds_lec03_c006',
     'start_s': 40.5,
   },
   {
@@ -226,7 +249,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 4,
     'front': 'إزاي بنعمل insert؟',
     'back': 'بنمشي نفس طريق ال search لحد أول مكان فاضي ونحط ال node هناك.',
-    'chunk_id': 'ds_lec03_c004',
+    'chunk_id': 'ds_lec03_c008',
     'start_s': 57.3,
   },
   {
@@ -234,7 +257,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 5,
     'front': 'إيه حالات ال delete؟',
     'back': 'node من غير أولاد، أو ليها ابن واحد، أو ليها ابنين.',
-    'chunk_id': 'ds_lec03_c005',
+    'chunk_id': 'ds_lec03_c009',
     'start_s': 66.1,
   },
   {
@@ -242,7 +265,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 6,
     'front': 'node ليها ابنين: بنستبدلها بإيه؟',
     'back': 'بال inorder successor: أصغر قيمة في ال right subtree.',
-    'chunk_id': 'ds_lec03_c005',
+    'chunk_id': 'ds_lec03_c010',
     'start_s': 75.0,
   },
   {
@@ -250,7 +273,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 7,
     'front': 'أنهي traversal بيطلع الأرقام مترتبة؟',
     'back': 'ال inorder traversal بيطلعها تصاعدي.',
-    'chunk_id': 'ds_lec03_c006',
+    'chunk_id': 'ds_lec03_c011',
     'start_s': 84.6,
   },
 ];
@@ -258,27 +281,27 @@ const List<Json> demoFlashcards = <Json>[
 /// Grounded summary points; each cites the chunk it came from.
 const List<Json> demoSummaryPoints = <Json>[
   {
-    'chunk_id': 'ds_lec03_c001',
+    'chunk_id': 'ds_lec03_c002',
     'text': 'In a binary search tree, every key in the left subtree is smaller than the node and every key in the right subtree is larger.',
   },
   {
-    'chunk_id': 'ds_lec03_c002',
+    'chunk_id': 'ds_lec03_c005',
     'text': 'Search starts at the root and moves left or right by comparison; it costs O(h), where h is the tree height.',
   },
   {
-    'chunk_id': 'ds_lec03_c003',
+    'chunk_id': 'ds_lec03_c006',
     'text': 'A balanced tree has h ≈ log n; inserting sorted keys degrades the tree to a linked list with O(n) search.',
   },
   {
-    'chunk_id': 'ds_lec03_c004',
+    'chunk_id': 'ds_lec03_c008',
     'text': 'Insert follows the search path and attaches the new node at the first empty child position.',
   },
   {
-    'chunk_id': 'ds_lec03_c005',
+    'chunk_id': 'ds_lec03_c009',
     'text': 'Delete has three cases: leaf, one child, two children; the two-child case swaps in the in-order successor.',
   },
   {
-    'chunk_id': 'ds_lec03_c006',
+    'chunk_id': 'ds_lec03_c011',
     'text': 'In-order traversal of any BST visits the keys in ascending order.',
   },
 ];
@@ -292,6 +315,9 @@ class DemoQuestion {
     required this.stem,
     required this.choices,
     required this.correctIndex,
+    this.hint,
+    this.explanation,
+    this.sourceStartS,
   });
 
   final int questionId;
@@ -299,13 +325,47 @@ class DemoQuestion {
   final String stem;
   final List<String> choices;
   final int correctIndex;
+  final String? hint;
+  final String? explanation;
 
+  /// Where in the sample recording ([demoTranscript]) the answer is said.
+  final double? sourceStartS;
+
+  /// What `GET /lectures/{id}/questions` sends: no key and no explanation.
   Json toJson() => <String, Object?>{
     'question_id': questionId,
     'topic_id': topicId,
     'stem': stem,
     'choices': choices,
+    'hint': hint,
+    'has_source': sourceStartS != null,
   };
+
+  /// The part of `POST /quiz-attempts` sent after the answer.
+  Json feedbackJson() {
+    final start = sourceStartS;
+    Json? source;
+    if (start != null) {
+      final segment = demoTranscript.firstWhere(
+        (row) => row['start_s'] == start,
+        orElse: () => demoTranscript.first,
+      );
+      source = <String, Object?>{
+        'lecture_id': demoLectureId,
+        'lecture_title': 'Lecture 3: Binary Search Trees',
+        'text': segment['text'],
+        'start_s': start,
+        'end_s': segment['end_s'],
+        'slide_no': null,
+        'has_audio': true,
+      };
+    }
+    return <String, Object?>{
+      'correct_index': correctIndex,
+      'explanation': explanation,
+      'source': source,
+    };
+  }
 }
 
 const List<DemoQuestion> demoQuestions = <DemoQuestion>[
@@ -315,6 +375,11 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
     stem: 'What is the worst-case time to search a BST with n keys?',
     choices: <String>['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
     correctIndex: 2,
+    hint: 'Think about what the tree looks like when the keys come in order.',
+    explanation:
+        'Search takes time proportional to the height. Inserted in order, the '
+        'tree becomes a linked list of height n, so the worst case is O(n).',
+    sourceStartS: 49,
   ),
   DemoQuestion(
     questionId: 1002,
@@ -327,6 +392,11 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
       'Complete tree',
     ],
     correctIndex: 1,
+    hint: 'كل رقم جديد أكبر من اللي قبله، فهيروح فين؟',
+    explanation:
+        'كل رقم أكبر من اللي قبله فبيتحط على اليمين، فالشجرة بتبقى زي '
+        'linked list ناحية اليمين.',
+    sourceStartS: 40.5,
   ),
   DemoQuestion(
     questionId: 1003,
@@ -339,6 +409,11 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
       'Any leaf',
     ],
     correctIndex: 2,
+    hint: 'The professor lists three cases for delete; look at the last one.',
+    explanation:
+        'With two children, the node is replaced by its in-order successor, '
+        'the smallest key in its right subtree, so the order stays correct.',
+    sourceStartS: 75,
   ),
   DemoQuestion(
     questionId: 1004,
@@ -346,6 +421,10 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
     stem: 'Which traversal of a BST prints the keys in ascending order?',
     choices: <String>['Pre-order', 'In-order', 'Post-order', 'Level-order'],
     correctIndex: 1,
+    hint: 'Left subtree, then the node, then the right subtree.',
+    explanation:
+        'In-order visits the left subtree, the node, then the right subtree, '
+        'and in a BST that is smallest to largest.',
   ),
   DemoQuestion(
     questionId: 1005,
@@ -363,3 +442,58 @@ const Map<int, List<bool>> demoSeedAnswers = <int, List<bool>>{
   22: <bool>[true, false, false],
   23: <bool>[true, true, true, false, true],
 };
+
+/// SIMULATED notices (the rows `GET /notifications` returns), shown before
+/// sign-in, for local sign-ins and in demo mode. [now] dates them.
+List<Json> demoNotices(DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  final exam = today.add(const Duration(days: 12));
+  String day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  return <Json>[
+    <String, Object?>{
+      'notification_id': 3,
+      'kind': 'lecture_ready',
+      'course_id': demoCourseId,
+      'lecture_id': demoLectureId,
+      'data': <String, Object?>{
+        'lecture_title': 'Lecture 3: Binary Search Trees',
+        'source_type': 'audio',
+      },
+      'created_at': now
+          .subtract(const Duration(minutes: 20))
+          .toUtc()
+          .toIso8601String(),
+      'read_at': null,
+    },
+    <String, Object?>{
+      'notification_id': 2,
+      'kind': 'plan_updated',
+      'course_id': demoCourseId,
+      'lecture_id': null,
+      'data': <String, Object?>{
+        'topic_id': 13,
+        'topic_name': 'Binary search trees',
+        'mastery': 0.4,
+        'action': 'practice',
+        'position': 1,
+        'previous_position': 3,
+      },
+      'created_at': now
+          .subtract(const Duration(hours: 3))
+          .toUtc()
+          .toIso8601String(),
+      'read_at': null,
+    },
+    <String, Object?>{
+      'notification_id': 1,
+      'kind': 'exam_soon',
+      'course_id': demoCourseId,
+      'lecture_id': null,
+      'data': <String, Object?>{'exam_on': day(exam), 'days_left': 12},
+      'created_at': today.toUtc().toIso8601String(),
+      'read_at': today.toUtc().toIso8601String(),
+    },
+  ];
+}

@@ -232,18 +232,37 @@ class SummaryPoint {
   final String text;
 }
 
+/// One excerpt of a lecture (`GET /lectures/{id}/chunks`): a stretch of the
+/// recording, or one slide or page, with the syllabus topic Model C gave it.
 class TranscriptSegment {
-  const new({required this.start, required this.end, required this.text});
+  const new({
+    required this.start,
+    required this.end,
+    required this.text,
+    this.chunkId,
+    this.topicId,
+    this.slideNo,
+  });
 
   factory fromJson(Json json) => TranscriptSegment(
     start: _double(json['start_s']) ?? 0,
     end: _double(json['end_s']) ?? 0,
     text: _string(json['text']) ?? '',
+    chunkId: _string(json['chunk_id']),
+    topicId: (json['topic_id'] as num?)?.toInt(),
+    slideNo: (json['slide_no'] as num?)?.toInt(),
   );
 
   final double start;
   final double end;
   final String text;
+  final String? chunkId;
+
+  /// Null until Model C has tagged the excerpt.
+  final int? topicId;
+
+  /// Set for slides and PDF pages; recordings have times instead.
+  final int? slideNo;
 }
 
 class QuizQuestion {
@@ -253,6 +272,8 @@ class QuizQuestion {
     required this.stem,
     required this.choices,
     this.answerAgreement,
+    this.hint,
+    this.hasSource = false,
   });
 
   factory fromJson(Json json) => QuizQuestion(
@@ -264,6 +285,8 @@ class QuizQuestion {
         '$choice',
     ],
     answerAgreement: _double(json['answer_agreement']),
+    hint: _nonBlank(json['hint']),
+    hasSource: json['has_source'] == true,
   );
 
   final int id;
@@ -275,7 +298,74 @@ class QuizQuestion {
   /// (0..1); null when the question was not checked.
   final double? answerAgreement;
 
+  /// A nudge written with the question that does not give the answer away;
+  /// null for questions written before hints existed.
+  final String? hint;
+
+  /// Whether the server knows the lecture part this question comes from. The
+  /// part itself ([QuizSource]) is sent only after the answer.
+  final bool hasSource;
+
   AnswerCheck get answerCheck => answerCheckFor(answerAgreement);
+}
+
+String? _nonBlank(Object? value) {
+  final text = _string(value)?.trim();
+  return text == null || text.isEmpty ? null : text;
+}
+
+/// The lecture part a quiz question comes from, sent with the graded answer:
+/// "read this part, Lecture 6 · 27:15" (or the slide number for slides).
+class QuizSource {
+  const new({
+    required this.lectureId,
+    required this.lectureTitle,
+    required this.text,
+    this.startS,
+    this.slideNo,
+    this.hasAudio = false,
+  });
+
+  /// Null when the row has no lecture.
+  static QuizSource? fromJson(Object? json) {
+    if (json is! Map<String, Object?>) {
+      return null;
+    }
+    final lectureId = json['lecture_id'];
+    if (lectureId is! num) {
+      return null;
+    }
+    final startS = _double(json['start_s']);
+    return QuizSource(
+      lectureId: lectureId.toInt(),
+      lectureTitle: _string(json['lecture_title']) ?? '',
+      text: _string(json['text']) ?? '',
+      startS: startS,
+      slideNo: (json['slide_no'] as num?)?.toInt(),
+      hasAudio: json['has_audio'] == true && startS != null,
+    );
+  }
+
+  final int lectureId;
+  final String lectureTitle;
+
+  /// A short quote of the excerpt.
+  final String text;
+
+  /// Seconds into the recording, for audio lectures.
+  final double? startS;
+
+  /// Slide number, for slide lectures.
+  final int? slideNo;
+  final bool hasAudio;
+
+  /// Where the lecture screen opens: at the time for a recording.
+  String get route {
+    final start = startS;
+    return start == null
+        ? '/lectures/$lectureId'
+        : '/lectures/$lectureId?t=${start.toStringAsFixed(1)}';
+  }
 }
 
 /// How sure the server is of a question's answer key.

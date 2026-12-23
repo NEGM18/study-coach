@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:record/record.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
@@ -14,17 +12,30 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
+import 'package:study_coach/features/lectures/domain/lecture_recording.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
+import 'package:study_coach/features/lectures/presentation/recording_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// A file the student picked or recorded.
 class _PickedFile {
-  const new(this.name, this.sizeLabel, this.contentType, this.bytes);
+  const new(
+    this.name,
+    this.sizeLabel,
+    this.contentType,
+    this.bytes, {
+    this.recordingPath,
+  });
 
   final String name;
   final String sizeLabel;
   final String contentType;
   final List<int> bytes;
+
+  /// Set for a lecture recorded in the app; the phone's copy is deleted once
+  /// the upload succeeds.
+  final String? recordingPath;
 }
 
 /// Extensions the picker offers per lecture type; video counts as a recording.
@@ -70,9 +81,12 @@ String _sizeLabel(int bytes) => bytes >= 1000 * 1000
 enum _Stage { form, uploading, done, failed }
 
 class UploadScreen extends ConsumerStatefulWidget {
-  const new({this.initialCourseId, super.key});
+  const new({this.initialCourseId, this.recordingPath, super.key});
 
   final int? initialCourseId;
+
+  /// A lecture recorded in the app, sent the same way as a picked file.
+  final String? recordingPath;
 
   @override
   ConsumerState<UploadScreen> createState() => _UploadScreenState();
@@ -87,17 +101,22 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   double _progress = 0;
   int? _lectureId;
   Timer? _ticker;
-  final AudioRecorder _recorder = AudioRecorder();
-  bool _isRecording = false;
-  int _recordSeconds = 0;
-  Timer? _recordTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    final path = widget.recordingPath;
+    if (path != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_loadRecording(path)),
+      );
+    }
+  }
 
   @override
   void dispose() {
     _title.dispose();
     _ticker?.cancel();
-    _recordTimer?.cancel();
-    unawaited(_recorder.dispose());
     super.dispose();
   }
 
@@ -140,57 +159,50 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     });
   }
 
-  Future<void> _toggleRecording() async {
+  /// Picks a lecture recorded on the record screen.
+  Future<void> _loadRecording(String path) async {
     final l10n = AppLocalizations.of(context);
-    if (_isRecording) {
-      _recordTimer?.cancel();
-      final path = await _recorder.stop();
-      setState(() => _isRecording = false);
-      if (path == null) {
-        return;
-      }
-      final bytes = await File(path).readAsBytes();
-      if (!mounted) {
-        return;
-      }
-      final stamp = DateTime.now();
-      setState(() {
-        _type = SourceType.audio;
-        _file = _PickedFile(
-          'recording_${stamp.hour}${stamp.minute}.m4a',
-          _sizeLabel(bytes.length),
-          'audio/mp4',
-          bytes,
-        );
-        if (_title.text.trim().isEmpty) {
-          _title.text = l10n.recordedLectureTitle;
-        }
-      });
-      return;
-    }
-    if (!await _recorder.hasPermission()) {
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final store = ref.read(recordingStoreProvider);
+    final List<int> bytes;
+    try {
+      bytes = await store.read(path);
+    } on Exception {
       if (mounted) {
-        showAppSnack(context, l10n.micPermissionNeeded);
+        showAppSnack(context, l10n.recordFailed);
       }
       return;
     }
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/lecture_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(
-      const RecordConfig(bitRate: 64000, sampleRate: 16000, numChannels: 1),
-      path: path,
-    );
+    if (!mounted || bytes.isEmpty) {
+      return;
+    }
+    if (bytes.length > _maxUploadBytes) {
+      showAppSnack(context, l10n.maxSize(50));
+      return;
+    }
+    final fileName = path.split(RegExp(r'[/\\]')).last;
+    final recordedAt = parseRecordingFileName(fileName)?.$2;
     setState(() {
-      _isRecording = true;
-      _recordSeconds = 0;
-      _file = null;
-    });
-    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() => _recordSeconds++);
+      _type = SourceType.audio;
+      _file = _PickedFile(
+        fileName,
+        _sizeLabel(bytes.length),
+        recordingContentType,
+        bytes,
+        recordingPath: path,
+      );
+      if (_title.text.trim().isEmpty) {
+        _title.text = recordedAt == null
+            ? l10n.recordedLectureTitle
+            : '${l10n.recordedLectureTitle} · '
+                  '${intl.DateFormat.MMMd(locale).add_jm().format(recordedAt)}';
       }
     });
+  }
+
+  /// Opens the record screen, or goes back to the recording in progress.
+  void _openRecorder(int courseId) {
+    unawaited(context.push('/record?course=$courseId'));
   }
 
   Future<void> _upload(int courseId) async {
@@ -219,6 +231,12 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           );
       await Future<void>.delayed(const Duration(milliseconds: 900));
       ref.invalidate(lecturesProvider(courseId));
+      final recordingPath = file.recordingPath;
+      if (recordingPath != null) {
+        // The server has it now; free the space on the phone.
+        await ref.read(recordingStoreProvider).delete(recordingPath);
+        ref.invalidate(savedRecordingsProvider);
+      }
       if (mounted) {
         setState(() {
           _progress = 1;
@@ -275,6 +293,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     final selected = ref.watch(sessionProvider).selectedCourseIds;
     final isArabic = isArabicContext(context);
     final file = _file;
+    final recording = ref.watch(recordingControllerProvider);
     final canUpload = file != null && _title.text.trim().isNotEmpty;
     final types = <(SourceType, String, String)>[
       (SourceType.audio, l10n.typeAudio, 'mp3 · m4a · mp4'),
@@ -319,23 +338,23 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         ),
         const SizedBox(height: 12),
         AppButton(
-          label: _isRecording
-              ? l10n.stopRecording(
-                  '${_recordSeconds ~/ 60}:${(_recordSeconds % 60).toString().padLeft(2, '0')}',
-                )
+          label: recording.isActive
+              ? l10n.recordingOngoing(formatElapsed(recording.elapsed))
               : l10n.recordInApp,
-          kind: _isRecording ? AppButtonKind.primary : AppButtonKind.ghost,
-          icon: _isRecording
-              ? Icons.stop_rounded
+          kind: recording.isActive
+              ? AppButtonKind.primary
+              : AppButtonKind.ghost,
+          icon: recording.isActive
+              ? Icons.graphic_eq_rounded
               : Icons.fiber_manual_record_rounded,
-          onPressed: _toggleRecording,
+          onPressed: () => _openRecorder(courseId),
         ),
         const SizedBox(height: 20),
         Text(l10n.file, style: textTheme.labelLarge),
         const SizedBox(height: 10),
         if (file == null)
           GlassCard(
-            onTap: _isRecording ? null : _pickFile,
+            onTap: _pickFile,
             padding: const EdgeInsetsDirectional.all(22),
             child: Column(
               children: <Widget>[

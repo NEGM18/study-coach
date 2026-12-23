@@ -5,6 +5,7 @@ import 'package:study_coach/features/chat/presentation/chat_screen.dart';
 import 'package:study_coach/features/courses/presentation/courses_screens.dart';
 import 'package:study_coach/features/flashcards/presentation/flashcards_screen.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
+import 'package:study_coach/features/lectures/presentation/record_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
@@ -92,8 +93,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/upload',
+        builder: (context, state) => UploadScreen(
+          initialCourseId: _query(state, 'course'),
+          recordingPath: state.uri.queryParameters['recording'],
+        ),
+      ),
+      GoRoute(
+        path: '/record',
         builder: (context, state) =>
-            UploadScreen(initialCourseId: _query(state, 'course')),
+            RecordScreen(initialCourseId: _query(state, 'course')),
       ),
       GoRoute(
         path: '/flashcards/:lectureId',

@@ -444,6 +444,7 @@ class _QuickActions extends StatelessWidget {
       (l10n.navProgress, Icons.bar_chart_rounded, '/progress'),
       (l10n.navCourses, Icons.menu_book_rounded, '/courses'),
       (l10n.navUpload, Icons.upload_rounded, '/upload'),
+      (l10n.navRecord, Icons.mic_rounded, '/record'),
       (l10n.navQuizzes, Icons.checklist_rounded, '/quizzes'),
     ];
     return SizedBox(

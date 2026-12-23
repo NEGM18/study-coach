@@ -4,6 +4,11 @@
     <!-- Study reminders: show them (Android 13+ asks) and keep them after a restart. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Lecture recording keeps going with the screen off: a foreground service
+         of the microphone type (LectureRecordingService) and a CPU wake lock. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application
         android:label="Study Coach"
         android:name="${applicationName}"
@@ -56,6 +61,10 @@
                 android:name="flutter_deeplinking_enabled"
                 android:value="true"/>
         </activity>
+        <service
+            android:name=".LectureRecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- Study reminders (flutter_local_notifications): fire scheduled
              reminders and put them back after a reboot or app update. -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />

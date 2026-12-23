@@ -101,7 +101,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/lectures/:id',
-        builder: (context, state) => LectureScreen(lectureId: _id(state, 'id')),
+        builder: (context, state) => LectureScreen(
+          lectureId: _id(state, 'id'),
+          // Opened from a quiz source: play the recording from this second.
+          startAt: double.tryParse(state.uri.queryParameters['t'] ?? ''),
+        ),
       ),
       GoRoute(
         path: '/upload',

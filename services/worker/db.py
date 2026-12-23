@@ -14,6 +14,7 @@ from ml_core.schemas import Attempt, Flashcard, StudyPlanItem, SummaryPoint, Top
 LOGGER = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 60
 DOWNLOAD_TIMEOUT_SECONDS = 300
+FEEDBACK_COLUMNS = ("hint", "explanation", "chunk_id")  # added by migration 0018
 
 
 def _now() -> str:
@@ -127,8 +128,17 @@ class WorkerDB:
         return int(self._call("POST", "/rest/v1/rpc/worker_save_lecture_chunks", body))
 
     def insert_questions(self, rows: list[dict]) -> None:
-        if rows:
+        """Insert quiz rows; before migration 0018 they are saved without hint, explanation and chunk_id."""
+        if not rows:
+            return
+        try:
             self._call("POST", "/rest/v1/quiz_questions", rows, prefer="return=minimal")
+        except BackendError:
+            if not any(key in row for row in rows for key in FEEDBACK_COLUMNS):
+                raise
+            LOGGER.warning("quiz questions saved without feedback columns (apply migration 0018)")
+            plain = [{k: v for k, v in row.items() if k not in FEEDBACK_COLUMNS} for row in rows]
+            self._call("POST", "/rest/v1/quiz_questions", plain, prefer="return=minimal")
 
     def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None:
         """Replace the lecture's deck; a re-processed lecture gets fresh cards."""

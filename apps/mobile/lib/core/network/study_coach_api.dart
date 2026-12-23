@@ -219,6 +219,16 @@ class StudyCoachApi {
     simulated: () => store.questions(lectureId),
   );
 
+  /// The questions of a new quiz (`GET /quiz-questions`) by lecture, topic,
+  /// whole course or placement. [query] has `scope` and `course_id`,
+  /// `lecture_id`, `topic_id` (comma separated) and `count` as needed. The
+  /// answer has `questions`, plus `requested` and `available` counts.
+  Future<Json> getQuizQuestions(Map<String, dynamic> query) => fallback.run(
+    operation: 'GET /quiz-questions',
+    live: () => _getMap('/quiz-questions', query: query),
+    simulated: () => store.quizQuestions(query),
+  );
+
   /// The lecture's generated flashcards in order (`GET /lectures/{id}/flashcards`).
   /// Each row has `front`, `back`, and the `chunk_id`, `start_s` and
   /// `slide_no` of the excerpt its answer comes from. Empty until made.

@@ -299,6 +299,7 @@
       }
     }
   },
+  "todayGoalDone": "خلصت هدف النهارده",
   "minutesProgress": "{done} من {total} دقيقة",
   "@minutesProgress": {
     "placeholders": {
@@ -1057,5 +1058,67 @@
       }
     }
   },
-  "usageLimitBack": "رجوع"
+  "usageLimitBack": "رجوع",
+  "contentAllTopics": "الكل · {count}",
+  "@contentAllTopics": {
+    "description": "First topic chip in a lecture's Content tab: every excerpt, with the count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCountChip": "{name} · {count}",
+  "@topicCountChip": {
+    "description": "A topic chip: the syllabus topic Model C tagged and how many excerpts carry it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicFilterLabel": "المواضيع في المحاضرة",
+  "slideNumber": "شريحة {number}",
+  "@slideNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageNumber": "صفحة {number}",
+  "@pageNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "quizOnLabel": "الاختبار على",
+  "quizScopeTopic": "موضوع",
+  "quizScopeLecture": "محاضرة",
+  "quizScopeCourse": "المادة كلها",
+  "courseQuizHint": "أسئلة من كل المواضيع، نبدأ بالأضعف.",
+  "noFinishedLectures": "مفيش محاضرات جاهزة لسه.",
+  "courseQuizOf": "اختبار المادة: {name}",
+  "@courseQuizOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "quizShortNote": "فيه {n} أسئلة بس لحد دلوقتي على ده",
+  "@quizShortNote": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "quizEmptyTitle": "مفيش أسئلة هنا لسه",
+  "quizEmptyBody": "ارفع محاضرة عن الموضوع ده وهكتب منها أسئلة."
 }

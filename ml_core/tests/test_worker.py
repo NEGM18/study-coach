@@ -419,6 +419,51 @@ def test_load_settings_reads_the_named_configs(tmp_path: Path) -> None:
     assert settings["study_plan"] == {"target_mastery": 0.8}
 
 
+def test_quiz_drafts_keep_their_source_chunk_hint_and_explanation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def fake_question(chunk):  # noqa: ANN001, ANN202
+        return {
+            "topic_id": chunk.topic_id, "stem": "?", "choices": ["a", "b"], "answer_index": 0,
+            "hint": "Look at the first slide.", "explanation": "The slide says a.",
+        }  # fmt: skip
+
+    monkeypatch.setattr(pipelines, "generate_quiz_question", fake_question)
+    db = FakeDB([{"job_id": 7, "job_type": "lecture_slides", "lecture_id": 12, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert [q["chunk_id"] for q in db.questions] == ["l12_s001", "l12_s002"]
+    assert {q["hint"] for q in db.questions} == {"Look at the first slide."}
+    assert {q["explanation"] for q in db.questions} == {"The slide says a."}
+
+
+def test_insert_questions_retries_without_feedback_columns_before_migration_0018() -> None:
+    from services.worker.db import BackendError, WorkerDB
+
+    sent: list[list[dict]] = []
+
+    def fake_call(method: str, path: str, body: object = None, prefer: str = "") -> None:  # noqa: ARG001
+        sent.append(body)  # type: ignore[arg-type]
+        if any("hint" in row for row in body):  # type: ignore[union-attr]
+            raise BackendError("column quiz_questions.hint does not exist")
+
+    db = WorkerDB("https://example.test", "key", "lectures")
+    db._call = fake_call  # type: ignore[method-assign]
+    db.insert_questions([{"stem": "?", "hint": "h", "explanation": "e", "chunk_id": "c1"}])
+    assert sent[-1] == [{"stem": "?"}]
+
+
+def test_insert_questions_raises_other_errors() -> None:
+    from services.worker.db import BackendError, WorkerDB
+
+    def fake_call(method: str, path: str, body: object = None, prefer: str = "") -> None:  # noqa: ARG001
+        raise BackendError("down")
+
+    db = WorkerDB("https://example.test", "key", "lectures")
+    db._call = fake_call  # type: ignore[method-assign]
+    with pytest.raises(BackendError):
+        db.insert_questions([{"stem": "?"}])
+
+
 class _FakeResponse:
     def __init__(self, payload: dict) -> None:
         self.payload = payload

@@ -5,6 +5,7 @@ import 'package:study_coach/core/l10n/locale_provider.dart';
 import 'package:study_coach/core/notifications/reminder_sync.dart';
 import 'package:study_coach/core/router/app_router.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/features/notifications/presentation/notice_alerts.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 export 'package:study_coach/core/l10n/locale_provider.dart';
@@ -17,7 +18,10 @@ class StudyCoachApp extends ConsumerWidget {
     final locale = ref.watch(localeProvider);
     final router = ref.watch(appRouterProvider);
     // Keeps the phone's study reminders in step with the plan.
-    ref.watch(reminderSyncProvider);
+    ref
+      ..watch(reminderSyncProvider)
+      // Checks for new notices (lecture ready, plan updated) while open.
+      ..watch(noticeWatcherProvider);
 
     return MaterialApp.router(
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,

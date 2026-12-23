@@ -13,6 +13,7 @@ import 'package:study_coach/features/chat/presentation/chat_cards.dart';
 import 'package:study_coach/features/chat/presentation/chat_controller.dart';
 import 'package:study_coach/features/chat/presentation/voice_controller.dart';
 import 'package:study_coach/features/lectures/presentation/upload_status_banner.dart';
+import 'package:study_coach/features/notifications/presentation/notifications_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Home: an AI chat with the study coach. Answers come as rich cards, and
@@ -131,6 +132,7 @@ class _ChatHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final session = ref.watch(sessionProvider);
+    final unreadNotices = ref.watch(unreadNoticeCountProvider);
     final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 8),
@@ -177,8 +179,8 @@ class _ChatHeader extends ConsumerWidget {
             const SizedBox(width: 8),
           ],
           Badge(
-            isLabelVisible: session.unreadNotifications > 0,
-            label: Text('${session.unreadNotifications}'),
+            isLabelVisible: unreadNotices > 0,
+            label: Text('$unreadNotices'),
             backgroundColor: AppColors.primaryStrong,
             child: RoundIconButton(
               icon: Icons.notifications_none_rounded,

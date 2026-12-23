@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
+import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -304,7 +305,7 @@ class ReadinessCard extends StatelessWidget {
               label: l10n.placementQuiz,
               isSmall: true,
               icon: Icons.checklist_rounded,
-              onPressed: () => context.push('/quiz/start?course=$courseId'),
+              onPressed: () => context.push(placementQuizLocation(courseId)),
             ),
         ],
       ),

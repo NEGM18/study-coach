@@ -21,6 +21,19 @@ import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
 import { cleanQuizResult, historyLimit, historySummary, InvalidQuizResult } from "./quiz_history.ts";
+import * as uploads from "./resumable_uploads.ts";
+import {
+  buildWeek,
+  type ChangeReason,
+  type CoursePlanInput,
+  diffWeeks,
+  type ExamChange,
+  hasCause,
+  isRecent,
+  type PlanItemRow,
+  quizResults,
+  type WeekDay,
+} from "./plan_week.ts";
 import {
   type Candidate,
   InvalidQuizRequest,
@@ -29,9 +42,11 @@ import {
   selectQuestions,
 } from "./quiz_selection.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
+import { answerFeedback, draftFeedback, FEEDBACK_RULES, FEEDBACK_SCHEMA_PROPERTIES } from "./quiz_feedback.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
 } from "./fair_use.ts";
+import { retryDecision, retryJobUpdate, retryResponse } from "./lecture_retry.ts";
 import {
   isMissingFunction,
   lectureForStudent,
@@ -407,11 +422,38 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
     throw new HttpError(503, "Backend temporarily unavailable");
   }
   const result = data as Json;
+  // select("*"): before migration 0018 there is no hint, explanation or chunk_id column.
   const question = must(
-    await db.from("quiz_questions").select("course_id").eq("question_id", body.question_id).limit(1),
+    await db.from("quiz_questions").select("*").eq("question_id", body.question_id).limit(1),
   ) as Json[];
   const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
-  return { ...result, mastery_by: by };
+  return { ...result, mastery_by: by, ...(await feedbackFor(question[0])) };
+}
+
+/**
+ * A question as the app gets it before answering: the hint, but not the key,
+ * the explanation or the source excerpt (the explanation names the answer).
+ */
+function questionForStudent(q: Json): Json {
+  return {
+    question_id: q.question_id, topic_id: q.topic_id, stem: q.stem, choices: q.choices,
+    answer_agreement: q.answer_agreement ?? null, hint: q.hint ?? null, has_source: q.chunk_id != null,
+  };
+}
+
+/** The right choice, why, and the lecture part to read, sent after the answer is graded. */
+async function feedbackFor(question: Json): Promise<Json> {
+  const chunkId = question.chunk_id as string | null | undefined;
+  if (!chunkId) return answerFeedback(question, null, null);
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,start_s,end_s,slide_no").eq("chunk_id", chunkId).limit(1),
+  ) as Json[];
+  const lectures = chunks.length
+    ? must(
+      await db.from("lectures").select("lecture_id,title,source_type").eq("lecture_id", chunks[0].lecture_id).limit(1),
+    ) as Json[]
+    : [];
+  return answerFeedback(question, chunks[0], lectures[0]);
 }
 
 // ------------------------------------------------------------------ quiz questions
@@ -521,6 +563,14 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   const extension = UPLOAD_TYPES[sourceType][media];
   if (!extension) throw new HttpError(415, "Unsupported content type for this lecture source");
   const bytes = new Uint8Array(await req.arrayBuffer());
+  return await acceptLecture(req, uid, courseId, title, sourceType, media, extension, bytes);
+}
+
+/** Checks, stores and queues a lecture's bytes: from POST /lectures, or a finished resumable upload. */
+async function acceptLecture(
+  req: Request, uid: string, courseId: number, title: string, sourceType: string, media: string, extension: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<Json> {
   if (!bytes.length) throw new HttpError(422, "Lecture content is required");
   if (bytes.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
   // A classmate already uploaded this exact file: share their lecture, store and process nothing.
@@ -591,6 +641,103 @@ async function sharedUpload(shared: Json): Promise<Json> {
   const job = await latestJob(shared.lecture_id as number);
   console.log(`lecture ${shared.lecture_id}: shared with a classmate's upload, nothing processed again`);
   return sharedUploadResponse(shared, (job?.payload?.stage as string | undefined) ?? null);
+}
+
+// --- resumable uploads (resumable_uploads.ts): the app sends a lecture in parts and resumes after a drop.
+// Parts sit in the lecture bucket under uploads/<user>/; the upload_id is a signed ticket, so no table.
+
+const partStore: uploads.PartStore = {
+  async put(path, bytes, media) {
+    must(await db.storage.from(BUCKET).upload(path, bytes, { contentType: media, upsert: true }));
+  },
+  async list(folder) {
+    const rows = must(await db.storage.from(BUCKET).list(folder, { limit: 1000 })) as Array<
+      { name: string; id: string | null; metadata: { size?: number } | null }
+    >;
+    // Supabase lists a sub-folder with a null id.
+    return rows.map((f) => ({ name: f.name, size: f.id === null ? null : Number(f.metadata?.size ?? 0) }));
+  },
+  async get(path) {
+    const { data, error } = await db.storage.from(BUCKET).download(path);
+    if (error || !data) {
+      console.error(error);
+      throw new HttpError(503, "Backend temporarily unavailable");
+    }
+    return new Uint8Array(await data.arrayBuffer());
+  },
+  async remove(paths) {
+    must(await db.storage.from(BUCKET).remove(paths));
+  },
+};
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+function lectureTitle(url: URL): string {
+  const title = (url.searchParams.get("title") ?? "").trim();
+  if (!title || title.length > 200) throw new HttpError(422, "Lecture title is required");
+  return title;
+}
+
+/** `POST /lectures/uploads`: checks the lecture like POST /lectures would, before any byte is sent. */
+async function startUpload(req: Request, uid: string, url: URL): Promise<Json> {
+  const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
+  lectureTitle(url);
+  const sourceType = url.searchParams.get("source_type") ?? "";
+  if (!(sourceType in UPLOAD_TYPES)) throw new HttpError(422, "Invalid source_type");
+  await requireMember(uid, courseId);
+  const media = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const extension = UPLOAD_TYPES[sourceType][media];
+  if (!extension) throw new HttpError(415, "Unsupported content type for this lecture source");
+  const size = positiveInt(url.searchParams.get("size"), "size");
+  if (size > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
+  // Fair use: refuse before any byte is sent when the limit is already reached (estimated from the
+  // size). Nothing is recorded here; the real charge comes at complete, like POST /lectures.
+  for (const c of uploadCharges(FAIR_USE_CONFIG, sourceType, null, size)) await fairUse.check(uid, c.metric, c.amount);
+  try {
+    await uploads.sweepExpired(partStore, uid, nowSeconds());
+  } catch (error) {
+    console.error("sweeping old uploads failed", error); // never block a new upload on cleanup
+  }
+  const ticket = uploads.newTicket(
+    { uid, course_id: courseId, source_type: sourceType, media, extension, size },
+    nowSeconds(),
+  );
+  return { upload_id: await uploads.signTicket(ticket, SERVICE_KEY), ...(await uploads.uploadState(partStore, ticket)) };
+}
+
+async function uploadTicket(uid: string, token: string): Promise<uploads.UploadTicket> {
+  return await uploads.readTicket(token, SERVICE_KEY, uid, nowSeconds());
+}
+
+/** `PUT /lectures/uploads/{id}/parts/{n}`: one part; sending it again replaces it. */
+async function putUploadPart(req: Request, uid: string, token: string, index: number): Promise<Json> {
+  const ticket = await uploadTicket(uid, token);
+  uploads.partLength(ticket, index); // 422 before reading the body
+  await uploads.putPart(partStore, ticket, index, new Uint8Array(await req.arrayBuffer()));
+  return { part: index, stored: true };
+}
+
+/** `POST /lectures/uploads/{id}/complete`: joins the parts and queues the lecture like POST /lectures. */
+async function completeUpload(req: Request, uid: string, token: string, url: URL): Promise<Json> {
+  const ticket = await uploadTicket(uid, token);
+  const title = lectureTitle(url);
+  await requireMember(uid, ticket.course_id);
+  const earlier = await uploads.completedLecture(partStore, ticket);
+  if (earlier !== null) {
+    // The first complete went through but its answer was lost on the way back. It was charged
+    // then; this returns its lecture without running acceptLecture, so nothing is charged again.
+    return newUploadResponse({ lecture_id: earlier, status: "pending", title });
+  }
+  const bytes = await uploads.joinParts(partStore, ticket);
+  const result = await acceptLecture(
+    req, uid, ticket.course_id, title, ticket.source_type, ticket.media, ticket.extension, bytes,
+  );
+  try {
+    await uploads.markCompleted(partStore, ticket, result.lecture_id as number);
+  } catch (error) {
+    console.error("clearing upload parts failed", error); // the expiry sweep removes them later
+  }
+  return result;
 }
 
 // Processing runs in stages, saved in jobs.payload so any invocation can resume it:
@@ -1179,6 +1326,7 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
       "a short recording gets a short summary.",
       "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
       `questions: up to ${QUESTIONS_PER_LECTURE + DRAFT_EXTRA} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests.`,
+      FEEDBACK_RULES,
       FLASHCARD_RULES,
       "Topics, one of:",
       usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
@@ -1191,11 +1339,11 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
   if (!points.length) throw new Error("No summary returned");
   await saveSummary(work, points);
   await saveFlashcardsSafely(work.lecture, cardRows(work.lecture, chunks, (out.flashcards as Json[]) ?? [], work.topics));
-  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? []) });
+  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? [], chunks) });
 }
 
-/** Well-formed drafts only, with a known topic_id, at most 10. */
-function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
+/** Well-formed drafts only, with a known topic_id, at most 10, each with its hint, explanation and source excerpt. */
+function validDrafts(work: Work, questions: Json[], chunks: Json[]): QuizDraft[] {
   const known = new Set(work.topics.map((t) => t.topic_id as number));
   const defaultTopic = (work.topics.find((t) => String(t.name).toLowerCase() !== "other") ?? work.topics[0])?.topic_id as number;
   return questions
@@ -1205,6 +1353,7 @@ function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
     .map((q) => ({
       topic_id: known.has(Number(q.topic_id)) ? Number(q.topic_id) : defaultTopic,
       stem: String(q.stem).trim(), choices: (q.choices as unknown[]).map(String), answer_index: q.answer_index as number,
+      ...draftFeedback(q, chunks),
     }));
 }
 
@@ -1217,12 +1366,18 @@ async function saveQuestions(work: Work, questions: QuizDraft[]): Promise<void> 
   const rows = questions.map((q) => ({
     course_id: work.lecture.course_id, lecture_id: lectureId, topic_id: q.topic_id,
     stem: q.stem, choices: q.choices, answer_index: q.answer_index, answer_agreement: q.answer_agreement ?? null,
+    hint: q.hint ?? null, explanation: q.explanation ?? null, chunk_id: q.chunk_id ?? null,
   }));
   if (!rows.length) return;
   // A resumed job may have saved questions already; keep any that students answered.
   await db.from("quiz_questions").delete().eq("lecture_id", lectureId);
   const existing = must(await db.from("quiz_questions").select("question_id").eq("lecture_id", lectureId).limit(1)) as Json[];
-  if (!existing.length) must(await db.from("quiz_questions").insert(rows));
+  if (existing.length) return;
+  const saved = await db.from("quiz_questions").insert(rows);
+  if (!saved.error) return;
+  // Before migration 0018 the table has no hint, explanation or chunk_id: keep the quiz without them.
+  console.warn(`lecture ${lectureId}: questions saved without feedback (${saved.error.message})`);
+  must(await db.from("quiz_questions").insert(rows.map(({ hint: _h, explanation: _e, chunk_id: _c, ...rest }) => rest)));
 }
 
 const ANSWER_SCHEMA = {
@@ -1285,6 +1440,7 @@ const SUMMARY_SCHEMA = {
           stem: { type: "string" },
           choices: { type: "array", items: { type: "string" } },
           answer_index: { type: "integer" },
+          ...FEEDBACK_SCHEMA_PROPERTIES,
         },
         required: ["topic_id", "stem", "choices", "answer_index"],
       },
@@ -1452,6 +1608,30 @@ async function watchWorkerJob(job: Job, auth: string): Promise<void> {
   const { data } = await db.from("jobs").update({ status: "pending", updated_at: now() })
     .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
   if (data?.length) await workerRun(job.job_id, WORKER_HEALTH_MS);
+}
+
+/** "Try again" on a failed lecture: the same file goes through every stage again (lecture_retry.ts). */
+async function retryLecture(uid: string, lectureId: number, auth: string): Promise<Response> {
+  const lecture = await visibleLecture(uid, lectureId);
+  const job = await latestJob(lectureId);
+  const decision = retryDecision(String(lecture.status ?? ""), job?.payload);
+  if (!decision.ok) {
+    const detail = decision.reason === "retry_limit"
+      ? "This lecture was tried too many times; upload a clearer file"
+      : "Only a lecture whose processing failed can be tried again";
+    return json({ detail, reason: decision.reason }, decision.status);
+  }
+  if (!job) throw new HttpError(409, "This lecture has no processing job");
+  const route = workerConfigured() ? "worker" : "gemini";
+  const { data } = await db.from("jobs").update(retryJobUpdate(job.payload, route, decision.retries, now()))
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  // Someone else's retry won the race: theirs is already running, so this one only reports it.
+  if (data?.length) {
+    await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(route === "worker" ? handToWorker(lectureId, auth) : runJob(lectureId, auth));
+  }
+  return json(retryResponse(lectureId, decision.retries), 202);
 }
 
 /** Moves a worker job to this function's Gemini processing. Status "running" keeps the worker's poll loop off it. */
@@ -2048,6 +2228,409 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ topic detail
+
+import { historyChange, HISTORY_POINTS, pickQuotes, type QuoteChunk, quoteRow, trimHistory } from "./topic_detail.ts";
+
+const QUOTE_CANDIDATES = 200;
+
+/** `GET /courses/{cid}/topics/{tid}`: one topic's mastery history, tries and lecture quotes. */
+async function topicDetail(uid: string, courseId: number, topicId: number): Promise<Json> {
+  await requireMember(uid, courseId);
+  const topics = must(
+    await db.from("course_topics").select("topic_id,course_id,name,description").eq("topic_id", topicId)
+      .eq("course_id", courseId).limit(1),
+  ) as Json[];
+  if (!topics.length) throw new HttpError(404, "Topic not found");
+  const current = must(
+    await db.from("topic_mastery").select("mastery,updated_at").eq("user_id", uid).eq("topic_id", topicId).limit(1),
+  ) as Json[];
+  const history = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at", { ascending: false }).limit(HISTORY_POINTS * 10),
+  ) as { mastery: number; recorded_at: string }[];
+  const first = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at").limit(1),
+  ) as { mastery: number; recorded_at: string }[];
+  const tries = must(
+    await db.from("quiz_attempts").select("is_correct").eq("user_id", uid).eq("topic_id", topicId),
+  ) as Json[];
+  return {
+    ...topics[0],
+    mastery: current[0]?.mastery ?? null,
+    mastery_updated_at: current[0]?.updated_at ?? null,
+    history: trimHistory(history),
+    change: historyChange([...first, ...history]),
+    attempts: tries.length,
+    correct: tries.filter((t) => t.is_correct === true).length,
+    quotes: await topicQuotes(courseId, topicId),
+  };
+}
+
+/** A few lecture excerpts Model C tagged with the topic, from the course's finished lectures. */
+async function topicQuotes(courseId: number, topicId: number): Promise<Json[]> {
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,topic_confidence,start_s,slide_no")
+      .eq("course_id", courseId).eq("topic_id", topicId).limit(QUOTE_CANDIDATES),
+  ) as unknown as QuoteChunk[];
+  if (!chunks.length) return [];
+  const lectures = must(
+    await db.from("lectures").select("lecture_id,title").eq("status", "done")
+      .in("lecture_id", [...new Set(chunks.map((c) => c.lecture_id))]),
+  ) as Json[];
+  const titles = new Map(lectures.map((l) => [l.lecture_id as number, String(l.title ?? "")]));
+  return pickQuotes(chunks.filter((c) => titles.has(c.lecture_id)))
+    .map((c) => quoteRow(c, titles.get(c.lecture_id) ?? ""));
+}
+
+// ------------------------------------------------------------------ account deletion
+
+import { type AccountStore, deleteAccount, InvalidDeleteRequest, parseDeleteRequest } from "./account.ts";
+
+const accountStore: AccountStore = {
+  async uploadedLectures(uid) {
+    const uploads = must(await db.from("lecture_uploads").select("lecture_id").eq("user_id", uid)) as Json[];
+    const ids = uploads.map((u) => u.lecture_id as number);
+    const fields = "lecture_id,course_id,storage_path";
+    const byUploader = must(await db.from("lectures").select(fields).eq("uploaded_by", uid)) as Json[];
+    const byUpload = ids.length ? must(await db.from("lectures").select(fields).in("lecture_id", ids)) as Json[] : [];
+    return [...byUploader, ...byUpload].map((l) => ({
+      lecture_id: l.lecture_id as number,
+      course_id: l.course_id as number,
+      storage_path: (l.storage_path as string | null) ?? null,
+    }));
+  },
+  async sharedCourses(uid, courseIds) {
+    if (!courseIds.length) return new Set();
+    const others = must(
+      await db.from("course_members").select("course_id").in("course_id", courseIds).neq("user_id", uid),
+    ) as Json[];
+    return new Set(others.map((r) => r.course_id as number));
+  },
+  async deleteLectures(lectureIds) {
+    must(await db.from("lectures").delete().in("lecture_id", lectureIds));
+  },
+  async removeFiles(paths) {
+    const { error } = await db.storage.from(BUCKET).remove(paths);
+    if (error) {
+      console.error("account deletion: files not removed:", error);
+      throw error;
+    }
+  },
+  async ownFiles(uid) {
+    const prefix = `uploads/${uid}`;
+    const { data } = await db.storage.from(BUCKET).list(prefix, { limit: 1000 });
+    return (data ?? []).map((f) => `${prefix}/${f.name}`);
+  },
+  async deleteAuthUser(uid) {
+    const { error } = await db.auth.admin.deleteUser(uid);
+    if (error) throw error;
+  },
+};
+
+/** `DELETE /me` with `{ "confirm": "DELETE" }`: removes the student's account and what is theirs alone. */
+async function deleteMe(uid: string, body: Json): Promise<Json> {
+  try {
+    parseDeleteRequest(body);
+  } catch (error) {
+    if (error instanceof InvalidDeleteRequest) throw new HttpError(422, error.message);
+    throw error;
+  }
+  try {
+    const result = await deleteAccount(accountStore, uid);
+    console.log(`account deleted: ${result.deleted_lectures} own lectures, ${result.kept_shared_lectures} kept for classes`);
+    return { ...result };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error("account deletion failed:", error);
+    throw new HttpError(503, "Could not delete the account right now");
+  }
+}
+
+// ------------------------------------------------------------------ flashcard reviews
+
+import { type CardReview, InvalidReview, nextReview, parseReviewPick, withReview } from "./card_reviews.ts";
+
+const REVIEW_FIELDS = "card_id,box,is_known,due_on,review_count";
+const DUE_CARDS_LIMIT = 60;
+
+/** The student's saved review of each of these cards. */
+async function cardReviews(uid: string, cardIds: number[]): Promise<Map<number, CardReview>> {
+  if (!cardIds.length) return new Map();
+  const rows = must(
+    await db.from("flashcard_reviews").select(REVIEW_FIELDS).eq("user_id", uid).in("card_id", cardIds),
+  ) as Json[];
+  return new Map(rows.map((r) => [r.card_id as number, r as unknown as CardReview]));
+}
+
+/** `GET /lectures/{id}/flashcards` for one student: the deck plus their review of each card. */
+async function studentFlashcards(uid: string, lectureId: number): Promise<Json[]> {
+  const cards = await lectureFlashcards(lectureId);
+  const reviews = await cardReviews(uid, cards.map((c) => c.card_id as number));
+  const today = studyToday();
+  return cards.map((c) => withReview(c, reviews.get(c.card_id as number), today));
+}
+
+/** `POST /flashcards/{id}/reviews`: keeps "I know it" / "review again" and when the card is due next. */
+async function reviewFlashcard(uid: string, cardId: number, body: Json): Promise<Json> {
+  let isKnown: boolean;
+  try {
+    isKnown = parseReviewPick(body);
+  } catch (error) {
+    if (error instanceof InvalidReview) throw new HttpError(422, error.message);
+    throw error;
+  }
+  const cards = must(await db.from("flashcards").select("card_id,lecture_id").eq("card_id", cardId).limit(1)) as Json[];
+  if (!cards.length) throw new HttpError(404, "Flashcard not found");
+  await visibleLecture(uid, cards[0].lecture_id as number).catch((error) => {
+    throw error instanceof HttpError && error.status === 404 ? new HttpError(404, "Flashcard not found") : error;
+  });
+  const previous = (await cardReviews(uid, [cardId])).get(cardId) ?? null;
+  const next = nextReview(previous, isKnown, studyToday());
+  must(
+    await db.from("flashcard_reviews").upsert(
+      { user_id: uid, card_id: cardId, lecture_id: cards[0].lecture_id, ...next, reviewed_at: now() },
+      { onConflict: "user_id,card_id" },
+    ),
+  );
+  return { card_id: cardId, lecture_id: cards[0].lecture_id, review: next, is_due: false };
+}
+
+/** `GET /flashcards/due`: cards due today or earlier from the student's courses, longest overdue first. */
+async function dueFlashcards(uid: string, courseId: number | null): Promise<Json[]> {
+  const today = studyToday();
+  const due = must(
+    await db.from("flashcard_reviews").select(`${REVIEW_FIELDS},lecture_id`).eq("user_id", uid)
+      .lte("due_on", today).order("due_on").order("card_id").limit(DUE_CARDS_LIMIT),
+  ) as Json[];
+  if (!due.length) return [];
+  const lectureIds = [...new Set(due.map((r) => r.lecture_id as number))];
+  const courses = new Set(
+    (must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[]).map((r) => r.course_id),
+  );
+  const lectures = (must(
+    await db.from("lectures").select("lecture_id,course_id,title").in("lecture_id", lectureIds),
+  ) as Json[]).filter((l) => courses.has(l.course_id) && (courseId === null || l.course_id === courseId));
+  const byLecture = new Map(lectures.map((l) => [l.lecture_id as number, l]));
+  const out: Json[] = [];
+  for (const lectureId of lectureIds.filter((id) => byLecture.has(id))) {
+    const lecture = byLecture.get(lectureId)!;
+    for (const card of await lectureFlashcards(lectureId)) {
+      const review = due.find((r) => r.card_id === card.card_id);
+      if (!review) continue;
+      out.push({
+        ...withReview(card, review as unknown as CardReview, today),
+        lecture_id: lectureId,
+        course_id: lecture.course_id,
+        lecture_title: lecture.title,
+      });
+    }
+  }
+  return out.sort((a, b) =>
+    String((a.review as Json).due_on).localeCompare(String((b.review as Json).due_on)) ||
+    (a.card_id as number) - (b.card_id as number)
+  );
+}
+
+// ------------------------------------------------------------------ week plan
+
+/**
+ * `GET /study-plan/week`: every course's plan spread over the next 7 days up to its exam,
+ * and the latest change to it with its reason (plan_week.ts).
+ */
+async function weekPlan(uid: string): Promise<Json> {
+  const today = studyToday();
+  const memberRows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  const courseIds = memberRows.map((row) => row.course_id as number);
+  const [topicRows, examRows, userRows] = await Promise.all([
+    courseIds.length
+      ? db.from("course_topics").select("topic_id,course_id").in("course_id", courseIds)
+      : Promise.resolve({ data: [], error: null }),
+    db.from("exam_dates").select("course_id,exam_on").eq("user_id", uid),
+    db.from("users").select("daily_minutes").eq("user_id", uid).limit(1),
+  ]);
+  const courseOfTopic = new Map((must(topicRows) as Json[]).map((r) => [r.topic_id as number, r.course_id as number]));
+  const exams: Record<string, string> = {};
+  for (const row of must(examRows) as Json[]) {
+    if (courseIds.includes(row.course_id as number)) exams[String(row.course_id)] = String(row.exam_on);
+  }
+  const dailyMinutes = ((must(userRows) as Json[])[0]?.daily_minutes as number | undefined) ?? 60;
+  const items = courseOfTopic.size
+    ? must(
+      await db.from("study_plan_items").select("topic_id,position,action,minutes,mastery").eq("user_id", uid)
+        .in("topic_id", [...courseOfTopic.keys()]),
+    ) as unknown as PlanItemRow[]
+    : [];
+  const courses: CoursePlanInput[] = courseIds.map((courseId) => ({
+    course_id: courseId,
+    exam_on: exams[String(courseId)] ?? null,
+    items: items.filter((item) => courseOfTopic.get(item.topic_id) === courseId),
+  })).filter((course) => course.items.length);
+  const days = buildWeek(courses, today, dailyMinutes);
+  const change = await trackPlanChange(uid, today, dailyMinutes, exams, days, courseOfTopic);
+  return { today, daily_minutes: dailyMinutes, days, change };
+}
+
+/** A quiz counts as the reason for a change only within this window. */
+const QUIZ_REASON_WINDOW_MS = 12 * 3_600_000;
+
+/** The later of [since] and [windowMs] ago, as an ISO time. */
+function latest(since: string, windowMs: number): string {
+  const floor = Date.now() - windowMs;
+  return new Date(Math.max(new Date(since).getTime(), floor)).toISOString();
+}
+
+function examChanges(before: Record<string, string>, after: Record<string, string>): ExamChange[] {
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...ids].filter((id) => before[id] !== after[id])
+    .map((id) => ({ course_id: Number(id), exam_on: after[id] ?? null }));
+}
+
+/**
+ * Compares the week with the one the student saw last, saves the new one, and records a
+ * change when something the student did explains it. Never fails the request: before
+ * migration 0017 is applied the plan simply comes without a change.
+ */
+async function trackPlanChange(
+  uid: string, today: string, dailyMinutes: number, exams: Record<string, string>, days: WeekDay[],
+  courseOfTopic: Map<number, number>,
+): Promise<Json | null> {
+  try {
+    const saved = { computed_on: today, daily_minutes: dailyMinutes, exam_dates: exams, days, updated_at: now() };
+    const prevRows = must(
+      await db.from("study_plan_weeks").select("computed_on,daily_minutes,exam_dates,days,updated_at").eq("user_id", uid)
+        .limit(1),
+    ) as Json[];
+    if (!prevRows.length) {
+      must(await db.from("study_plan_weeks").upsert({ user_id: uid, ...saved }, { onConflict: "user_id", ignoreDuplicates: true }));
+      return await latestPlanChange(uid);
+    }
+    const prev = prevRows[0];
+    const items = diffWeeks(prev.days as WeekDay[], days, today);
+    const attempts = courseOfTopic.size
+      ? must(
+        await db.from("quiz_attempts").select("topic_id,is_correct").eq("user_id", uid)
+          .gt("created_at", latest(prev.updated_at as string, QUIZ_REASON_WINDOW_MS))
+          .in("topic_id", [...courseOfTopic.keys()]).limit(500),
+      ) as { topic_id: number; is_correct: boolean }[]
+      : [];
+    const before = prev.daily_minutes as number;
+    const reason: ChangeReason = {
+      quiz_results: quizResults(attempts, courseOfTopic),
+      exam_changes: examChanges((prev.exam_dates ?? {}) as Record<string, string>, exams),
+      daily_minutes: before !== dailyMinutes ? { from: before, to: dailyMinutes } : null,
+    };
+    // Quiz answers that changed nothing yet are kept: the worker may still be updating the plan.
+    if (items.length || prev.computed_on !== today || reason.exam_changes.length || reason.daily_minutes) {
+      // Only the request that replaced the week it read records the change, so two
+      // requests at once don't record it twice.
+      const updated = must(
+        await db.from("study_plan_weeks").update(saved).eq("user_id", uid).eq("updated_at", prev.updated_at)
+          .select("user_id"),
+      ) as Json[];
+      if (updated.length && items.length && hasCause(reason)) {
+        must(await db.from("study_plan_changes").insert({ user_id: uid, reason, items }));
+      }
+    }
+    return await latestPlanChange(uid);
+  } catch (error) {
+    console.error("plan change tracking skipped", error);
+    return null;
+  }
+}
+
+async function latestPlanChange(uid: string): Promise<Json | null> {
+  const rows = must(
+    await db.from("study_plan_changes").select("change_id,reason,items,created_at").eq("user_id", uid)
+      .order("created_at", { ascending: false }).limit(1),
+  ) as Json[];
+  return rows.length && isRecent(rows[0].created_at as string, new Date()) ? rows[0] : null;
+}
+
+// ------------------------------------------------------------------ notifications
+// Audit rows 2 and 3 (migration 0016). The database writes the notices; the rules are in
+// notifications.ts with their tests.
+import {
+  InvalidNoticeInput,
+  isMissingNotices,
+  NOTICE_COLUMNS,
+  noticeLimit,
+  noticeList,
+  readNoticeIds,
+  unavailableNoticeList,
+} from "./notifications.ts";
+
+const UNREAD_SCAN_LIMIT = 500;
+
+function noticeInput<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidNoticeInput) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+async function memberCourseIds(uid: string): Promise<Set<number>> {
+  const rows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  return new Set(rows.map((row) => row.course_id as number));
+}
+
+/** Unread notices of courses the student is still in, as the list shows them. */
+async function unreadCount(uid: string, courseIds: Set<number>): Promise<number | null> {
+  const { data, error } = await db.from("notifications").select("course_id").eq("user_id", uid)
+    .is("read_at", null).limit(UNREAD_SCAN_LIMIT);
+  if (error) {
+    if (isMissingNotices(error)) return null;
+    must({ data, error });
+  }
+  return (data as Json[]).filter((row) => row.course_id === null || courseIds.has(row.course_id as number)).length;
+}
+
+/** The student's notices, newest first. Writes the exam notices due today first. */
+async function listNotifications(uid: string, params: URLSearchParams): Promise<Json> {
+  const limit = noticeInput(() => noticeLimit(params.get("limit")));
+  const sync = await db.rpc("api_sync_exam_notifications", { p_user_id: uid, p_today: studyToday() });
+  if (sync.error) {
+    if (isMissingNotices(sync.error)) return unavailableNoticeList();
+    console.error("exam notices failed", sync.error); // the list still works without today's exam notice
+  }
+  const courseIds = await memberCourseIds(uid);
+  const { data, error } = await db.from("notifications").select(NOTICE_COLUMNS).eq("user_id", uid)
+    .order("created_at", { ascending: false }).order("notification_id", { ascending: false }).limit(limit);
+  if (error) {
+    if (isMissingNotices(error)) return unavailableNoticeList();
+    must({ data, error });
+  }
+  const unread = await unreadCount(uid, courseIds);
+  return noticeList(data as Json[], courseIds, unread ?? 0);
+}
+
+/** Marks the listed notices read, or all of them; answers the new unread count. */
+async function markNotificationsRead(uid: string, body: unknown): Promise<Json> {
+  const ids = noticeInput(() => readNoticeIds(body));
+  let update = db.from("notifications").update({ read_at: now() }).eq("user_id", uid).is("read_at", null);
+  if (ids) update = update.in("notification_id", ids);
+  const { error } = await update.select("notification_id");
+  if (error) {
+    if (isMissingNotices(error)) return { unread_count: 0, is_available: false };
+    must({ data: null, error });
+  }
+  const unread = await unreadCount(uid, await memberCourseIds(uid));
+  return { unread_count: unread ?? 0, is_available: true };
+}
+
+async function optionalJsonBody(req: Request): Promise<unknown> {
+  const text = await req.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(422, "Body must be JSON");
+  }
+}
+
 // ------------------------------------------------------------------ quiz history
 
 function checkedQuiz<T>(check: () => T): T {
@@ -2124,6 +2707,9 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/invites\/([^/]+)\/join$/)) && method === "POST") {
     return json(await joinByInvite(uid, m[1]));
   }
+  if ((m = path.match(/^\/courses\/(\d+)\/topics\/(\d+)$/)) && method === "GET") {
+    return json(await topicDetail(uid, positiveInt(m[1], "course_id"), positiveInt(m[2], "topic_id")));
+  }
   if ((m = path.match(/^\/courses\/(\d+)\/topics$/)) && method === "GET") {
     const courseId = positiveInt(m[1], "course_id");
     await requireMember(uid, courseId);
@@ -2149,6 +2735,20 @@ async function route(req: Request): Promise<Response> {
     )));
   }
   if (path === "/lectures" && method === "POST") return json(await uploadLecture(req, uid, url), 202);
+  if (path === "/lectures/uploads" && method === "POST") return json(await startUpload(req, uid, url), 201);
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/))) {
+    if (method === "GET") return json(await uploads.uploadState(partStore, await uploadTicket(uid, m[1])));
+    if (method === "DELETE") {
+      await uploads.removeUpload(partStore, await uploadTicket(uid, m[1]));
+      return new Response(null, { status: 204, headers: cors });
+    }
+  }
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/parts\/(\d+)$/)) && method === "PUT") {
+    return json(await putUploadPart(req, uid, m[1], Number(m[2])));
+  }
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/complete$/)) && method === "POST") {
+    return json(await completeUpload(req, uid, m[1], url), 202);
+  }
   if ((m = path.match(/^\/lectures\/(\d+)$/)) && method === "GET") {
     const lecture = lectureForStudent(await visibleLecture(uid, positiveInt(m[1], "lecture_id")), uid);
     return json(await withProgress(lecture, req.headers.get("Authorization") ?? ""));
@@ -2158,6 +2758,9 @@ async function route(req: Request): Promise<Response> {
     // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
     EdgeRuntime.waitUntil(runJob(lecture.lecture_id as number, req.headers.get("Authorization") ?? ""));
     return json({ lecture_id: lecture.lecture_id, accepted: true }, 202);
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/retry$/)) && method === "POST") {
+    return await retryLecture(uid, positiveInt(m[1], "lecture_id"), req.headers.get("Authorization") ?? "");
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/chunks$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
@@ -2181,14 +2784,22 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/lectures\/(\d+)\/questions$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
     const rows = must(
-      await db.from("quiz_questions").select("question_id,topic_id,stem,choices,answer_agreement").eq("lecture_id", lecture.lecture_id)
-        .order("question_id"),
-    );
-    return json(rows);
+      await db.from("quiz_questions").select("*").eq("lecture_id", lecture.lecture_id).order("question_id"),
+    ) as Json[];
+    return json(rows.map(questionForStudent));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
-    return json(await lectureFlashcards(lecture.lecture_id as number));
+    return json(await studentFlashcards(uid, lecture.lecture_id as number));
+  }
+  if ((m = path.match(/^\/flashcards\/(\d+)\/reviews$/)) && method === "POST") {
+    return json(await reviewFlashcard(uid, positiveInt(m[1], "card_id"), await jsonBody(req)), 201);
+  }
+  if (path === "/flashcards/due" && method === "GET") {
+    const course = url.searchParams.get("course_id");
+    const courseId = course === null ? null : positiveInt(course, "course_id");
+    if (courseId !== null) await requireMember(uid, courseId);
+    return json(await dueFlashcards(uid, courseId));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "POST") {
     return json(await makeFlashcards(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));
@@ -2237,6 +2848,7 @@ async function route(req: Request): Promise<Response> {
         .order("topic_id"),
     ));
   }
+  if (path === "/study-plan/week" && method === "GET") return json(await weekPlan(uid));
   if (path === "/study-plan" && method === "GET") {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
     await requireMember(uid, courseId);
@@ -2248,6 +2860,7 @@ async function route(req: Request): Promise<Response> {
   }
   if (path === "/me" && method === "GET") return json(await profile(uid));
   if (path === "/me" && method === "PATCH") return json(await updateProfile(uid, await jsonBody(req)));
+  if (path === "/me" && method === "DELETE") return json(await deleteMe(uid, await jsonBody(req)));
   if (path === "/exam-dates" && method === "GET") return json(await examDates(uid, studyToday()));
   if ((m = path.match(/^\/exam-dates\/(\d+)$/)) && method === "PUT") {
     return json(await setExamDate(uid, positiveInt(m[1], "course_id"), await jsonBody(req)));
@@ -2259,6 +2872,10 @@ async function route(req: Request): Promise<Response> {
     return json(await addStudySession(uid, await jsonBody(req)), 201);
   }
   if (path === "/study-sessions" && method === "DELETE") return json(await removeStudySession(uid, url.searchParams));
+  if (path === "/notifications" && method === "GET") return json(await listNotifications(uid, url.searchParams));
+  if (path === "/notifications/read" && method === "POST") {
+    return json(await markNotificationsRead(uid, await optionalJsonBody(req)));
+  }
   throw new HttpError(404, "Not found");
 }
 
@@ -2268,6 +2885,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof HttpError) return json({ detail: error.message }, error.status);
     if (error instanceof UsageLimitError) return json({ detail: error.message, ...error.body }, error.status);
+    if (error instanceof uploads.UploadError) return json({ detail: error.message }, error.status);
     console.error(error);
     return json({ detail: "Internal error" }, 500);
   }

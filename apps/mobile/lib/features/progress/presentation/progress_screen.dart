@@ -220,7 +220,7 @@ class _CourseProgress extends ConsumerWidget {
                     name: row.topic.displayName(isArabic: isArabic),
                     mastery: row.mastery,
                     onTap: () => context.push(
-                      '/quiz/start?course=$courseId&topic=${row.topic.id}',
+                      '/courses/$courseId/topics/${row.topic.id}',
                     ),
                   ),
               ],

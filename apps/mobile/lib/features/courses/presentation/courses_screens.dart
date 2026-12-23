@@ -423,7 +423,7 @@ class _TopicsTab extends ConsumerWidget {
                     ),
                     mastery: row.mastery,
                     onTap: () => context.push(
-                      '/quiz/start?course=$courseId&topic=${row.topic.id}',
+                      '/courses/$courseId/topics/${row.topic.id}',
                     ),
                   ),
               ],

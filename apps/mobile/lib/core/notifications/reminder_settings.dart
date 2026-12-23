@@ -11,10 +11,13 @@ class ReminderSettings {
     required this.isAllowed,
     required this.hour,
     required this.minute,
+    this.isLectureReadyOn = true,
+    this.isPlanUpdatedOn = true,
   });
 
   /// Daily reminder off until the student turns it on, exam reminders on,
-  /// 8 PM as the setup screen promises.
+  /// 8 PM as the setup screen promises. "Lecture ready" and "plan updated"
+  /// alerts on, so they show once the phone allows notifications.
   static const ReminderSettings defaults = ReminderSettings(
     isDailyOn: false,
     isExamOn: true,
@@ -35,18 +38,34 @@ class ReminderSettings {
   final int hour;
   final int minute;
 
+  /// Alert on the phone when an uploaded lecture is ready (or failed).
+  final bool isLectureReadyOn;
+
+  /// Alert on the phone when a quiz answer changed the study plan.
+  final bool isPlanUpdatedOn;
+
+  /// Whether the phone shows "lecture ready" alerts now.
+  bool get showsLectureAlerts => isAllowed && isLectureReadyOn;
+
+  /// Whether the phone shows "plan updated" alerts now.
+  bool get showsPlanAlerts => isAllowed && isPlanUpdatedOn;
+
   ReminderSettings copyWith({
     bool? isDailyOn,
     bool? isExamOn,
     bool? isAllowed,
     int? hour,
     int? minute,
+    bool? isLectureReadyOn,
+    bool? isPlanUpdatedOn,
   }) => ReminderSettings(
     isDailyOn: isDailyOn ?? this.isDailyOn,
     isExamOn: isExamOn ?? this.isExamOn,
     isAllowed: isAllowed ?? this.isAllowed,
     hour: hour ?? this.hour,
     minute: minute ?? this.minute,
+    isLectureReadyOn: isLectureReadyOn ?? this.isLectureReadyOn,
+    isPlanUpdatedOn: isPlanUpdatedOn ?? this.isPlanUpdatedOn,
   );
 }
 
@@ -59,6 +78,8 @@ class ReminderSettingsStore {
   static const String _allowedKey = 'reminders.allowed';
   static const String _hourKey = 'reminders.hour';
   static const String _minuteKey = 'reminders.minute';
+  static const String _lectureReadyKey = 'notices.lecture_ready_on';
+  static const String _planUpdatedKey = 'notices.plan_updated_on';
 
   Future<ReminderSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -69,6 +90,10 @@ class ReminderSettingsStore {
       isAllowed: prefs.getBool(_allowedKey) ?? fallback.isAllowed,
       hour: prefs.getInt(_hourKey) ?? fallback.hour,
       minute: prefs.getInt(_minuteKey) ?? fallback.minute,
+      isLectureReadyOn:
+          prefs.getBool(_lectureReadyKey) ?? fallback.isLectureReadyOn,
+      isPlanUpdatedOn:
+          prefs.getBool(_planUpdatedKey) ?? fallback.isPlanUpdatedOn,
     );
   }
 
@@ -79,6 +104,8 @@ class ReminderSettingsStore {
     await prefs.setBool(_allowedKey, settings.isAllowed);
     await prefs.setInt(_hourKey, settings.hour);
     await prefs.setInt(_minuteKey, settings.minute);
+    await prefs.setBool(_lectureReadyKey, settings.isLectureReadyOn);
+    await prefs.setBool(_planUpdatedKey, settings.isPlanUpdatedOn);
   }
 }
 
@@ -111,6 +138,18 @@ class ReminderSettingsController extends AsyncNotifier<ReminderSettings> {
   Future<bool> setExamOn({required bool isOn}) => _setSwitch(
     isOn: isOn,
     apply: (s, on) => s.copyWith(isExamOn: on),
+  );
+
+  /// Turns "lecture ready" alerts on or off, like [setDailyOn].
+  Future<bool> setLectureReadyOn({required bool isOn}) => _setSwitch(
+    isOn: isOn,
+    apply: (s, on) => s.copyWith(isLectureReadyOn: on),
+  );
+
+  /// Turns "plan updated" alerts on or off, like [setDailyOn].
+  Future<bool> setPlanUpdatedOn({required bool isOn}) => _setSwitch(
+    isOn: isOn,
+    apply: (s, on) => s.copyWith(isPlanUpdatedOn: on),
   );
 
   Future<void> setTime({required int hour, required int minute}) =>

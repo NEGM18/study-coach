@@ -80,6 +80,13 @@
   },
   "checkEmailTitle": "شوف إيميلك",
   "chooseFile": "اختار ملف",
+  "slidePhotos": "صور السلايدات",
+  "slidePhotosHint": "اختارها بترتيب السلايدات، لحد {n} صورة. هنقرا الكلام اللي في كل واحدة.",
+  "slidePhotosName": "{count} صورة سلايدات.pdf",
+  "slidePhotosTitle": "صور السلايدات",
+  "slidePhotosTooMany": "دول أكتر من {n} صورة. ارفعهم على محاضرتين.",
+  "slidePhotosUnreadable": "مقدرناش نفتح الصور دي. جرّب JPG أو PNG.",
+  "slidePhotosSkipped": "{count} صور مقدرناش نفتحها واتشالت.",
   "coachIntroBody": "ارفع محاضراتك، وأنا هعملك ملخص وأسئلة وخطة مذاكرة على قد وقتك.",
   "coachIntroTitle": "أهلاً! أنا مدرّبك",
   "coachOnline": "المدرب متاح",
@@ -114,7 +121,7 @@
     }
   },
   "deleteAccount": "امسح الحساب",
-  "deleteAccountBody": "كل محاضراتك وتقدمك هيتمسحوا ومش هينفع ترجعهم.",
+  "deleteAccountBody": "تقدمك وكويزاتك وكروتك والمحاضرات اللي إنت بس شايفها هيتمسحوا. المحاضرات اللي شاركتها مع دفعتك هتفضل لزمايلك. مش هينفع ترجعهم.",
   "deleteAccountTitle": "تمسح الحساب؟",
   "drawerSubtitle": "{name} · {count} مواد",
   "@drawerSubtitle": {
@@ -145,6 +152,15 @@
   },
   "examReadiness": "الجاهزية للامتحان",
   "feedbackSource": "من المحاضرة: الإجابة الصح متشرحة في الملخص.",
+  "quizReadThisPart": "اقرا الجزء ده: {place}",
+  "@quizReadThisPart": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "quizSourceBelow": "ارجع للجزء ده من المحاضرة تحت.",
   "explanationWhy": "ليه دي الإجابة",
   "explanationLoading": "بكتب لك الشرح…",
   "clearerQuestion": "أنهي شرح أوضح؟",
@@ -299,6 +315,7 @@
       }
     }
   },
+  "todayGoalDone": "خلصت هدف النهارده",
   "minutesProgress": "{done} من {total} دقيقة",
   "@minutesProgress": {
     "placeholders": {
@@ -366,6 +383,132 @@
   "noticeLectureReadyBody": "الملخص والأسئلة جاهزين.",
   "noticeLectureReadyTitle": "محاضرة BST جاهزة",
   "noticePlanBody": "غيرنا خطة النهارده على حسب آخر اختبار.",
+  "noticeLectureReadyNamed": "«{lecture}» جاهزة",
+  "@noticeLectureReadyNamed": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeLectureReadyGeneric": "محاضرتك جاهزة",
+  "noticeLectureReadyIn": "الملخص والاختبار والكروت جاهزين في {course}.",
+  "@noticeLectureReadyIn": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeLectureFailedNamed": "معرفناش نجهز «{lecture}»",
+  "@noticeLectureFailedNamed": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeLectureFailedGeneric": "معرفناش نجهز محاضرتك",
+  "noticeLectureFailedBody": "افتحها وجرب تاني، أو ارفع ملف أوضح.",
+  "noticePlanTopicBody": "بعد إجاباتك في {topic} ({mastery})، بقت الخطوة {step} في خطتك: {action}.",
+  "@noticePlanTopicBody": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      },
+      "mastery": {
+        "type": "String"
+      },
+      "step": {
+        "type": "int"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "noticePlanCourseTitle": "خطة {course} اتحدثت",
+  "@noticePlanCourseTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamToday": "امتحان {course} النهارده",
+  "@noticeExamToday": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamTomorrow": "امتحان {course} بكره",
+  "@noticeExamTomorrow": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamInDays": "امتحان {course} بعد {days} يوم",
+  "@noticeExamInDays": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeExamPassed": "ميعاد امتحان {course} عدى",
+  "@noticeExamPassed": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamSoonBody": "خطتك بتقدم أضعف المواضيع لحد الميعاد ده.",
+  "noticesEmptyTitle": "مفيش إشعارات لسه",
+  "noticesEmptyBody": "هنقولك هنا لما محاضرة تجهز، أو خطتك تتغير، أو امتحان يقرب.",
+  "noticesUnavailable": "الإشعارات هتظهر هنا أول ما تحديث السيرفر يشتغل.",
+  "noticeJustNow": "دلوقتي",
+  "noticeMinutesAgo": "من {n} دقيقة",
+  "@noticeMinutesAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeHoursAgo": "من {n} ساعة",
+  "@noticeHoursAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeDaysAgo": "من {n} يوم",
+  "@noticeDaysAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeAlertChannelName": "تحديثات المحاضرات والخطة",
+  "noticeAlertChannelDescription": "لما محاضرة رفعتها تجهز، أو اختبار يغير خطة مذاكرتك.",
+  "noticeMoreUpdates": "{n} تحديثات تانية في Study Coach",
+  "@noticeMoreUpdates": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "notifications": "الإشعارات",
   "onboard1Title": "ارفع المحاضرة",
   "onboard1Body": "صوت أو سلايدات أو PDF — وأنا هلخصهالك بكلام الدكتور نفسه.",
@@ -400,6 +543,11 @@
   "prefPlanUpdated": "الخطة اتحدثت",
   "processingFailedBody": "مقدرناش نقرا الملف ده. جرّب ترفعه تاني.",
   "processingFailedTitle": "المعالجة فشلت",
+  "lectureRetry": "جرّب تاني",
+  "lectureRetryStarted": "بنجرّب المحاضرة دي تاني. الشاشة هتتحدّث لوحدها.",
+  "lectureRetryLimit": "جرّبنا الملف ده ٣ مرات ولسه مش عارفين نقراه. ارفع تسجيل أو ملف أوضح.",
+  "lectureRetryError": "مقدرناش نبدأها تاني. اتأكد من النت وجرّب كمان مرة.",
+  "lectureUploadClearer": "ارفع ملف أوضح",
   "processingNote": "ممكن تقفل الشاشة دي، المعالجة شغالة على السيرفر وهتلاقيها جاهزة لما ترجع.",
   "questionCount": "عدد الأسئلة",
   "questionNumber": "سؤال {n}",
@@ -993,5 +1141,242 @@
     }
   },
   "quizEmptyTitle": "مفيش أسئلة هنا لسه",
-  "quizEmptyBody": "ارفع محاضرة عن الموضوع ده وهكتب منها أسئلة."
+  "quizEmptyBody": "ارفع محاضرة عن الموضوع ده وهكتب منها أسئلة.",
+  "planWhyQuiz": "جبت {score} في {topic}",
+  "@planWhyQuiz": {
+    "placeholders": {
+      "score": {
+        "type": "String"
+      },
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planWhyExam": "امتحان {course} بقى يوم {date}",
+  "@planWhyExam": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "planWhyExamRemoved": "شيلت ميعاد امتحان {course}",
+  "@planWhyExamRemoved": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "planWhyDailyGoal": "هدفك اليومي بقى {n} دقيقة",
+  "@planWhyDailyGoal": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "planDidAdd": "زوّدنا {n} دقيقة",
+  "@planDidAdd": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "planDidCut": "قلّلنا {n} دقيقة",
+  "@planDidCut": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "planDidMove": "نقلنا {task} إلى {day}",
+  "@planDidMove": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "planDidReorder": "رتّبنا مهامك من جديد",
+  "planJoin": " و",
+  "planChangeSentence": "{why}، ف{did}.",
+  "@planChangeSentence": {
+    "placeholders": {
+      "why": {
+        "type": "String"
+      },
+      "did": {
+        "type": "String"
+      }
+    }
+  },
+  "planTaskAssess": "اختبار {topic}",
+  "@planTaskAssess": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planTaskPractice": "تمرين {topic}",
+  "@planTaskPractice": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planTaskReview": "مراجعة {topic}",
+  "@planTaskReview": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planDayToday": "النهارده",
+  "planDayTomorrow": "بكرة",
+  "planNoChangeAfterQuiz": "خطتك زي ما هي.",
+  "planDayEmpty": "مفيش مهام في اليوم ده.",
+  "planExamDay": "امتحان {course}",
+  "@planExamDay": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "planFollowUp": "مراجعة سريعة",
+  "flashcardsPickNotSaved": "معرفناش نحفظ اختيارك. اتأكد من النت.",
+  "cardsDueToday": "{n} كارت عليهم الدور النهارده",
+  "@cardsDueToday": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "dueDeckTitle": "كروت النهارده",
+  "dueDeckEmptyTitle": "مفيش كروت تراجعها النهارده",
+  "dueDeckEmptyBody": "الكروت اللي بتختار تراجعها تاني بترجعلك هنا تاني يوم.",
+  "dueCardsTitle": "{n} كارت للمراجعة النهارده",
+  "@dueCardsTitle": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "dueCardsAction": "راجع دلوقتي",
+  "deleteAccountConfirmWord": "امسح",
+  "deleteAccountTypeToConfirm": "اكتب \"{word}\" عشان تأكد",
+  "@deleteAccountTypeToConfirm": {
+    "placeholders": {
+      "word": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAccountFailed": "معرفناش نمسح الحساب دلوقتي. جرب تاني.",
+  "uploadSentOf": "{sent} من {total}",
+  "@uploadSentOf": {
+    "placeholders": {
+      "sent": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadWaitingNetwork": "مفيش نت دلوقتي. الرفع هيكمل لوحده أول ما النت يرجع، من مكان ما وقف.",
+  "uploadFinishing": "خلاص تقريبًا، بنجمّع الملف…",
+  "uploadCancel": "إلغاء الرفع",
+  "uploadCancelled": "اتلغى الرفع",
+  "uploadKeepsGoing": "ممكن تقفل الشاشة دي. الرفع هيفضل شغال، ولو النت قطع هيكمل من مكان ما وقف.",
+  "uploadBannerSending": "بنرفع {title} · {percent}",
+  "@uploadBannerSending": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadBannerWaiting": "{title}: مستنيين النت عشان نكمل الرفع",
+  "@uploadBannerWaiting": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadRefusedBody": "السيرفر رفض الملف. اتأكد من نوعه وحجمه وجرّب تاني.",
+  "uploadSecondsLeft": "فاضل حوالي {n} ثانية",
+  "@uploadSecondsLeft": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadMinutesLeft": "فاضل حوالي {n} دقيقة",
+  "@uploadMinutesLeft": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadStoppedAt": "وقف عند {percent}",
+  "@uploadStoppedAt": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "topicLevelNow": "مستواك دلوقتي",
+  "topicChangeLine": "من {from}% لـ {to}% في {n} محاولات",
+  "@topicChangeLine": {
+    "placeholders": {
+      "from": {
+        "type": "int"
+      },
+      "to": {
+        "type": "int"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCorrectLine": "{correct} صح من {n} إجابة",
+  "@topicCorrectLine": {
+    "placeholders": {
+      "correct": {
+        "type": "int"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "topicNoTries": "لسه ماجاوبتش أسئلة على الموضوع ده. خد كويز قصير وهتشوف مستواك.",
+  "topicFewTries": "جاوب كام سؤال كمان وهتشوف مستواك بيتغير إزاي.",
+  "topicPractice": "اتمرن على الموضوع ده",
+  "topicQuotesTitle": "من محاضراتك",
+  "topicNoQuotes": "مفيش محاضرة اتكلمت عن الموضوع ده لسه."
 }

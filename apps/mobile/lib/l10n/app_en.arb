@@ -518,5 +518,41 @@
       }
     }
   },
-  "usageLimitBack": "Back"
+  "usageLimitBack": "Back",
+  "contentAllTopics": "All · {count}",
+  "@contentAllTopics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCountChip": "{name} · {count}",
+  "@topicCountChip": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicFilterLabel": "Topics in this lecture",
+  "slideNumber": "Slide {number}",
+  "@slideNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageNumber": "Page {number}",
+  "@pageNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  }
 }

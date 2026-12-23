@@ -50,7 +50,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts supabase/functions/api/shared_lectures.ts
+      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts supabase/functions/api/shared_lectures.ts supabase/functions/api/plan_week.ts
       - run: deno test --allow-net supabase/functions/api/
 
   mobile:

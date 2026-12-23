@@ -1,5 +1,6 @@
 // DEMO MODE: temporary. See lib/core/demo/demo_mode.dart.
 import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/demo/demo_week.dart';
 import 'package:study_coach/core/network/api_exception.dart';
 
 /// Target mastery and minutes per action, copied from ml/knowledge/configs/study_plan.yaml.
@@ -39,6 +40,14 @@ class DemoStore {
   int _nextLectureId = 9001;
   int _nextAttemptId = 1;
   int _nextJobId = 5001;
+
+  // The last week plan shown, and quiz answers since, to say why it changed.
+  List<Json>? _lastWeek;
+  int? _lastDailyMinutes;
+  Map<int, DateTime> _lastExams = const <int, DateTime>{};
+  final List<(int, bool)> _answersSinceWeek = <(int, bool)>[];
+  Json? _lastChange;
+  int _nextChangeId = 1;
 
   final List<Json> _extraCourses = <Json>[];
 
@@ -174,6 +183,7 @@ class DemoStore {
     );
     final isCorrect = request['selected_index'] == question.correctIndex;
     _answers.putIfAbsent(question.topicId, () => <bool>[]).add(isCorrect);
+    _answersSinceWeek.add((question.topicId, isCorrect));
     return <String, Object?>{
       'attempt_id': _nextAttemptId++,
       'topic_id': question.topicId,
@@ -264,6 +274,99 @@ class DemoStore {
       'minutes': demoActionMinutes[action],
       'mastery': mastery,
       'updated_at': _clock().toUtc().toIso8601String(),
+    };
+  }
+
+  /// The plan as days, like `GET /study-plan/week`, with the latest change
+  /// and its reason when the student's answers, exam dates or daily goal
+  /// moved it.
+  Json weekPlan({
+    required List<int> courseIds,
+    required Map<int, DateTime> examDates,
+    required int dailyMinutes,
+  }) {
+    final now = _clock();
+    final today = demoDay(now);
+    final days = demoBuildWeek(
+      plans: <int, List<Json>>{
+        for (final courseId in courseIds) courseId: studyPlan(courseId),
+      },
+      examDates: examDates,
+      today: now,
+      dailyMinutes: dailyMinutes,
+    );
+    final before = _lastWeek;
+    if (before != null) {
+      final items = demoDiffWeeks(before, days, today);
+      final reason = _weekReason(examDates, dailyMinutes);
+      if (items.isNotEmpty && reason != null) {
+        _lastChange = <String, Object?>{
+          'change_id': _nextChangeId++,
+          'created_at': now.toUtc().toIso8601String(),
+          'reason': reason,
+          'items': items,
+        };
+        _answersSinceWeek.clear();
+      }
+    }
+    _lastWeek = days;
+    _lastDailyMinutes = dailyMinutes;
+    _lastExams = Map<int, DateTime>.of(examDates);
+    return <String, Object?>{
+      'today': today,
+      'daily_minutes': dailyMinutes,
+      'days': days,
+      'change': _lastChange,
+    };
+  }
+
+  Json? _weekReason(Map<int, DateTime> examDates, int dailyMinutes) {
+    final courseOfTopic = <int, int>{
+      for (final course in courses())
+        for (final topic in demoTopics(course['course_id']! as int))
+          topic['topic_id']! as int: course['course_id']! as int,
+    };
+    final results = <int, (int, int)>{};
+    for (final (topicId, isCorrect) in _answersSinceWeek) {
+      final (correct, total) = results[topicId] ?? (0, 0);
+      results[topicId] = (correct + (isCorrect ? 1 : 0), total + 1);
+    }
+    final quiz =
+        <Json>[
+          for (final MapEntry(key: topicId, value: (correct, total))
+              in results.entries)
+            <String, Object?>{
+              'course_id': courseOfTopic[topicId] ?? 0,
+              'topic_id': topicId,
+              'correct': correct,
+              'total': total,
+            },
+        ]..sort(
+          (a, b) => ((a['correct']! as int) / (a['total']! as int)).compareTo(
+            (b['correct']! as int) / (b['total']! as int),
+          ),
+        );
+    final exams = <Json>[
+      for (final courseId in <int>{...examDates.keys, ..._lastExams.keys})
+        if (examDates[courseId] != _lastExams[courseId])
+          <String, Object?>{
+            'course_id': courseId,
+            'exam_on': examDates[courseId] == null
+                ? null
+                : demoDay(examDates[courseId]!),
+          },
+    ];
+    final previous = _lastDailyMinutes;
+    final minutes = previous != null && previous != dailyMinutes
+        ? <String, Object?>{'from': previous, 'to': dailyMinutes}
+        : null;
+    if (quiz.isEmpty && exams.isEmpty && minutes == null) {
+      return null;
+    }
+    return <String, Object?>{
+      'quiz_results': quiz,
+      'exam_changes': exams,
+      'daily_minutes': minutes,
     };
   }
 }

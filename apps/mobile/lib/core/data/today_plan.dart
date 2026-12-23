@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/data/week_plan.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 
 /// Today's tasks for one course, as the plan screen shows them.
@@ -13,8 +14,11 @@ class CoursePlan {
   final Map<int, String> topicNames;
 }
 
-/// Plan tasks for every selected course, top items first, capped at the
-/// student's daily minutes. Shared by the plan screen and study reminders.
+/// Today's tasks for every selected course, as the server's week plan puts
+/// them (spread over the days up to each exam, inside the daily minutes).
+/// Shared by the plan screen and study reminders. An older server without
+/// the week plan falls back to the top plan items, capped at the daily
+/// minutes.
 final FutureProviderFamily<List<CoursePlan>, bool> todayPlanProvider =
     FutureProvider.family<List<CoursePlan>, bool>((ref, isArabic) async {
       final session = ref.watch(sessionProvider);
@@ -28,18 +32,31 @@ final FutureProviderFamily<List<CoursePlan>, bool> todayPlanProvider =
                 session.daysUntilExam(b.id) ?? 999,
               ),
             );
+      WeekPlan? week;
+      try {
+        week = await ref.watch(weekPlanProvider.future);
+      } on Object {
+        week = null;
+      }
       final plans = <CoursePlan>[];
       var budget = session.dailyMinutes;
-      for (final course in mine.take(2)) {
-        final items = await ref.watch(studyPlanProvider(course.id).future);
+      for (final course in week == null ? mine.take(2) : mine) {
         final topics = await ref.watch(topicsProvider(course.id).future);
         final picked = <PlanItem>[];
-        for (final item in items) {
-          if (budget - item.minutes < 0 || picked.length >= 3) {
-            break;
+        if (week != null) {
+          final today = week.days.firstOrNull?.tasks ?? const <WeekTask>[];
+          for (final task in today.where((t) => t.courseId == course.id)) {
+            picked.add(task.toPlanItem(picked.length + 1));
           }
-          budget -= item.minutes;
-          picked.add(item);
+        } else {
+          final items = await ref.watch(studyPlanProvider(course.id).future);
+          for (final item in items) {
+            if (budget - item.minutes < 0 || picked.length >= 3) {
+              break;
+            }
+            budget -= item.minutes;
+            picked.add(item);
+          }
         }
         if (picked.isNotEmpty) {
           plans.add(

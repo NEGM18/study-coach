@@ -931,5 +931,120 @@
       }
     }
   },
-  "usageLimitBack": "رجوع"
+  "usageLimitBack": "رجوع",
+  "planWhyQuiz": "جبت {score} في {topic}",
+  "@planWhyQuiz": {
+    "placeholders": {
+      "score": {
+        "type": "String"
+      },
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planWhyExam": "امتحان {course} بقى يوم {date}",
+  "@planWhyExam": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "planWhyExamRemoved": "شيلت ميعاد امتحان {course}",
+  "@planWhyExamRemoved": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "planWhyDailyGoal": "هدفك اليومي بقى {n} دقيقة",
+  "@planWhyDailyGoal": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "planDidAdd": "زوّدنا {n} دقيقة",
+  "@planDidAdd": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "planDidCut": "قلّلنا {n} دقيقة",
+  "@planDidCut": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "planDidMove": "نقلنا {task} إلى {day}",
+  "@planDidMove": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "planDidReorder": "رتّبنا مهامك من جديد",
+  "planJoin": " و",
+  "planChangeSentence": "{why}، ف{did}.",
+  "@planChangeSentence": {
+    "placeholders": {
+      "why": {
+        "type": "String"
+      },
+      "did": {
+        "type": "String"
+      }
+    }
+  },
+  "planTaskAssess": "اختبار {topic}",
+  "@planTaskAssess": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planTaskPractice": "تمرين {topic}",
+  "@planTaskPractice": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planTaskReview": "مراجعة {topic}",
+  "@planTaskReview": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "planDayToday": "النهارده",
+  "planDayTomorrow": "بكرة",
+  "planNoChangeAfterQuiz": "خطتك زي ما هي.",
+  "planDayEmpty": "مفيش مهام في اليوم ده.",
+  "planExamDay": "امتحان {course}",
+  "@planExamDay": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "planFollowUp": "مراجعة سريعة"
 }

@@ -279,6 +279,24 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{},
   );
 
+  /// The plan as days (`GET /study-plan/week`): every course's plan spread
+  /// over the next 7 days up to its exam, inside the daily minutes, plus the
+  /// latest `change` and its reason (null when nothing changed lately). The
+  /// arguments are only for the simulated plan; the server reads its own.
+  Future<Json> getWeekPlan({
+    List<int> courseIds = const <int>[],
+    Map<int, DateTime> examDates = const <int, DateTime>{},
+    int dailyMinutes = 60,
+  }) => fallback.run(
+    operation: 'GET /study-plan/week',
+    live: () => _getMap('/study-plan/week'),
+    simulated: () => store.weekPlan(
+      courseIds: courseIds,
+      examDates: examDates,
+      dailyMinutes: dailyMinutes,
+    ),
+  );
+
   /// The student's profile, exam dates, streak and last 7 days' minutes.
   ///
   /// Always asks the real API in fallback mode: a simulated profile would

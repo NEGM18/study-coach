@@ -97,4 +97,48 @@ void main() {
     expect(store.joinByInvite(code)['course_id'], 2);
     expect(() => store.inviteCourse('NOPENOPE'), throwsA(isA<Object>()));
   });
+
+  test('the week plan spreads work over 7 days inside the daily minutes', () {
+    final store = DemoStore(clock: () => DateTime(2026, 12, 23, 10));
+    final week = store.weekPlan(
+      courseIds: const <int>[demoCourseId],
+      examDates: <int, DateTime>{demoCourseId: DateTime(2026, 12, 27)},
+      dailyMinutes: 20,
+    );
+    final days = (week['days']! as List<Object?>).cast<Json>();
+    expect(days, hasLength(7));
+    expect(days.first['date'], '2026-12-23');
+    expect(days[4]['exams'], <int>[demoCourseId]);
+    for (final day in days.skip(4)) {
+      expect(day['tasks'], isEmpty);
+    }
+    expect(week['change'], isNull);
+  });
+
+  test('a quiz that moves the week plan is the reason for the change', () {
+    final store = DemoStore(clock: () => DateTime(2026, 12, 23, 10));
+    Json week() => store.weekPlan(
+      courseIds: const <int>[demoCourseId],
+      examDates: const <int, DateTime>{},
+      dailyMinutes: 30,
+    );
+    week();
+    final question = demoQuestions.first;
+    for (var i = 0; i < 3; i++) {
+      store.recordAttempt(<String, Object?>{
+        'question_id': question.questionId,
+        'attempt_order': i + 1,
+        'selected_index': (question.correctIndex + 1) % 4,
+      });
+    }
+    final change = week()['change']! as Json;
+    final reason = change['reason']! as Json;
+    final results = (reason['quiz_results']! as List<Object?>).cast<Json>();
+    expect(results.single['topic_id'], question.topicId);
+    expect(results.single['correct'], 0);
+    expect(results.single['total'], 3);
+    expect(change['items'], isNotEmpty);
+    // Shown again unchanged until something else moves the plan.
+    expect((week()['change']! as Json)['change_id'], change['change_id']);
+  });
 }

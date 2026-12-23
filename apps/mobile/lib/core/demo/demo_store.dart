@@ -1,5 +1,8 @@
 // DEMO MODE: temporary. See lib/core/demo/demo_mode.dart.
+import 'dart:math';
+
 import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/demo/demo_week.dart';
 import 'package:study_coach/core/network/api_exception.dart';
 
 /// Target mastery and minutes per action, copied from ml/knowledge/configs/study_plan.yaml.
@@ -36,11 +39,21 @@ class DemoStore {
   final DateTime Function() _clock;
   final Map<int, List<bool>> _answers = <int, List<bool>>{};
   final Map<int, _Upload> _uploads = <int, _Upload>{};
+  final Random _random = Random();
   int _nextLectureId = 9001;
   int _nextAttemptId = 1;
   int _nextJobId = 5001;
 
+  // The last week plan shown, and quiz answers since, to say why it changed.
+  List<Json>? _lastWeek;
+  int? _lastDailyMinutes;
+  Map<int, DateTime> _lastExams = const <int, DateTime>{};
+  final List<(int, bool)> _answersSinceWeek = <(int, bool)>[];
+  Json? _lastChange;
+  int _nextChangeId = 1;
+
   final List<Json> _extraCourses = <Json>[];
+  final Set<int> _readNotices = <int>{};
 
   List<Json> courses() => <Json>[...demoCourses, ..._extraCourses];
 
@@ -89,6 +102,39 @@ class DemoStore {
   };
 
   List<Json> topics(int courseId) => demoTopics(courseId);
+
+  /// `GET /notifications`: the sample notices, with the ones read this
+  /// session marked read.
+  Json notifications() {
+    final items = <Json>[
+      for (final row in demoNotices(_clock()))
+        <String, Object?>{
+          ...row,
+          if (_readNotices.contains(row['notification_id']))
+            'read_at': _clock().toUtc().toIso8601String(),
+        },
+    ];
+    return <String, Object?>{
+      'items': items,
+      'unread_count': items.where((row) => row['read_at'] == null).length,
+      'is_available': true,
+    };
+  }
+
+  /// `POST /notifications/read`: [ids] or, when null, every notice.
+  Json markNoticesRead(List<int>? ids) {
+    _readNotices.addAll(
+      ids ??
+          <int>[
+            for (final row in demoNotices(_clock()))
+              row['notification_id']! as int,
+          ],
+    );
+    return <String, Object?>{
+      'unread_count': notifications()['unread_count'],
+      'is_available': true,
+    };
+  }
 
   List<Json> lectures(int courseId) => <Json>[
     for (final lecture in demoSeedLectures)
@@ -160,6 +206,31 @@ class DemoStore {
     for (final question in demoQuestions) question.toJson(),
   ];
 
+  /// A new quiz like `GET /quiz-questions`, drawn from the sample questions:
+  /// the chosen topics when the sample has them, five for placement.
+  Json quizQuestions(Map<String, dynamic> query) {
+    final wanted = <int>{
+      for (final part in '${query['topic_id'] ?? ''}'.split(','))
+        ?int.tryParse(part),
+    };
+    final matching = <DemoQuestion>[
+      for (final question in demoQuestions)
+        if (wanted.isEmpty || wanted.contains(question.topicId)) question,
+    ];
+    final pool = matching.isEmpty ? demoQuestions : matching;
+    final count = query['count'] is int ? query['count']! as int : 5;
+    final picked = <DemoQuestion>[...pool]..shuffle(_random);
+    return <String, Object?>{
+      'scope': query['scope'],
+      'course_id': query['course_id'],
+      'requested': count,
+      'available': pool.length,
+      'questions': <Json>[
+        for (final question in picked.take(count)) question.toJson(),
+      ],
+    };
+  }
+
   /// Every finished lecture shows the sample deck in demo mode.
   List<Json> flashcards(int lectureId) => <Json>[
     for (final card in demoFlashcards) <String, Object?>{...card},
@@ -174,6 +245,7 @@ class DemoStore {
     );
     final isCorrect = request['selected_index'] == question.correctIndex;
     _answers.putIfAbsent(question.topicId, () => <bool>[]).add(isCorrect);
+    _answersSinceWeek.add((question.topicId, isCorrect));
     return <String, Object?>{
       'attempt_id': _nextAttemptId++,
       'topic_id': question.topicId,
@@ -265,6 +337,99 @@ class DemoStore {
       'minutes': demoActionMinutes[action],
       'mastery': mastery,
       'updated_at': _clock().toUtc().toIso8601String(),
+    };
+  }
+
+  /// The plan as days, like `GET /study-plan/week`, with the latest change
+  /// and its reason when the student's answers, exam dates or daily goal
+  /// moved it.
+  Json weekPlan({
+    required List<int> courseIds,
+    required Map<int, DateTime> examDates,
+    required int dailyMinutes,
+  }) {
+    final now = _clock();
+    final today = demoDay(now);
+    final days = demoBuildWeek(
+      plans: <int, List<Json>>{
+        for (final courseId in courseIds) courseId: studyPlan(courseId),
+      },
+      examDates: examDates,
+      today: now,
+      dailyMinutes: dailyMinutes,
+    );
+    final before = _lastWeek;
+    if (before != null) {
+      final items = demoDiffWeeks(before, days, today);
+      final reason = _weekReason(examDates, dailyMinutes);
+      if (items.isNotEmpty && reason != null) {
+        _lastChange = <String, Object?>{
+          'change_id': _nextChangeId++,
+          'created_at': now.toUtc().toIso8601String(),
+          'reason': reason,
+          'items': items,
+        };
+        _answersSinceWeek.clear();
+      }
+    }
+    _lastWeek = days;
+    _lastDailyMinutes = dailyMinutes;
+    _lastExams = Map<int, DateTime>.of(examDates);
+    return <String, Object?>{
+      'today': today,
+      'daily_minutes': dailyMinutes,
+      'days': days,
+      'change': _lastChange,
+    };
+  }
+
+  Json? _weekReason(Map<int, DateTime> examDates, int dailyMinutes) {
+    final courseOfTopic = <int, int>{
+      for (final course in courses())
+        for (final topic in demoTopics(course['course_id']! as int))
+          topic['topic_id']! as int: course['course_id']! as int,
+    };
+    final results = <int, (int, int)>{};
+    for (final (topicId, isCorrect) in _answersSinceWeek) {
+      final (correct, total) = results[topicId] ?? (0, 0);
+      results[topicId] = (correct + (isCorrect ? 1 : 0), total + 1);
+    }
+    final quiz =
+        <Json>[
+          for (final MapEntry(key: topicId, value: (correct, total))
+              in results.entries)
+            <String, Object?>{
+              'course_id': courseOfTopic[topicId] ?? 0,
+              'topic_id': topicId,
+              'correct': correct,
+              'total': total,
+            },
+        ]..sort(
+          (a, b) => ((a['correct']! as int) / (a['total']! as int)).compareTo(
+            (b['correct']! as int) / (b['total']! as int),
+          ),
+        );
+    final exams = <Json>[
+      for (final courseId in <int>{...examDates.keys, ..._lastExams.keys})
+        if (examDates[courseId] != _lastExams[courseId])
+          <String, Object?>{
+            'course_id': courseId,
+            'exam_on': examDates[courseId] == null
+                ? null
+                : demoDay(examDates[courseId]!),
+          },
+    ];
+    final previous = _lastDailyMinutes;
+    final minutes = previous != null && previous != dailyMinutes
+        ? <String, Object?>{'from': previous, 'to': dailyMinutes}
+        : null;
+    if (quiz.isEmpty && exams.isEmpty && minutes == null) {
+      return null;
+    }
+    return <String, Object?>{
+      'quiz_results': quiz,
+      'exam_changes': exams,
+      'daily_minutes': minutes,
     };
   }
 }

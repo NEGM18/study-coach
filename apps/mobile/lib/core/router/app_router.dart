@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/features/auth/presentation/auth_screens.dart';
 import 'package:study_coach/features/chat/presentation/chat_screen.dart';
 import 'package:study_coach/features/courses/presentation/courses_screens.dart';
@@ -8,6 +9,7 @@ import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/record_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
+import 'package:study_coach/features/notifications/presentation/notifications_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
 import 'package:study_coach/features/progress/presentation/progress_screen.dart';
@@ -126,14 +128,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/quiz/start',
-        builder: (context, state) =>
-            QuizStartScreen(courseId: _query(state, 'course') ?? 1),
+        builder: (context, state) => QuizStartScreen(
+          courseId: _query(state, 'course') ?? 1,
+          initialTopicId: _query(state, 'topic'),
+        ),
+      ),
+      // A sampled quiz: /quiz/session?scope=topic|lecture|course|placement
+      // &course=..&topic=1,2&lecture=..&count=10 (see QuizRequest.location).
+      GoRoute(
+        path: '/quiz/session',
+        builder: (context, state) => QuizScreen(
+          request: QuizRequest.fromQuery(state.uri.queryParameters),
+        ),
       ),
       GoRoute(
         path: '/quiz/:lectureId',
         builder: (context, state) => QuizScreen(
-          lectureId: _id(state, 'lectureId'),
-          courseId: _query(state, 'course'),
+          request: QuizRequest(
+            scope: QuizScope.lecture,
+            lectureId: _id(state, 'lectureId'),
+            courseId: _query(state, 'course'),
+          ),
           maxQuestions: _query(state, 'max'),
         ),
       ),

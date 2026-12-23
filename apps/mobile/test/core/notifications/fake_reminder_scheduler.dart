@@ -9,6 +9,7 @@ class FakeReminderScheduler implements ReminderScheduler {
   void Function(String route)? onOpen;
   final List<List<PlannedReminder>> calls = <List<PlannedReminder>>[];
   String? channelName;
+  final List<PhoneAlert> alerts = <PhoneAlert>[];
 
   List<PlannedReminder> get last =>
       calls.isEmpty ? const <PlannedReminder>[] : calls.last;
@@ -33,5 +34,14 @@ class FakeReminderScheduler implements ReminderScheduler {
   }) async {
     this.channelName = channelName;
     calls.add(reminders);
+  }
+
+  @override
+  Future<void> showNow(
+    PhoneAlert alert, {
+    required String channelName,
+    required String channelDescription,
+  }) async {
+    alerts.add(alert);
   }
 }

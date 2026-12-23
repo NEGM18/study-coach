@@ -7,6 +7,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/chat/presentation/chat_controller.dart';
+import 'package:study_coach/features/notifications/presentation/notifications_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Marks the drawer item that starts a fresh chat instead of navigating.
@@ -33,7 +34,7 @@ class AppDrawer extends ConsumerWidget {
         Icons.notifications_none_rounded,
         l10n.notifications,
         '/notifications',
-        session.unreadNotifications,
+        ref.watch(unreadNoticeCountProvider),
       ),
       (Icons.settings_outlined, l10n.navProfile, '/profile', 0),
     ];

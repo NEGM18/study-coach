@@ -41,6 +41,7 @@ class DemoStore {
   int _nextJobId = 5001;
 
   final List<Json> _extraCourses = <Json>[];
+  final Set<int> _readNotices = <int>{};
 
   List<Json> courses() => <Json>[...demoCourses, ..._extraCourses];
 
@@ -89,6 +90,39 @@ class DemoStore {
   };
 
   List<Json> topics(int courseId) => demoTopics(courseId);
+
+  /// `GET /notifications`: the sample notices, with the ones read this
+  /// session marked read.
+  Json notifications() {
+    final items = <Json>[
+      for (final row in demoNotices(_clock()))
+        <String, Object?>{
+          ...row,
+          if (_readNotices.contains(row['notification_id']))
+            'read_at': _clock().toUtc().toIso8601String(),
+        },
+    ];
+    return <String, Object?>{
+      'items': items,
+      'unread_count': items.where((row) => row['read_at'] == null).length,
+      'is_available': true,
+    };
+  }
+
+  /// `POST /notifications/read`: [ids] or, when null, every notice.
+  Json markNoticesRead(List<int>? ids) {
+    _readNotices.addAll(
+      ids ??
+          <int>[
+            for (final row in demoNotices(_clock()))
+              row['notification_id']! as int,
+          ],
+    );
+    return <String, Object?>{
+      'unread_count': notifications()['unread_count'],
+      'is_available': true,
+    };
+  }
 
   List<Json> lectures(int courseId) => <Json>[
     for (final lecture in demoSeedLectures)

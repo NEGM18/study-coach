@@ -363,3 +363,58 @@ const Map<int, List<bool>> demoSeedAnswers = <int, List<bool>>{
   22: <bool>[true, false, false],
   23: <bool>[true, true, true, false, true],
 };
+
+/// SIMULATED notices (the rows `GET /notifications` returns), shown before
+/// sign-in, for local sign-ins and in demo mode. [now] dates them.
+List<Json> demoNotices(DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  final exam = today.add(const Duration(days: 12));
+  String day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  return <Json>[
+    <String, Object?>{
+      'notification_id': 3,
+      'kind': 'lecture_ready',
+      'course_id': demoCourseId,
+      'lecture_id': demoLectureId,
+      'data': <String, Object?>{
+        'lecture_title': 'Lecture 3: Binary Search Trees',
+        'source_type': 'audio',
+      },
+      'created_at': now
+          .subtract(const Duration(minutes: 20))
+          .toUtc()
+          .toIso8601String(),
+      'read_at': null,
+    },
+    <String, Object?>{
+      'notification_id': 2,
+      'kind': 'plan_updated',
+      'course_id': demoCourseId,
+      'lecture_id': null,
+      'data': <String, Object?>{
+        'topic_id': 13,
+        'topic_name': 'Binary search trees',
+        'mastery': 0.4,
+        'action': 'practice',
+        'position': 1,
+        'previous_position': 3,
+      },
+      'created_at': now
+          .subtract(const Duration(hours: 3))
+          .toUtc()
+          .toIso8601String(),
+      'read_at': null,
+    },
+    <String, Object?>{
+      'notification_id': 1,
+      'kind': 'exam_soon',
+      'course_id': demoCourseId,
+      'lecture_id': null,
+      'data': <String, Object?>{'exam_on': day(exam), 'days_left': 12},
+      'created_at': today.toUtc().toIso8601String(),
+      'read_at': today.toUtc().toIso8601String(),
+    },
+  ];
+}

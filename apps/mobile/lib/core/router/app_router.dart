@@ -7,6 +7,7 @@ import 'package:study_coach/features/flashcards/presentation/flashcards_screen.d
 import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
+import 'package:study_coach/features/notifications/presentation/notifications_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
 import 'package:study_coach/features/progress/presentation/progress_screen.dart';

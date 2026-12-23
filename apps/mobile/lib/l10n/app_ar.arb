@@ -366,6 +366,132 @@
   "noticeLectureReadyBody": "الملخص والأسئلة جاهزين.",
   "noticeLectureReadyTitle": "محاضرة BST جاهزة",
   "noticePlanBody": "غيرنا خطة النهارده على حسب آخر اختبار.",
+  "noticeLectureReadyNamed": "«{lecture}» جاهزة",
+  "@noticeLectureReadyNamed": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeLectureReadyGeneric": "محاضرتك جاهزة",
+  "noticeLectureReadyIn": "الملخص والاختبار والكروت جاهزين في {course}.",
+  "@noticeLectureReadyIn": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeLectureFailedNamed": "معرفناش نجهز «{lecture}»",
+  "@noticeLectureFailedNamed": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeLectureFailedGeneric": "معرفناش نجهز محاضرتك",
+  "noticeLectureFailedBody": "افتحها وجرب تاني، أو ارفع ملف أوضح.",
+  "noticePlanTopicBody": "بعد إجاباتك في {topic} ({mastery})، بقت الخطوة {step} في خطتك: {action}.",
+  "@noticePlanTopicBody": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      },
+      "mastery": {
+        "type": "String"
+      },
+      "step": {
+        "type": "int"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "noticePlanCourseTitle": "خطة {course} اتحدثت",
+  "@noticePlanCourseTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamToday": "امتحان {course} النهارده",
+  "@noticeExamToday": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamTomorrow": "امتحان {course} بكره",
+  "@noticeExamTomorrow": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamInDays": "امتحان {course} بعد {days} يوم",
+  "@noticeExamInDays": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeExamPassed": "ميعاد امتحان {course} عدى",
+  "@noticeExamPassed": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeExamSoonBody": "خطتك بتقدم أضعف المواضيع لحد الميعاد ده.",
+  "noticesEmptyTitle": "مفيش إشعارات لسه",
+  "noticesEmptyBody": "هنقولك هنا لما محاضرة تجهز، أو خطتك تتغير، أو امتحان يقرب.",
+  "noticesUnavailable": "الإشعارات هتظهر هنا أول ما تحديث السيرفر يشتغل.",
+  "noticeJustNow": "دلوقتي",
+  "noticeMinutesAgo": "من {n} دقيقة",
+  "@noticeMinutesAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeHoursAgo": "من {n} ساعة",
+  "@noticeHoursAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeDaysAgo": "من {n} يوم",
+  "@noticeDaysAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeAlertChannelName": "تحديثات المحاضرات والخطة",
+  "noticeAlertChannelDescription": "لما محاضرة رفعتها تجهز، أو اختبار يغير خطة مذاكرتك.",
+  "noticeMoreUpdates": "{n} تحديثات تانية في Study Coach",
+  "@noticeMoreUpdates": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "notifications": "الإشعارات",
   "onboard1Title": "ارفع المحاضرة",
   "onboard1Body": "صوت أو سلايدات أو PDF — وأنا هلخصهالك بكلام الدكتور نفسه.",

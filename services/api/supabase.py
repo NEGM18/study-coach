@@ -117,6 +117,28 @@ class Supabase:
             raise HTTPException(502, "Invalid response from backend")
         return result
 
+    async def share_lecture(self, arguments: dict) -> dict | None:
+        """The class's lecture for this exact file (migration 0011), or None.
+
+        None too when the lookup fails or the function is missing (migration not applied), so an upload is
+        never blocked by it: the file is then processed as a new lecture.
+        """
+        try:
+            response = await self.request(
+                "POST", "/rest/v1/rpc/api_share_lecture", headers=self.server_headers, json=arguments
+            )
+        except HTTPException:
+            return None
+        if response.status_code == 403:
+            raise HTTPException(403, RPC_ERRORS[403])
+        if not response.is_success:
+            LOGGER.warning("Shared lecture lookup failed with %s", response.status_code)
+            return None
+        if not response.content.strip():
+            return None
+        result = self.payload(response)
+        return result if isinstance(result, dict) else None
+
     async def upload(self, path: str, contents: BinaryIO, size: int, media_type: str) -> None:
         response = await self.request(
             "POST",

@@ -4,8 +4,9 @@ from asyncio import to_thread
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from hashlib import sha256
 from tempfile import TemporaryFile
-from typing import Annotated, BinaryIO
+from typing import Annotated, BinaryIO, Protocol
 from uuid import uuid4
 
 import httpx
@@ -197,7 +198,11 @@ async def exam_readiness(
     )
 
 
-async def read_upload(request: Request, body: BinaryIO, limit: int) -> int:
+class Digest(Protocol):
+    def update(self, data: bytes, /) -> None: ...
+
+
+async def read_upload(request: Request, body: BinaryIO, limit: int, digest: "Digest | None" = None) -> int:
     length = request.headers.get("content-length")
     if length is not None:
         try:
@@ -215,6 +220,8 @@ async def read_upload(request: Request, body: BinaryIO, limit: int) -> int:
             raise HTTPException(413, "Lecture exceeds the upload limit")
         if chunk:
             await to_thread(body.write, chunk)
+            if digest is not None:
+                digest.update(chunk)
     if received == 0:
         raise HTTPException(422, "Lecture content is required")
     await to_thread(body.seek, 0)
@@ -242,26 +249,42 @@ async def upload_lecture(
     extension = UPLOAD_TYPES[source_type].get(media)
     if extension is None:
         raise HTTPException(415, "Unsupported content type for this lecture source")
+    arguments = {"p_user_id": user.user_id, "p_course_id": course_id, "p_source_type": source_type}
     path = f"{course_id}/{uuid4().hex}.{extension}"
     with TemporaryFile() as body:
-        size = await read_upload(request, body, user.backend.settings.max_upload_bytes)
+        digest = sha256()
+        size = await read_upload(request, body, user.backend.settings.max_upload_bytes, digest)
+        content_sha256 = digest.hexdigest()
+        # A classmate already uploaded this exact file: share their lecture, store and process nothing.
+        shared = await user.backend.share_lecture({**arguments, "p_content_sha256": content_sha256})
+        if shared is not None:
+            return shared
         await user.backend.upload(path, body, size, media)
+    arguments |= {"p_title": title, "p_storage_path": path}
     try:
-        return await user.backend.rpc(
-            "api_enqueue_lecture",
-            {
-                "p_user_id": user.user_id,
-                "p_course_id": course_id,
-                "p_title": title,
-                "p_source_type": source_type,
-                "p_storage_path": path,
-            },
-        )
+        queued = await enqueue_lecture(user.backend, arguments, content_sha256)
     except HTTPException as exc:
         # Only roll back Storage after a definite database rejection.
         if exc.status_code in RPC_ERRORS:
             await user.backend.remove_upload(path)
         raise
+    if queued.get("is_shared"):
+        # A classmate's upload of the same file landed first: drop this copy and follow theirs.
+        await user.backend.remove_upload(path)
+    return queued
+
+
+async def enqueue_lecture(backend: Supabase, arguments: dict, content_sha256: str) -> dict:
+    """Store a new lecture and its job, or get a classmate's that won a race for the same file."""
+    try:
+        return await backend.rpc(
+            "api_enqueue_lecture_shared", {**arguments, "p_content_sha256": content_sha256}
+        )
+    except HTTPException as exc:
+        # 404 only means the function is missing (migration 0011 not applied): enqueue the old way.
+        if exc.status_code != 404:
+            raise
+    return await backend.rpc("api_enqueue_lecture", arguments)
 
 
 @router.get("/lectures/{lecture_id}", response_model=Lecture)
@@ -269,25 +292,34 @@ async def lecture(lecture_id: LecturePath, user: User) -> dict:
     rows = await user.backend.select(
         "lectures",
         user.bearer_token,
-        select="lecture_id,course_id,title,source_type,status,created_at",
+        select="lecture_id,course_id,title,source_type,status,created_at,uploaded_by",
         lecture_id=f"eq.{lecture_id}",
         limit="1",
     )
     if not rows:
         raise HTTPException(404, "Lecture not found")
-    return rows[0]
+    return for_student(rows[0], user.user_id)
 
 
 @router.get("/lectures", response_model=list[Lecture])
 async def course_lectures(course_id: CourseQuery, user: User) -> list[dict]:
     await user.require_membership(course_id)
-    return await user.backend.select(
+    rows = await user.backend.select(
         "lectures",
         user.bearer_token,
-        select="lecture_id,course_id,title,source_type,status,created_at",
+        select="lecture_id,course_id,title,source_type,status,created_at,uploaded_by",
         course_id=f"eq.{course_id}",
         order="created_at.desc,lecture_id.desc",
     )
+    return [for_student(row, user.user_id) for row in rows]
+
+
+def for_student(row: dict, user_id: str) -> dict:
+    """A lecture row without who uploaded it, only whether a classmate did (its content is shared)."""
+    lecture = {key: value for key, value in row.items() if key != "uploaded_by"}
+    if "uploaded_by" in row:
+        lecture["shared_by_classmate"] = row["uploaded_by"] != user_id
+    return lecture
 
 
 @router.get("/lectures/{lecture_id}/chunks", response_model=list[LectureChunk])

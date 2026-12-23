@@ -82,11 +82,26 @@ class WorkerDB:
         self._call("PATCH", f"/rest/v1/jobs?job_id=eq.{int(job_id)}", body)
 
     def lecture(self, lecture_id: int) -> dict:
-        query = f"lecture_id=eq.{int(lecture_id)}&select=lecture_id,course_id,source_type,storage_path"
+        # select=* so this works whether or not migration 0011 (content_sha256) is applied yet.
+        query = f"lecture_id=eq.{int(lecture_id)}&select=*"
         rows = self._call("GET", f"/rest/v1/lectures?{query}")
         if not rows:
             raise BackendError(f"lecture {lecture_id} not found")
-        return rows[0]
+        keep = ("lecture_id", "course_id", "source_type", "storage_path", "content_sha256")
+        return {key: rows[0][key] for key in keep if key in rows[0]}
+
+    def set_lecture_hash(self, lecture_id: int, content_sha256: str) -> None:
+        """Fill in a lecture's file hash once (migration 0011); never overwrites one."""
+        body = {"p_lecture_id": int(lecture_id), "p_content_sha256": content_sha256}
+        self._call("POST", "/rest/v1/rpc/worker_set_lecture_hash", body)
+
+    def lectures_without_hash(self, limit: int) -> list[dict]:
+        """Finished lectures stored before shared processing existed, oldest first."""
+        query = (
+            "content_sha256=is.null&status=eq.done&select=lecture_id,course_id,storage_path,content_sha256"
+            f"&order=lecture_id&limit={int(limit)}"
+        )
+        return self._call("GET", f"/rest/v1/lectures?{query}")
 
     def set_lecture_status(self, lecture_id: int, status: str) -> None:
         self._call("PATCH", f"/rest/v1/lectures?lecture_id=eq.{int(lecture_id)}", {"status": status})

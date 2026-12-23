@@ -145,6 +145,57 @@
   },
   "examReadiness": "الجاهزية للامتحان",
   "feedbackSource": "من المحاضرة: الإجابة الصح متشرحة في الملخص.",
+  "explanationWhy": "ليه دي الإجابة",
+  "explanationLoading": "بكتب لك الشرح…",
+  "clearerQuestion": "أنهي شرح أوضح؟",
+  "clearerPick": "{label} أوضح",
+  "@clearerPick": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "clearerThanks": "شكرًا! هشرح لك بالطريقة دي أكتر.",
+  "clearerSaveFailed": "مقدرتش أحفظ اختيارك. جرّب تاني.",
+  "explanationSourceBoth": "الاتنين من {lecture}، سلايد {slide}",
+  "@explanationSourceBoth": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      },
+      "slide": {
+        "type": "int"
+      }
+    }
+  },
+  "explanationSourceBothNoSlide": "الاتنين من {lecture}",
+  "@explanationSourceBothNoSlide": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
+  "explanationSourceOne": "من {lecture}، سلايد {slide}",
+  "@explanationSourceOne": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      },
+      "slide": {
+        "type": "int"
+      }
+    }
+  },
+  "explanationSourceOneNoSlide": "من {lecture}",
+  "@explanationSourceOneNoSlide": {
+    "placeholders": {
+      "lecture": {
+        "type": "String"
+      }
+    }
+  },
   "file": "الملف",
   "finalExam": "الامتحان النهائي",
   "flashcardTeaser": "مراجعة سريعة بالكروت",
@@ -724,6 +775,8 @@
       }
     }
   },
+  "quickSessionTitle": "جلسة سريعة",
+  "quickSessionPreparing": "بنجهّز لك كام سؤال سريع من المادة اللي محتاجة شغل أكتر…",
   "editName": "عدّل الاسم",
   "yourName": "اسمك",
   "removeDate": "امسح الميعاد",

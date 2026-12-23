@@ -13,6 +13,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/quiz/presentation/explanation_choice.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// The lecture a course quiz draws from: the newest finished lecture of the
@@ -155,10 +156,18 @@ class _Answer {
 
 /// Question → feedback → next, then the results.
 class QuizScreen extends ConsumerStatefulWidget {
-  const new({required this.lectureId, this.courseId, super.key});
+  const new({
+    required this.lectureId,
+    this.courseId,
+    this.maxQuestions,
+    super.key,
+  });
 
   final int lectureId;
   final int? courseId;
+
+  /// Caps the quiz length, e.g. 3 questions for a 2-minute watch session.
+  final int? maxQuestions;
 
   @override
   ConsumerState<QuizScreen> createState() => _QuizScreenState();
@@ -307,7 +316,11 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
         error: (_, _) => ErrorView(
           onRetry: () => ref.invalidate(questionsProvider(widget.lectureId)),
         ),
-        data: (rows) {
+        data: (all) {
+          final max = widget.maxQuestions;
+          final rows = max == null || max >= all.length
+              ? all
+              : all.take(max).toList();
           if (_index >= rows.length) {
             return _QuizResults(
               answers: _answers,
@@ -403,6 +416,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                   ),
                 ),
               if (result != null) _Feedback(result: result, question: question),
+              if (result != null) ExplanationChoice(questionId: question.id),
             ],
           ),
         ),

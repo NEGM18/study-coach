@@ -56,6 +56,8 @@ class Lecture(BaseModel):
     source_type: SourceType
     status: LectureStatus
     created_at: datetime
+    # True when a classmate uploaded it: its transcript, summary and quiz are shared with the class.
+    shared_by_classmate: bool = False
 
 
 class LectureChunk(BaseModel):
@@ -80,8 +82,13 @@ class LectureFlashcard(BaseModel):
 
 class QueuedLecture(BaseModel):
     lecture_id: int
-    job_id: int
-    status: Literal["pending"]
+    job_id: int | None
+    status: LectureStatus
+    # Shared processing for a class (migration 0014): true when a classmate in the course already
+    # uploaded this exact file, so the app gets their lecture (ready, or still processing), not a new one.
+    is_shared: bool = False
+    # With is_shared: true when the earlier upload was the student's own.
+    is_own_upload: bool = True
 
 
 class QuizQuestion(BaseModel):

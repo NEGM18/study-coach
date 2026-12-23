@@ -21,6 +21,13 @@ import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
+import {
+  isMissingFunction,
+  lectureForStudent,
+  newUploadResponse,
+  sha256Hex,
+  sharedUploadResponse,
+} from "./shared_lectures.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -121,18 +128,13 @@ async function requireMember(uid: string, courseId: number): Promise<void> {
 
 async function visibleLecture(uid: string, lectureId: number): Promise<Json> {
   const rows = must(
-    await db.from("lectures").select("lecture_id,course_id,title,source_type,status,created_at,storage_path")
+    await db.from("lectures").select("lecture_id,course_id,title,source_type,status,created_at,storage_path,uploaded_by")
       .eq("lecture_id", lectureId).limit(1),
   ) as Json[];
   if (!rows.length || !(await isMember(uid, rows[0].course_id as number))) {
     throw new HttpError(404, "Lecture not found");
   }
   return rows[0];
-}
-
-function publicLecture(row: Json): Json {
-  const { storage_path: _, ...rest } = row;
-  return rest;
 }
 
 // ------------------------------------------------------------------ courses
@@ -434,17 +436,18 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (!bytes.length) throw new HttpError(422, "Lecture content is required");
   if (bytes.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
+  // A classmate already uploaded this exact file: share their lecture, store and process nothing.
+  const hash = await sha256Hex(bytes);
+  const shared = await shareLecture(uid, courseId, sourceType, hash);
+  if (shared) return await sharedUpload(shared);
   const path = `${courseId}/${crypto.randomUUID().replaceAll("-", "")}.${extension}`;
   must(await db.storage.from(BUCKET).upload(path, bytes, { contentType: media, upsert: false }));
-  const { data, error } = await db.rpc("api_enqueue_lecture", {
-    p_user_id: uid, p_course_id: courseId, p_title: title, p_source_type: sourceType, p_storage_path: path,
-  });
-  if (error) {
+  const queued = await enqueueLecture(uid, courseId, title, sourceType, path, hash);
+  if (queued.is_shared === true) {
+    // A classmate's upload of the same file landed first: drop this copy and follow theirs.
     await db.storage.from(BUCKET).remove([path]);
-    console.error(error);
-    throw new HttpError(503, "Backend temporarily unavailable");
+    return await sharedUpload(queued);
   }
-  const queued = data as Json;
   // Marked for the worker before anyone can poll it, so this function's own processing leaves it alone.
   const route = workerConfigured() ? "worker" : "gemini";
   await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now(), path: route } })
@@ -453,7 +456,42 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   const lectureId = queued.lecture_id as number;
   // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
   EdgeRuntime.waitUntil(route === "worker" ? handToWorker(lectureId, auth) : runJob(lectureId, auth, bytes));
-  return { ...queued, stage: "queued" };
+  return newUploadResponse(queued);
+}
+
+// --- shared processing for a class (shared_lectures.ts, migration 0014)
+
+/** The class's lecture for this exact file, or null. Null too when migration 0014 isn't applied yet. */
+async function shareLecture(uid: string, courseId: number, sourceType: string, hash: string): Promise<Json | null> {
+  const { data, error } = await db.rpc("api_share_lecture", {
+    p_user_id: uid, p_course_id: courseId, p_source_type: sourceType, p_content_sha256: hash,
+  });
+  if (error) {
+    if (!isMissingFunction(error)) console.error("shared lecture lookup failed", error);
+    return null; // never block an upload on the lookup: process the file as a new lecture
+  }
+  return (data as Json | null) ?? null;
+}
+
+/** Stores a new lecture and its job (or finds a classmate's that won a race). */
+async function enqueueLecture(
+  uid: string, courseId: number, title: string, sourceType: string, path: string, hash: string,
+): Promise<Json> {
+  const args = { p_user_id: uid, p_course_id: courseId, p_title: title, p_source_type: sourceType, p_storage_path: path };
+  let { data, error } = await db.rpc("api_enqueue_lecture_shared", { ...args, p_content_sha256: hash });
+  if (error && isMissingFunction(error)) ({ data, error } = await db.rpc("api_enqueue_lecture", args));
+  if (error) {
+    await db.storage.from(BUCKET).remove([path]);
+    console.error(error);
+    throw new HttpError(503, "Backend temporarily unavailable");
+  }
+  return data as Json;
+}
+
+async function sharedUpload(shared: Json): Promise<Json> {
+  const job = await latestJob(shared.lecture_id as number);
+  console.log(`lecture ${shared.lecture_id}: shared with a classmate's upload, nothing processed again`);
+  return sharedUploadResponse(shared, (job?.payload?.stage as string | undefined) ?? null);
 }
 
 // Processing runs in stages, saved in jobs.payload so any invocation can resume it:
@@ -1951,15 +1989,17 @@ async function route(req: Request): Promise<Response> {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
     await requireMember(uid, courseId);
     const rows = must(
-      await db.from("lectures").select("lecture_id,course_id,title,source_type,status,created_at")
+      await db.from("lectures").select("lecture_id,course_id,title,source_type,status,created_at,uploaded_by")
         .eq("course_id", courseId).order("created_at", { ascending: false }).order("lecture_id", { ascending: false }),
     ) as Json[];
     const auth = req.headers.get("Authorization") ?? "";
-    return json(await Promise.all(rows.map((row) => row.status === "done" ? { ...row, stage: "done", progress: 1 } : withProgress(row, auth))));
+    return json(await Promise.all(rows.map((r) => lectureForStudent(r, uid)).map((row) =>
+      row.status === "done" ? { ...row, stage: "done", progress: 1 } : withProgress(row, auth)
+    )));
   }
   if (path === "/lectures" && method === "POST") return json(await uploadLecture(req, uid, url), 202);
   if ((m = path.match(/^\/lectures\/(\d+)$/)) && method === "GET") {
-    const lecture = publicLecture(await visibleLecture(uid, positiveInt(m[1], "lecture_id")));
+    const lecture = lectureForStudent(await visibleLecture(uid, positiveInt(m[1], "lecture_id")), uid);
     return json(await withProgress(lecture, req.headers.get("Authorization") ?? ""));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/process$/)) && method === "POST") {

@@ -6,3 +6,6 @@ questions_per_lecture: 5  # draft quiz questions per processed lecture (needs GE
 topics_config: ml/topics/configs/topics_config.yaml  # cleaning thresholds for slide text
 chunking_config: ml/speech/configs/chunking.yaml  # how lecture speech becomes chunks
 study_plan_config: ml/knowledge/configs/study_plan.yaml
+answer_check_samples: 3  # self-consistency: Gemini answers each drafted question this many times without the key; 0 = off
+answer_check_min_agreement: 0.6  # share of answers that must pick the drafted key (and beat every other choice)
+answer_check_temperature: 0.7  # warmer than drafting, so the samples are independent tries

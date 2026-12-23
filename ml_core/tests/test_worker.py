@@ -248,6 +248,28 @@ def test_quiz_drafts_take_the_best_chunk_per_topic(monkeypatch: pytest.MonkeyPat
     assert [q["lecture_id"] for q in db.questions] == [12, 12]
 
 
+def test_quiz_drafts_drop_a_failed_key_and_store_the_agreement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def fake_question(chunk):  # noqa: ANN001, ANN202
+        return {"topic_id": chunk.topic_id, "stem": chunk.chunk_id, "choices": ["a", "b"], "answer_index": 0}
+
+    def fake_answer(stem, choices, excerpt, temperature):  # noqa: ANN001, ANN202
+        return choices.index("a") if stem == "l12_s001" else choices.index("b")  # the second key is wrong
+
+    monkeypatch.setattr(pipelines, "generate_quiz_question", fake_question)
+    monkeypatch.setattr(pipelines, "check_answer_key", _check_with(fake_answer))
+    db = FakeDB([{"job_id": 7, "job_type": "lecture_slides", "lecture_id": 12, "tries": 1}])
+    main.run_once(db, {**SETTINGS, "answer_check_samples": 3})
+    assert [(q["stem"], q["answer_agreement"]) for q in db.questions] == [("l12_s001", 1.0)]
+
+
+def _check_with(ask):  # noqa: ANN001, ANN202
+    from services.worker.answer_check import check_answer_key
+
+    return lambda question, excerpt, settings: check_answer_key(question, excerpt, settings, ask)
+
+
 def _no_question(chunk: object) -> dict:
     raise ValueError("quiz drafts are not under test here")
 

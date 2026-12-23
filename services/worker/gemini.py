@@ -20,6 +20,7 @@ def generate_json(
     instruction: str,
     source: dict[str, object],
     response_schema: dict[str, object],
+    temperature: float | None = None,
 ) -> object:
     """Send one request and return JSON from the completed candidate."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -36,6 +37,7 @@ def generate_json(
             "responseMimeType": "application/json",
             "responseJsonSchema": response_schema,
             "maxOutputTokens": 1024,
+            **({} if temperature is None else {"temperature": temperature}),
         },
     }
     request = urllib.request.Request(

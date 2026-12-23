@@ -68,6 +68,7 @@ class QuizQuestion(BaseModel):
     topic_id: int
     stem: str
     choices: list[str]
+    answer_agreement: float | None = None  # self-consistency share for the key; null = not checked
 
 
 class QuizAttemptRequest(BaseModel):

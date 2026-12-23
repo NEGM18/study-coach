@@ -51,6 +51,7 @@ class SupabaseStub:
                 "stem": "Which process can run?",
                 "choices": ["Ready", "Blocked"],
                 "answer_index": 0,
+                "answer_agreement": 0.667,
             }
         ]
         self.plan_rows = [
@@ -443,14 +444,20 @@ def test_lecture_questions_return_choices_without_answers(client: TestClient, up
 
     assert response.status_code == 200
     assert response.json() == [
-        {"question_id": 7, "topic_id": 1, "stem": "Which process can run?", "choices": ["Ready", "Blocked"]}
+        {
+            "question_id": 7,
+            "topic_id": 1,
+            "stem": "Which process can run?",
+            "choices": ["Ready", "Blocked"],
+            "answer_agreement": 0.667,
+        }
     ]
     query = upstream.requests[-1]
     assert query.url.path == "/rest/v1/quiz_questions"
     assert query.url.params["lecture_id"] == "eq.1"
     assert query.url.params["course_id"] == "eq.1"
     assert query.url.params["order"] == "question_id"
-    assert query.url.params["select"] == "question_id,topic_id,stem,choices"
+    assert query.url.params["select"] == "question_id,topic_id,stem,choices,answer_agreement"
 
 
 def test_lecture_without_generated_content(client: TestClient, upstream: SupabaseStub) -> None:

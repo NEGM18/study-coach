@@ -87,6 +87,17 @@ export function questionSource(chunk: Json | null | undefined, lecture: Json | n
   };
 }
 
+/**
+ * A question as the app gets it before answering: the hint, but not the key,
+ * the explanation or the source excerpt (the explanation names the answer).
+ */
+export function questionForStudent(q: Json): Json {
+  return {
+    question_id: q.question_id, topic_id: q.topic_id, stem: q.stem, choices: q.choices,
+    answer_agreement: q.answer_agreement ?? null, hint: q.hint ?? null, has_source: q.chunk_id != null,
+  };
+}
+
 /** What the app shows after an answer: the right choice, why, and where to read it. */
 export function answerFeedback(question: Json, chunk: Json | null | undefined, lecture: Json | null | undefined): Json {
   return {

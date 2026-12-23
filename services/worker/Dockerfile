@@ -23,6 +23,8 @@ COPY .dvc/config .dvc/config
 COPY ml_core ml_core
 COPY ml ml
 COPY services/worker services/worker
+# The prompt catalog (section order, temperatures, few-shot examples) is shared with the Edge Function.
+COPY supabase/functions/api/prompts/catalog.json supabase/functions/api/prompts/catalog.json
 
 # DVC runs without Git here; the model pointers (ml/data/models/*.dvc) are in the image, the weights are not.
 RUN dvc config --local core.no_scm true \

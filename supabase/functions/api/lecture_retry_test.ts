@@ -48,3 +48,10 @@ Deno.test("the response says how many retries are left", () => {
   assertEquals(retryResponse(7, 1), { lecture_id: 7, status: "processing", stage: "queued", retries: 1, retries_left: 2 });
   assertEquals(retryResponse(7, 5).retries_left, 0);
 });
+
+Deno.test("a retry writes the summary again instead of skipping to the quiz", () => {
+  const update = retryJobUpdate({ summary_written: true, file_uri: "f" }, "gemini", 1, AT);
+  const payload = update.payload as Record<string, unknown>;
+  assertEquals(payload.summary_written, undefined);
+  assertEquals(payload.file_uri, "f");
+});

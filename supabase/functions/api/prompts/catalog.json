@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "sections": ["role", "task", "rules", "examples", "context", "format"],
+  "temperatures": {
+    "course_topics": 0.3,
+    "slides_text": 0.3,
+    "transcript": 0.3,
+    "recording_length": 0,
+    "topic_tags": 0,
+    "summary": 0.2,
+    "flashcards": 0.2,
+    "quiz": 0.7,
+    "answer_check": 0.7,
+    "explanation": 0.2,
+    "tutor": 0.4,
+    "voice_question": 0
+  },
+  "grounding_rule": "Use only what the lecture excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge.",
+  "quiz_examples": [
+    {
+      "lang": "en",
+      "stem": "A search visits the nodes of a graph level by level, keeping the nodes to visit next in a queue. Which search is this?",
+      "choices": ["Depth-first search", "Breadth-first search", "Binary search", "Greedy best-first search"],
+      "answer_index": 1,
+      "why": "It tests the idea (level by level, a queue), not a copied sentence, and every wrong choice is a real search a student could confuse with it."
+    },
+    {
+      "lang": "en",
+      "stem": "A model scores 99% on its training data but 61% on new data. What is the most likely problem?",
+      "choices": ["Underfitting", "Overfitting", "A learning rate that is too small", "Too few output classes"],
+      "answer_index": 1,
+      "why": "It asks the student to apply a concept to a small case, and the choices are short and parallel."
+    },
+    {
+      "lang": "mixed",
+      "stem": "لو process ماسكة resource ومستنية resource تانية ماسكاها process تانية، والتانية مستنية الأولى، الحالة دي اسمها إيه؟",
+      "choices": ["Deadlock", "Starvation", "Context switch", "Race condition"],
+      "answer_index": 0,
+      "why": "It keeps the lecturer's Egyptian Arabic with the English terms as they say them, and the distractors are terms from the same lecture."
+    }
+  ]
+}

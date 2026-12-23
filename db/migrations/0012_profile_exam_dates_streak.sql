@@ -1,4 +1,4 @@
--- 0009_profile_exam_dates_streak.sql — gap F25: keep each student's profile, exam dates and
+-- 0012_profile_exam_dates_streak.sql — gap F25: keep each student's profile, exam dates and
 -- study days on the server instead of the phone, so the profile, exam countdown and streak
 -- shown in the app are real.
 --

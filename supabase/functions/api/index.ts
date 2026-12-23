@@ -2096,6 +2096,70 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ account deletion
+
+import { type AccountStore, deleteAccount, InvalidDeleteRequest, parseDeleteRequest } from "./account.ts";
+
+const accountStore: AccountStore = {
+  async uploadedLectures(uid) {
+    const uploads = must(await db.from("lecture_uploads").select("lecture_id").eq("user_id", uid)) as Json[];
+    const ids = uploads.map((u) => u.lecture_id as number);
+    const fields = "lecture_id,course_id,storage_path";
+    const byUploader = must(await db.from("lectures").select(fields).eq("uploaded_by", uid)) as Json[];
+    const byUpload = ids.length ? must(await db.from("lectures").select(fields).in("lecture_id", ids)) as Json[] : [];
+    return [...byUploader, ...byUpload].map((l) => ({
+      lecture_id: l.lecture_id as number,
+      course_id: l.course_id as number,
+      storage_path: (l.storage_path as string | null) ?? null,
+    }));
+  },
+  async sharedCourses(uid, courseIds) {
+    if (!courseIds.length) return new Set();
+    const others = must(
+      await db.from("course_members").select("course_id").in("course_id", courseIds).neq("user_id", uid),
+    ) as Json[];
+    return new Set(others.map((r) => r.course_id as number));
+  },
+  async deleteLectures(lectureIds) {
+    must(await db.from("lectures").delete().in("lecture_id", lectureIds));
+  },
+  async removeFiles(paths) {
+    const { error } = await db.storage.from(BUCKET).remove(paths);
+    if (error) {
+      console.error("account deletion: files not removed:", error);
+      throw error;
+    }
+  },
+  async ownFiles(uid) {
+    const prefix = `uploads/${uid}`;
+    const { data } = await db.storage.from(BUCKET).list(prefix, { limit: 1000 });
+    return (data ?? []).map((f) => `${prefix}/${f.name}`);
+  },
+  async deleteAuthUser(uid) {
+    const { error } = await db.auth.admin.deleteUser(uid);
+    if (error) throw error;
+  },
+};
+
+/** `DELETE /me` with `{ "confirm": "DELETE" }`: removes the student's account and what is theirs alone. */
+async function deleteMe(uid: string, body: Json): Promise<Json> {
+  try {
+    parseDeleteRequest(body);
+  } catch (error) {
+    if (error instanceof InvalidDeleteRequest) throw new HttpError(422, error.message);
+    throw error;
+  }
+  try {
+    const result = await deleteAccount(accountStore, uid);
+    console.log(`account deleted: ${result.deleted_lectures} own lectures, ${result.kept_shared_lectures} kept for classes`);
+    return { ...result };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error("account deletion failed:", error);
+    throw new HttpError(503, "Could not delete the account right now");
+  }
+}
+
 // ------------------------------------------------------------------ flashcard reviews
 
 import { type CardReview, InvalidReview, nextReview, parseReviewPick, withReview } from "./card_reviews.ts";
@@ -2544,6 +2608,7 @@ async function route(req: Request): Promise<Response> {
   }
   if (path === "/me" && method === "GET") return json(await profile(uid));
   if (path === "/me" && method === "PATCH") return json(await updateProfile(uid, await jsonBody(req)));
+  if (path === "/me" && method === "DELETE") return json(await deleteMe(uid, await jsonBody(req)));
   if (path === "/exam-dates" && method === "GET") return json(await examDates(uid, studyToday()));
   if ((m = path.match(/^\/exam-dates\/(\d+)$/)) && method === "PUT") {
     return json(await setExamDate(uid, positiveInt(m[1], "course_id"), await jsonBody(req)));

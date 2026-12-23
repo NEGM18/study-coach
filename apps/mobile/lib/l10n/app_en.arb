@@ -48,7 +48,7 @@
   "days": "days",
   "deckDone": "You went through {n} cards!",
   "deleteAccount": "Delete account",
-  "deleteAccountBody": "All your lectures and progress will be deleted. This can't be undone.",
+  "deleteAccountBody": "Your progress, quizzes, flashcards and the lectures only you can see will be deleted. Lectures you shared with a class stay for your classmates. This can't be undone.",
   "deleteAccountTitle": "Delete account?",
   "drawerSubtitle": "{name} · {count} courses",
   "email": "Email",
@@ -623,5 +623,8 @@
   "dueDeckEmptyTitle": "Nothing to review today",
   "dueDeckEmptyBody": "Cards you mark to review again come back here the next day.",
   "dueCardsTitle": "{n} flashcards to review today",
-  "dueCardsAction": "Review now"
+  "dueCardsAction": "Review now",
+  "deleteAccountConfirmWord": "DELETE",
+  "deleteAccountTypeToConfirm": "Type \"{word}\" to confirm",
+  "deleteAccountFailed": "Couldn't delete the account right now. Try again."
 }

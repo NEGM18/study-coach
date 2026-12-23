@@ -296,10 +296,8 @@ class StudyCoachApi {
 
   Future<Json> getLecture(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId',
-    live: () => _cachedMap(
-      'lecture:$lectureId',
-      () => _getMap('/lectures/$lectureId'),
-    ),
+    live: () =>
+        _cachedMap('lecture:$lectureId', () => _getMap('/lectures/$lectureId')),
     simulated: () => store.lecture(lectureId),
   );
 
@@ -382,10 +380,8 @@ class StudyCoachApi {
     operation: 'GET /mastery',
     live: () => _cachedList(
       'mastery:$courseId',
-      () => _getList(
-        '/mastery',
-        query: <String, dynamic>{'course_id': courseId},
-      ),
+      () =>
+          _getList('/mastery', query: <String, dynamic>{'course_id': courseId}),
     ),
     simulated: () => store.mastery(courseId),
   );

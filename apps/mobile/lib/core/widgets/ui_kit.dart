@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/network/connectivity.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -847,7 +848,8 @@ class LoadingView extends StatelessWidget {
       const Center(child: CircularProgressIndicator());
 }
 
-/// Error view with a retry button.
+/// Error view with a retry button. Without a connection it is the offline
+/// screen instead: try again, or open what is saved on the phone.
 class ErrorView extends StatelessWidget {
   const new({required this.onRetry, super.key});
 
@@ -856,6 +858,15 @@ class ErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final network = NetworkStatusScope.maybeOf(context);
+    if (network != null && network.status.isOffline) {
+      return OfflineView(
+        onRetry: () {
+          network.onCheckNow();
+          onRetry();
+        },
+      );
+    }
     return EmptyState(
       icon: Icons.cloud_off_rounded,
       title: l10n.errorTitle,
@@ -866,6 +877,86 @@ class ErrorView extends StatelessWidget {
         isExpanded: false,
         onPressed: onRetry,
       ),
+    );
+  }
+}
+
+/// No connection: what still works, a retry and the way to saved lectures.
+class OfflineView extends StatelessWidget {
+  const new({required this.onRetry, super.key});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsetsDirectional.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 150,
+              height: 150,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: <Color>[Color(0x33FBBF24), Color(0x00FBBF24)],
+                ),
+              ),
+              child: const Icon(
+                Icons.wifi_off_rounded,
+                size: 64,
+                color: AppColors.warning,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              l10n.offlineTitle,
+              style: textTheme.headlineSmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.offlineBody,
+              style: textTheme.bodyMedium?.copyWith(
+                color: AppColors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            AppButton(
+              label: l10n.retry,
+              icon: Icons.refresh_rounded,
+              onPressed: onRetry,
+            ),
+            const SizedBox(height: 12),
+            AppButton(
+              label: l10n.openSaved,
+              kind: AppButtonKind.ghost,
+              onPressed: () => context.push('/saved'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The offline banner the chat shows at the top (design: home/Offline).
+class OfflineBanner extends StatelessWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return InfoBanner(
+      color: AppColors.warning,
+      icon: Icons.wifi_off_rounded,
+      title: l10n.offlineBannerTitle,
+      text: l10n.offlineBannerBody,
     );
   }
 }

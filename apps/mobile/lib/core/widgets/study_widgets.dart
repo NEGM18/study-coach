@@ -369,7 +369,8 @@ class QuoteBlock extends StatelessWidget {
 enum ChoiceState { idle, selected, correct, wrong }
 
 ChoiceState choiceStateFor(int index, int? selected, AnswerResult? result) {
-  if (result == null) {
+  // An answer saved offline isn't graded yet: keep it marked as picked.
+  if (result == null || result.isSaved) {
     return selected == index ? ChoiceState.selected : ChoiceState.idle;
   }
   if (result.correctIndex == index || (result.isCorrect && selected == index)) {

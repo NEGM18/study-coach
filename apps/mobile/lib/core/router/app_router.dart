@@ -7,6 +7,7 @@ import 'package:study_coach/features/flashcards/presentation/flashcards_screen.d
 import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/record_screen.dart';
+import 'package:study_coach/features/lectures/presentation/saved_lectures_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
@@ -102,6 +103,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/lectures/:id',
         builder: (context, state) => LectureScreen(lectureId: _id(state, 'id')),
+      ),
+      GoRoute(
+        path: '/saved',
+        builder: (context, state) => const SavedLecturesScreen(),
       ),
       GoRoute(
         path: '/upload',

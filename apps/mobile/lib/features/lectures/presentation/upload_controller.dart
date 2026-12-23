@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:dio/dio.dart' show CancelToken;
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/network/api_exception.dart' show UsageLimit;
+import 'package:study_coach/core/network/connectivity.dart';
 import 'package:study_coach/core/network/study_coach_api.dart' show Json;
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
 import 'package:study_coach/features/lectures/data/lecture_uploader.dart';
@@ -24,7 +24,6 @@ final uploadClockProvider = Provider<DateTime Function()>(
 class UploadController extends Notifier<UploadTask?> {
   CancelToken? _cancelToken;
   Timer? _retryTimer;
-  AppLifecycleListener? _lifecycle;
   List<int>? _bytes;
   bool _isRunning = false;
   int _lastShownPercent = -1;
@@ -41,12 +40,15 @@ class UploadController extends Notifier<UploadTask?> {
   UploadTask? build() {
     ref.onDispose(() {
       _retryTimer?.cancel();
-      _lifecycle?.dispose();
       _cancelToken?.cancel();
     });
-    // Coming back to the app is the moment a dropped upload most likely has
-    // a connection again.
-    _lifecycle = AppLifecycleListener(onResume: retryNow);
+    // The moment the server answers again, a dropped upload goes on. The
+    // app also calls [retryNow] when it comes back to the screen.
+    ref.listen<NetworkStatus>(connectivityProvider, (previous, next) {
+      if (next == NetworkStatus.online && previous != next) {
+        retryNow();
+      }
+    });
     scheduleMicrotask(() => unawaited(_restore()));
     return null;
   }

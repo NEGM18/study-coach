@@ -17,22 +17,20 @@ const Duration offlineProbeInterval = Duration(seconds: 10);
 
 /// Online until a call can't reach the server; then offline until the
 /// server answers again. While offline it asks `GET /health` every
-/// [offlineProbeInterval] and when the app comes back to the screen.
+/// [offlineProbeInterval], and the app asks [checkNow] when it comes back
+/// to the screen.
 class ConnectivityController extends Notifier<NetworkStatus> {
   StreamSubscription<bool>? _changes;
   Timer? _probe;
-  AppLifecycleListener? _lifecycle;
   bool _isProbing = false;
 
   @override
   NetworkStatus build() {
     final reachability = ref.watch(reachabilityProvider);
     _changes = reachability.changes.listen(_onReport);
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(checkNow()));
     ref.onDispose(() {
       unawaited(_changes?.cancel());
       _probe?.cancel();
-      _lifecycle?.dispose();
     });
     return reachability.last == false
         ? NetworkStatus.offline

@@ -9,6 +9,7 @@ import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/network/connectivity.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
@@ -374,6 +375,16 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
             ],
           ),
         ),
+        if (ref.watch(connectivityProvider).isOffline)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 12),
+            child: InfoBanner(
+              color: AppColors.warning,
+              icon: Icons.wifi_off_rounded,
+              title: l10n.quizOfflineTitle,
+              text: l10n.quizOfflineBody,
+            ),
+          ),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 20),
           child: Column(
@@ -469,6 +480,14 @@ class _Feedback extends StatelessWidget {
     final correctText = correctIndex == null
         ? null
         : question.choices[correctIndex];
+    if (result.isSaved) {
+      return InfoBanner(
+        color: AppColors.warning,
+        icon: Icons.cloud_upload_outlined,
+        title: l10n.answerSavedTitle,
+        text: l10n.answerSavedBody,
+      );
+    }
     return InfoBanner(
       color: result.isCorrect ? AppColors.success : AppColors.danger,
       icon: result.isCorrect ? Icons.check_rounded : Icons.close_rounded,
@@ -500,6 +519,7 @@ class _QuizResults extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
     final correct = answers.where((answer) => answer.result.isCorrect).length;
+    final saved = answers.where((answer) => answer.result.isSaved).length;
     final total = answers.isEmpty ? 1 : answers.length;
     final topicIds = answers.map((answer) => answer.question.topicId).toSet();
     final after = ref.watch(masteryProvider(courseId)).value ?? masteryBefore;
@@ -543,6 +563,16 @@ class _QuizResults extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 14),
+              if (saved > 0) ...<Widget>[
+                Text(
+                  l10n.quizSavedCount(saved),
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: AppColors.warning,
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
               Text(
                 correct == answers.length
                     ? l10n.resultPerfect
@@ -592,17 +622,24 @@ class _QuizResults extends ConsumerWidget {
                         ),
                       ),
                       const Spacer(),
-                      StatusPill(
-                        label: answer.result.isCorrect
-                            ? l10n.correctLabel
-                            : l10n.wrongLabel,
-                        color: answer.result.isCorrect
-                            ? AppColors.success
-                            : AppColors.danger,
-                        icon: answer.result.isCorrect
-                            ? Icons.check_rounded
-                            : Icons.close_rounded,
-                      ),
+                      if (answer.result.isSaved)
+                        StatusPill(
+                          label: l10n.savedOnPhone,
+                          color: AppColors.warning,
+                          icon: Icons.cloud_upload_outlined,
+                        )
+                      else
+                        StatusPill(
+                          label: answer.result.isCorrect
+                              ? l10n.correctLabel
+                              : l10n.wrongLabel,
+                          color: answer.result.isCorrect
+                              ? AppColors.success
+                              : AppColors.danger,
+                          icon: answer.result.isCorrect
+                              ? Icons.check_rounded
+                              : Icons.close_rounded,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -611,7 +648,9 @@ class _QuizResults extends ConsumerWidget {
                   Text(
                     '${l10n.yourAnswer}: ${answer.question.choices[answer.selected]}',
                     style: textTheme.bodySmall?.copyWith(
-                      color: answer.result.isCorrect
+                      color: answer.result.isSaved
+                          ? AppColors.textSecondary
+                          : answer.result.isCorrect
                           ? AppColors.success
                           : AppColors.danger,
                     ),

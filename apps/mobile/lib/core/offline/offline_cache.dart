@@ -111,4 +111,6 @@ class FileOfflineCache implements OfflineCache {
   }
 }
 
-final offlineCacheProvider = Provider<OfflineCache>((ref) => FileOfflineCache());
+final offlineCacheProvider = Provider<OfflineCache>(
+  (ref) => FileOfflineCache(),
+);

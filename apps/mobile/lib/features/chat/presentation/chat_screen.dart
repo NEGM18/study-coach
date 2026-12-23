@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/network/connectivity.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
@@ -92,6 +93,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             onMenu: () => _scaffoldKey.currentState?.openDrawer(),
           ),
           const UploadStatusBanner(),
+          if (ref.watch(connectivityProvider).isOffline)
+            const Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
+              child: OfflineBanner(),
+            ),
           Expanded(
             child: chat.messages.isEmpty
                 ? _EmptyChat(onAsk: _ask)
@@ -288,48 +294,71 @@ class _MessageView extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           _AnimatedIn(
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 290),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 16,
-                vertical: 10,
-              ),
-              decoration: const BoxDecoration(
-                color: AppColors.primaryStrong,
-                borderRadius: BorderRadiusDirectional.only(
-                  topStart: Radius.circular(AppRadius.lg),
-                  topEnd: Radius.circular(AppRadius.lg),
-                  bottomEnd: Radius.circular(AppRadius.lg),
-                  bottomStart: Radius.circular(6),
+            child: Opacity(
+              opacity: message.isPending ? 0.65 : 1,
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 290),
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
                 ),
-                boxShadow: <BoxShadow>[
-                  BoxShadow(color: Color(0x4D8B5CF6), blurRadius: 16),
-                ],
+                decoration: const BoxDecoration(
+                  color: AppColors.primaryStrong,
+                  borderRadius: BorderRadiusDirectional.only(
+                    topStart: Radius.circular(AppRadius.lg),
+                    topEnd: Radius.circular(AppRadius.lg),
+                    bottomEnd: Radius.circular(AppRadius.lg),
+                    bottomStart: Radius.circular(6),
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(color: Color(0x4D8B5CF6), blurRadius: 16),
+                  ],
+                ),
+                child: message.isVoice
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Padding(
+                            padding: EdgeInsetsDirectional.only(top: 2, end: 6),
+                            child: Icon(
+                              Icons.mic_rounded,
+                              size: 16,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              message.text,
+                              style: textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Text(message.text, style: textTheme.bodyMedium),
               ),
-              child: message.isVoice
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        const Padding(
-                          padding: EdgeInsetsDirectional.only(top: 2, end: 6),
-                          child: Icon(
-                            Icons.mic_rounded,
-                            size: 16,
-                            color: Colors.white70,
-                          ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            message.text,
-                            style: textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    )
-                  : Text(message.text, style: textTheme.bodyMedium),
             ),
           ),
+          if (message.isPending) ...<Widget>[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(
+                  Icons.schedule_rounded,
+                  size: 14,
+                  color: AppColors.textMuted,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  AppLocalizations.of(context).chatPendingNote,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

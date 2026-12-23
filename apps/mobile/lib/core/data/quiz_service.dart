@@ -2,13 +2,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/network/reachability.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
+import 'package:study_coach/core/offline/offline_sync.dart';
 
 /// Result of one graded answer.
 class AnswerResult {
-  const new({required this.isCorrect, required this.correctIndex});
+  const new({
+    required this.isCorrect,
+    required this.correctIndex,
+    this.isSaved = false,
+  });
 
   final bool isCorrect;
+
+  /// True when there was no connection: the answer waits on the phone and
+  /// is graded once it reaches the server, so [isCorrect] isn't known yet.
+  final bool isSaved;
 
   /// Index of the right choice when known. The real API does not send it,
   /// so it is only set for the demo questions.
@@ -27,13 +37,27 @@ class QuizService {
     required int selectedIndex,
     required int attemptOrder,
   }) async {
-    final result = await _ref.read(studyCoachApiProvider).recordQuizAttempt(
-      <String, Object?>{
-        'question_id': question.id,
-        'attempt_order': attemptOrder,
-        'selected_index': selectedIndex,
-      },
-    );
+    final attempt = <String, Object?>{
+      'question_id': question.id,
+      'attempt_order': attemptOrder,
+      'selected_index': selectedIndex,
+    };
+    final Json result;
+    try {
+      result = await _ref
+          .read(studyCoachApiProvider)
+          .recordQuizAttempt(attempt);
+    } on Object catch (error) {
+      if (!isConnectionProblem(error)) {
+        rethrow;
+      }
+      await _ref.read(offlineSyncProvider.notifier).queueQuizAttempt(attempt);
+      return AnswerResult(
+        isCorrect: false,
+        correctIndex: _demoCorrectIndex(question.id),
+        isSaved: true,
+      );
+    }
     // A question's topic may belong to another course than the screen's, so
     // refresh every course's learning state.
     _ref

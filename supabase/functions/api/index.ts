@@ -14,7 +14,7 @@
 // lecture responses carry it as processed_by.
 //
 // Secrets: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are
-// provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL), WORKER_URL
+// provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL, EMBED_MODEL), WORKER_URL
 // and WORKER_SECRET are set as Edge Function secrets. Nothing here is a client secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
@@ -31,6 +31,8 @@ import {
   sha256Hex,
   sharedUploadResponse,
 } from "./shared_lectures.ts";
+import { buildPrompt, GROUNDING_RULE, quizPrompt, TEMPERATURE } from "./prompts/mod.ts";
+import { embedTexts, MEANING_CHARS, pickByMeaning, pickByWords, searchText } from "./retrieval.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -64,6 +66,10 @@ const workerRun = (jobId: number, timeoutMs: number) => worker.run(jobId, timeou
 const ANSWER_CHECK = readAnswerCheckConfig((name) => Deno.env.get(name));
 const ANSWER_CHECK_DEADLINE_MS = 45_000; // per sample, across every model gemini() tries
 const DRAFT_EXTRA = 2; // draft a few more questions than needed, since the check drops some
+// Tutor retrieval by meaning (retrieval.ts). Vectors are cached in chunk_embeddings (migration 0020).
+const EMBED_MODEL = (Deno.env.get("EMBED_MODEL") ?? "").trim() || "gemini-embedding-001";
+const EMBED_DIMS = 768;
+const EMBED_NEW_PER_CHAT = 400; // a big course embeds over a few chats; until then the tutor uses word overlap
 // A class invite opens the app at <base>/<code>; set an https page once the app has a
 // verified domain (Android App Links / iOS universal links).
 const INVITE_LINK_BASE = (Deno.env.get("INVITE_LINK_BASE") ?? "").trim().replace(/\/+$/, "") ||
@@ -246,12 +252,15 @@ async function createCourse(uid: string, body: Json): Promise<Json> {
 
 async function draftTopics(name: string, description: string): Promise<string[]> {
   try {
-    const out = await gemini([
-      {
-        text: `List 6 to 8 main syllabus topics for the university course "${name}". ${description}\n` +
-          `Use short English topic names (2-5 words) in teaching order. Return JSON {"topics": [string]}.`,
-      },
-    ]);
+    const out = await gemini([{
+      text: buildPrompt({
+        role: "You plan university course syllabi.",
+        task: `List 6 to 8 main syllabus topics for the university course "${name}".`,
+        rules: ["Use short English topic names (2-5 words) in teaching order."],
+        context: description,
+        format: 'Return JSON {"topics": [string]}.',
+      }),
+    }], undefined, TEMPERATURE.course_topics);
     const topics = (out.topics as unknown[]).map(String).map((t) => t.trim()).filter(Boolean).slice(0, 10);
     if (topics.length >= 3) return [...new Set(topics)];
   } catch (error) {
@@ -681,13 +690,16 @@ async function readLecture(work: Work): Promise<void> {
   } else {
     const file = await geminiFilePart(media, await lectureBytes(work), false);
     const out = await gemini([file, {
-      text: [
-        `This is a university lecture (slides or PDF) titled "${work.lecture.title}".`,
-        "Return one segment per slide or page, in order, with slide_no from 1 and the slide's readable text",
-        "(title, bullets, formulas written in plain text, table contents). Keep the original language; do not translate.",
-        "lang is 'ar', 'en' or 'mixed'. Return JSON only.",
-      ].join("\n"),
-    }], SEGMENTS_SCHEMA);
+      text: buildPrompt({
+        role: "You read university lecture slides and PDFs into plain text.",
+        task: `This is a university lecture (slides or PDF) titled "${work.lecture.title}". Return one segment per slide or page, in order.`,
+        rules: [
+          "slide_no starts from 1; text is the slide's readable text (title, bullets, formulas written in plain text, table contents).",
+          "Keep the original language; do not translate.",
+        ],
+        format: "JSON segments: slide_no, text, lang ('ar', 'en' or 'mixed'). Return JSON only.",
+      }),
+    }], SEGMENTS_SCHEMA, TEMPERATURE.slides_text);
     segments = ((out.segments as Segment[]) ?? []).map((s, i) => ({ ...s, start_s: null, end_s: null, slide_no: s.slide_no ?? i + 1 }));
   }
   segments = segments.filter((s) => s.text?.trim());
@@ -740,15 +752,18 @@ async function transcribeWindow(work: Work, file: Json, start: number, end: numb
   const whole = start === 0 && end >= duration;
   const range = whole ? "the whole recording" : `only the part from ${clock(start)} to ${clock(end)} (MM:SS)`;
   const out = await gemini([file, {
-    text: [
-      `This is a recorded university lecture titled "${work.lecture.title}", often Egyptian Arabic mixed with English terms.`,
-      `Transcribe ${range}.`,
-      "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
-      `Transcribe every sentence up to ${clock(end)}; do not summarise, skip parts or stop early.`,
-      "Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the whole recording.",
-      "slide_no is null. lang is 'ar', 'en' or 'mixed'. If there is no speech in this part, return no segments. Return JSON only.",
-    ].join("\n"),
-  }], SEGMENTS_SCHEMA, 0.3, transcriptLimits(end - start));
+    text: buildPrompt({
+      role: "You transcribe recorded university lectures, often Egyptian Arabic mixed with English terms.",
+      task: `This is a recorded university lecture titled "${work.lecture.title}". Transcribe ${range}.`,
+      rules: [
+        "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
+        `Transcribe every sentence up to ${clock(end)}; do not summarise, skip parts or stop early.`,
+        "Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the whole recording.",
+        "If there is no speech in this part, return no segments.",
+      ],
+      format: "JSON segments: start_s, end_s, slide_no (null), text, lang ('ar', 'en' or 'mixed'). Return JSON only.",
+    }),
+  }], SEGMENTS_SCHEMA, TEMPERATURE.transcript, transcriptLimits(end - start));
   return ((out.segments as Segment[]) ?? []).filter((s) => s.text?.trim()).map((s, i) => {
     let a = Number(s.start_s);
     let b = Number(s.end_s);
@@ -855,8 +870,13 @@ function audioDuration(b: Uint8Array): number | null {
 
 async function geminiDuration(file: Json): Promise<number | null> {
   try {
-    const out = await gemini([file, { text: "How long is this recording? Return JSON {\"seconds\": number}." }],
-      { type: "object", properties: { seconds: { type: "number" } }, required: ["seconds"] }, 0);
+    const out = await gemini([file, {
+      text: buildPrompt({
+        role: "You measure audio recordings.",
+        task: "How long is this recording?",
+        format: 'Return JSON {"seconds": number}.',
+      }),
+    }], { type: "object", properties: { seconds: { type: "number" } }, required: ["seconds"] }, TEMPERATURE.recording_length);
     const s = Number(out.seconds);
     return Number.isFinite(s) && s > 0 ? s : null;
   } catch {
@@ -887,14 +907,17 @@ async function tagTopics(work: Work): Promise<void> {
   if (!chunks.length) throw new Error("No excerpts to tag");
   const topicList = work.topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n");
   const out = await gemini([{
-    text: [
-      `Excerpts of the university lecture "${work.lecture.title}" are below, numbered [i].`,
-      "Tag each excerpt with the topic_id of the course syllabus topic it teaches, or null if none fits (title slides, admin, small talk).",
-      "Give every excerpt an entry with i, topic_id and confidence. Pick the closest topic whenever the excerpt teaches course material.",
-      "Syllabus:", topicList, "", excerptList(chunks),
-      "Return JSON {\"tags\": [{\"i\": number, \"topic_id\": number|null, \"confidence\": number 0-1}]} with one entry per excerpt.",
-    ].join("\n"),
-  }], TAGS_SCHEMA, 0);
+    text: buildPrompt({
+      role: "You tag university lecture excerpts with the course syllabus topic they teach.",
+      task: `Excerpts of the university lecture "${work.lecture.title}" are in the context, numbered [i]. Tag each excerpt with the topic_id of the syllabus topic it teaches, or null if none fits (title slides, admin, small talk).`,
+      rules: [
+        "Give every excerpt an entry with i, topic_id and confidence.",
+        "Pick the closest topic whenever the excerpt teaches course material.",
+      ],
+      context: ["Syllabus:", topicList, "", "Excerpts:", excerptList(chunks)],
+      format: 'Return JSON {"tags": [{"i": number, "topic_id": number|null, "confidence": number 0-1}]} with one entry per excerpt.',
+    }),
+  }], TAGS_SCHEMA, TEMPERATURE.topic_tags);
   const known = new Set(work.topics.map((t) => t.topic_id as number));
   const tags = new Map<number, { topic: number | null; conf: number }>();
   for (const tag of (out.tags as Json[]) ?? []) {
@@ -949,7 +972,7 @@ const FLASHCARD_RULES = [
   "front: a short question or key term (under 150 characters). back: its answer in one or two sentences (under 300 characters).",
   "Write cards in the lecture's main language and keep English technical terms as the lecturer says them.",
   "Each card has the index i of the excerpt its answer comes from and the topic_id it tests. Don't repeat a summary point word for word.",
-].join("\n");
+];
 
 const CARD_ITEM_SCHEMA = {
   type: "object",
@@ -1043,14 +1066,14 @@ async function makeFlashcards(row: Json): Promise<Json[]> {
   let out: Json;
   try {
     out = await gemini([{
-      text: [
-        `Excerpts of the university lecture "${lecture.title}" are below, numbered [i].`,
-        "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge.",
-        FLASHCARD_RULES,
-        "Topics, one of:", topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "",
-        excerptList(chunks, 120_000), "Return JSON only.",
-      ].join("\n"),
-    }], CARDS_SCHEMA);
+      text: buildPrompt({
+        role: "You write study flashcards for an Egyptian university student.",
+        task: `Write flashcards for the university lecture "${lecture.title}" from its excerpts in the context, numbered [i].`,
+        rules: [GROUNDING_RULE, ...FLASHCARD_RULES],
+        context: ["Topics, one of:", topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", "Excerpts:", excerptList(chunks, 120_000)],
+        format: "JSON flashcards: front, back, i, topic_id. Return JSON only.",
+      }),
+    }], CARDS_SCHEMA, TEMPERATURE.flashcards);
   } catch (error) {
     console.error(`flashcards for lecture ${lecture.lecture_id}:`, error);
     if (uid) await fairUse.release(uid, ref);
@@ -1068,15 +1091,17 @@ async function makeFlashcards(row: Json): Promise<Json[]> {
 // --- stage 3: summary, quiz and flashcards
 
 /**
- * Two steps, so each fits one invocation: first the study points and drafted
- * questions (kept in the job payload), then the answer-key check and saving the
- * questions that passed it.
+ * Three steps, so each fits one invocation and each has its own temperature
+ * (prompts/catalog.json): the study points and flashcards (cold), then the
+ * drafted questions (warmer, with few-shot examples; kept in the job payload),
+ * then the answer-key check and saving the questions that passed it.
  */
 async function writeSummary(work: Work): Promise<void> {
   const chunks = await lectureChunks(work.lecture.lecture_id);
   if (!chunks.length) throw new Error("No excerpts to summarise");
   const drafts = work.job.payload.quiz_drafts as QuizDraft[] | undefined;
-  if (!drafts) return await draftSummary(work, chunks);
+  if (!drafts && !work.job.payload.summary_written) return await draftSummary(work, chunks);
+  if (!drafts) return await draftQuiz(work, chunks);
   const result = await checkAnswerKeys(drafts, answerSampler(chunks), ANSWER_CHECK);
   if (drafts.length && ANSWER_CHECK.samples > 0 && !result.samplesAnswered) {
     console.warn(`lecture ${work.lecture.lecture_id}: answer check could not run; questions saved unchecked`);
@@ -1088,20 +1113,26 @@ async function writeSummary(work: Work): Promise<void> {
   await finishJob(work, null);
 }
 
+function topicLines(work: Work): string {
+  return work.topics.filter((t) => String(t.name).toLowerCase() !== "other").map((t) => `${t.topic_id}: ${t.name}`).join("\n");
+}
+
+/** Step 1: study points and flashcards, at the cold summary temperature. */
 async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
-  const usable = work.topics.filter((t) => String(t.name).toLowerCase() !== "other");
   const out = await gemini([{
-    text: [
-      `Excerpts of the university lecture "${work.lecture.title}" are below, numbered [i].`,
-      "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge;",
-      "a short recording gets a short summary.",
-      "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
-      `questions: up to ${QUESTIONS_PER_LECTURE + DRAFT_EXTRA} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests.`,
-      FLASHCARD_RULES,
-      "Topics, one of:",
-      usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
-    ].join("\n"),
-  }], SUMMARY_SCHEMA);
+    text: buildPrompt({
+      role: "You write study material for an Egyptian university student from their own lecture.",
+      task: `Summarise the university lecture "${work.lecture.title}" and write flashcards, from its excerpts in the context, numbered [i].`,
+      rules: [
+        GROUNDING_RULE,
+        "A short recording gets a short summary.",
+        "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
+        ...FLASHCARD_RULES,
+      ],
+      context: ["Topics, one of:", topicLines(work), "", "Excerpts:", excerptList(chunks, 120_000)],
+      format: "JSON with summary (text, i) and flashcards (front, back, i, topic_id). Return JSON only.",
+    }),
+  }], SUMMARY_SCHEMA, TEMPERATURE.summary);
   const points = ((out.summary as Json[]) ?? []).filter((p) => String(p.text ?? "").trim()).slice(0, 4).map((p) => ({
     chunk_id: chunks[Math.min(Math.max(0, Number(p.i) || 0), chunks.length - 1)].chunk_id,
     text: String(p.text).trim(),
@@ -1109,6 +1140,14 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
   if (!points.length) throw new Error("No summary returned");
   await saveSummary(work, points);
   await saveFlashcardsSafely(work.lecture, cardRows(work.lecture, chunks, (out.flashcards as Json[]) ?? [], work.topics));
+  await savePayload(work, { summary_written: true });
+}
+
+/** Step 2: drafted questions, kept in the job payload for the answer-key check. */
+async function draftQuiz(work: Work, chunks: Json[]): Promise<void> {
+  const out = await gemini([{
+    text: quizPrompt(work.lecture.title, topicLines(work), excerptList(chunks, 120_000), QUESTIONS_PER_LECTURE + DRAFT_EXTRA),
+  }], QUIZ_SCHEMA, TEMPERATURE.quiz);
   await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? []) });
 }
 
@@ -1162,12 +1201,13 @@ function answerSampler(chunks: Json[]): AnswerSampler {
       [`Q${n}: ${q.stem}`, ...q.choices.map((c, i) => `  ${i}) ${c}`)].join("\n")
     ).join("\n\n");
     const ask = gemini([{
-      text: [
-        "Answer each multiple-choice question below using only the lecture excerpts that follow it.",
-        "Work out each answer on its own; pick exactly one choice per question.",
-        "answers: one entry per question, q = the question number, answer_index = the 0-based number of the choice.",
-        "", listed, "", excerpts, "Return JSON only.",
-      ].join("\n"),
+      text: buildPrompt({
+        role: "You are a careful student taking a quiz on one lecture.",
+        task: "Answer each multiple-choice question in the context using only the lecture excerpts that follow the questions.",
+        rules: ["Work out each answer on its own; pick exactly one choice per question."],
+        context: ["Questions:", listed, "", "Excerpts:", excerpts],
+        format: "JSON answers: one entry per question, q = the question number, answer_index = the 0-based number of the choice. Return JSON only.",
+      }),
     }], ANSWER_SCHEMA, ANSWER_CHECK.temperature, { maxTokens: 2048, timeoutMs: ANSWER_CHECK_DEADLINE_MS });
     const out = await withDeadline(ask, ANSWER_CHECK_DEADLINE_MS);
     const picks: (number | null)[] = questions.map(() => null);
@@ -1194,6 +1234,14 @@ const SUMMARY_SCHEMA = {
       type: "array",
       items: { type: "object", properties: { text: { type: "string" }, i: { type: "integer" } }, required: ["text"] },
     },
+    flashcards: { type: "array", items: CARD_ITEM_SCHEMA },
+  },
+  required: ["summary", "flashcards"],
+};
+
+const QUIZ_SCHEMA = {
+  type: "object",
+  properties: {
     questions: {
       type: "array",
       items: {
@@ -1207,9 +1255,8 @@ const SUMMARY_SCHEMA = {
         required: ["topic_id", "stem", "choices", "answer_index"],
       },
     },
-    flashcards: { type: "array", items: CARD_ITEM_SCHEMA },
   },
-  required: ["summary", "questions", "flashcards"],
+  required: ["questions"],
 };
 
 async function finishJob(work: Work, fallback: string | null): Promise<void> {
@@ -1238,8 +1285,9 @@ async function fallbackStage(work: Work, stage: string): Promise<void> {
     await savePayload(work, { fallbacks: [...((work.job.payload.fallbacks as string[]) ?? []), "topics"] });
     return await setStage(work, "summary");
   }
-  await saveExcerptSummary(work, chunks);
-  await finishJob(work, "summary");
+  // The study points may already be saved (step 1) when only the quiz failed; keep them.
+  if (!work.job.payload.summary_written) await saveExcerptSummary(work, chunks);
+  await finishJob(work, work.job.payload.summary_written ? "quiz" : "summary");
 }
 
 /** The job ran out of time: keep what was really read, or fail if nothing was. */
@@ -1435,7 +1483,7 @@ type GeminiLimits = { maxTokens?: number; timeoutMs?: number };
  * returns cut-off JSON (often a transcript stuck repeating itself) is skipped
  * for the next one, so one slow model can't sink the whole lecture.
  */
-async function gemini(parts: Json[], schema?: Json, temperature = 0.3, limits: GeminiLimits = {}): Promise<Json> {
+async function gemini(parts: Json[], schema: Json | undefined, temperature: number, limits: GeminiLimits = {}): Promise<Json> {
   if (!GEMINI_KEY) throw new Error("GEMINI_API_KEY is not set");
   const errors: string[] = [];
   for (const model of GEMINI_MODELS) {
@@ -1515,31 +1563,62 @@ async function allChunks(ids: number[]): Promise<ChatChunk[]> {
   return rows;
 }
 
-/** Words of 3+ letters, Arabic or Latin, lower-cased. */
-function words(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+/** Lectures in course order (the open course first), then excerpt order. */
+function courseOrder(chunks: ChatChunk[], order: Map<number, number>): ChatChunk[] {
+  return [...chunks].sort((a, b) => (order.get(a.lecture_id)! - order.get(b.lecture_id)!) || a.chunk_id.localeCompare(b.chunk_id));
+}
+
+const embedOptions = () => ({
+  key: GEMINI_KEY, model: EMBED_MODEL, dims: EMBED_DIMS,
+  onResponse: (body: Json) => usageStore.recordLlmCall(llmCallRow(EMBED_MODEL, body, llmContext.getStore())),
+});
+
+/**
+ * Cached vectors for these excerpts (chunk_embeddings), embedding the missing ones.
+ * Null when some are still missing, so this chat falls back to word overlap.
+ */
+async function chunkVectors(chunks: ChatChunk[]): Promise<Map<string, number[]> | null> {
+  const vectors = new Map<string, number[]>();
+  for (let i = 0; i < chunks.length; i += 200) {
+    const ids = chunks.slice(i, i + 200).map((c) => c.chunk_id);
+    const rows = must(
+      await db.from("chunk_embeddings").select("chunk_id,embedding").eq("model", EMBED_MODEL).in("chunk_id", ids),
+    ) as Json[];
+    for (const r of rows) {
+      if (Array.isArray(r.embedding) && r.embedding.length === EMBED_DIMS) vectors.set(String(r.chunk_id), r.embedding as number[]);
+    }
+  }
+  const missing = chunks.filter((c) => !vectors.has(c.chunk_id));
+  const now = missing.slice(0, EMBED_NEW_PER_CHAT);
+  if (now.length) {
+    const made = await embedTexts(now.map((c) => c.text), "RETRIEVAL_DOCUMENT", embedOptions());
+    const rows = now.map((c, i) => ({ chunk_id: c.chunk_id, model: EMBED_MODEL, embedding: made[i], updated_at: new Date().toISOString() }));
+    const { error } = await db.from("chunk_embeddings").upsert(rows);
+    if (error) console.error("chunk embeddings not saved:", error.message);
+    now.forEach((c, i) => vectors.set(c.chunk_id, made[i]));
+  }
+  return missing.length > now.length ? null : vectors;
 }
 
 /**
- * The excerpts the coach reads. A course that fits the budget is sent whole, so
- * Arabic, English and transliterated terms all reach the model; a bigger one keeps
- * the excerpts sharing the most words with the question, newest lectures first.
+ * The excerpts the coach reads: the ones closest in meaning to the question
+ * (embeddings), so Arabic, English and transliterated terms for the same idea
+ * match. Word overlap is only the fallback when embeddings aren't available.
  */
-function pickExcerpts(chunks: ChatChunk[], order: Map<number, number>, question: string): ChatChunk[] {
-  const sorted = [...chunks].sort((a, b) => (order.get(a.lecture_id)! - order.get(b.lecture_id)!) || a.chunk_id.localeCompare(b.chunk_id));
-  const size = (c: ChatChunk) => c.text.length + 60;
-  if (sorted.reduce((n, c) => n + size(c), 0) <= CHAT_CONTEXT_CHARS) return sorted;
-  const asked = new Set(words(question));
-  const score = (c: ChatChunk) => words(c.text).filter((w) => asked.has(w)).length;
-  const ranked = sorted.map((c, i) => ({ c, i, s: score(c) })).sort((a, b) => b.s - a.s || a.i - b.i);
-  const kept = new Set<number>();
-  let used = 0;
-  for (const r of ranked) {
-    if (used + size(r.c) > CHAT_CONTEXT_CHARS) continue;
-    kept.add(r.i);
-    used += size(r.c);
+async function pickExcerpts(chunks: ChatChunk[], order: Map<number, number>, query: string): Promise<{ excerpts: ChatChunk[]; byMeaning: boolean }> {
+  const sorted = courseOrder(chunks, order);
+  if (!sorted.length) return { excerpts: [], byMeaning: false };
+  try {
+    const vectors = await chunkVectors(sorted);
+    if (vectors) {
+      const [asked] = await embedTexts([query], "RETRIEVAL_QUERY", embedOptions());
+      const picked = pickByMeaning(sorted, vectors, asked, { chars: Math.min(MEANING_CHARS, CHAT_CONTEXT_CHARS) });
+      if (picked) return { excerpts: picked, byMeaning: true };
+    }
+  } catch (error) {
+    console.warn("tutor retrieval by meaning failed; using word overlap:", String(error).slice(0, 200));
   }
-  return sorted.filter((_, i) => kept.has(i));
+  return { excerpts: pickByWords(sorted, query, CHAT_CONTEXT_CHARS), byMeaning: false };
 }
 
 function chunkLabel(c: ChatChunk): string {
@@ -1562,7 +1641,8 @@ async function chat(uid: string, body: Json): Promise<Json> {
   const lectures = await chatLectures(uid, courseId);
   const order = new Map(lectures.map((l, i) => [l.lecture_id as number, i]));
   const byId = new Map(lectures.map((l) => [l.lecture_id as number, l]));
-  const excerpts = pickExcerpts(await allChunks([...order.keys()]), order, message);
+  const pastTurns = Array.isArray(body.history) ? body.history as Json[] : [];
+  const { excerpts, byMeaning } = await pickExcerpts(await allChunks([...order.keys()]), order, searchText(message, pastTurns));
   let context = "";
   let current = -1;
   for (const c of excerpts) {
@@ -1578,31 +1658,40 @@ async function chat(uid: string, body: Json): Promise<Json> {
   const styleLine = await prefs.coachStyle(preferenceStore, uid);
   const history = (Array.isArray(body.history) ? body.history as Json[] : []).slice(-8)
     .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
-  const prompt = [
-    `You are Study Coach, a tutor for an Egyptian university student. The course open in the app is "${course.name ?? ""}", but the lectures below come from all of the student's courses.`,
-    `Today is ${cairoTime(new Date().toISOString())} (Cairo time).`,
-    `Topics of the open course: ${topics.map((t) => t.name).join(", ")}.`,
-    context
-      ? `Below are the lectures in the student's courses (the open course first): transcripts of what their professor said and slide text. Each excerpt starts with its id in [brackets]. Transcripts are often Egyptian Arabic with English terms written in Arabic letters (for example "السوبر فايزد" = supervised).\n${context}`
-      : "The student has not uploaded any lectures for this course yet.",
-    history ? `Conversation so far:\n${history}` : "",
-    `Student: ${message}`,
-    "",
-    "How to answer:",
-    "- FIRST look for the answer in the lectures above. If they cover the question, answer FROM THEM: explain what the professor said, in the professor's terms and order, and say which lecture it is from (by title, course and upload date, never by id). A lecture from another course counts too. Add your own knowledge only to fill a small gap, and say that part is extra.",
-    `- When the lectures cover it, set is_grounded true and give 1 to ${CHAT_QUOTES} quotes: each has the chunk_id of the excerpt and quote, a short sentence copied word for word from that excerpt (the professor's exact words, same language and script). Pick the excerpts that best answer the question.`,
-    "- When several lectures cover it, prefer the ones uploaded by this student (their own recordings) and quote at least one of them.",
-    "- The lecture list above is complete and current. Trust it over anything the coach said earlier in this conversation (for example an earlier reply saying a lecture was missing).",
-    "- Only if no lecture covers it: set is_grounded false, give no quotes, start by saying it is not in their lectures yet, then teach it from your own knowledge at university level.",
-    styleLine,
-    "- Interpret abbreviations in the context of this course (in an AI course 'LM' means language model, 'LLM' large language model).",
-    "- Structure: a one-line direct answer, then the explanation, then a short example if useful, then one short check-your-understanding question.",
-    "- Reply in the same language and dialect the student used (Egyptian Arabic, English, or a natural mix; keep technical terms in English).",
-    "- Plain text only: no markdown symbols like ** or #. Separate paragraphs with a blank line, and put every list item on its own line starting with '• '. About 100-220 words. Do not repeat the quotes inside the answer.",
-    "Return JSON: answer, is_grounded, quotes, and lecture_id (null; the server fills it).",
-  ].filter(Boolean).join("\n");
+  const lectureIndex = lectures.map((l) => `- "${l.display_title}" (course "${l.course_name}", uploaded ${cairoTime(l.created_at)})`).join("\n");
+  const prompt = buildPrompt({
+    role: "You are Study Coach, a tutor for an Egyptian university student.",
+    task: [
+      `Answer the student's last message. The course open in the app is "${course.name ?? ""}", but the lectures in the context come from all of the student's courses.`,
+      `Today is ${cairoTime(new Date().toISOString())} (Cairo time).`,
+    ],
+    rules: [
+      "FIRST look for the answer in the lecture excerpts in the context. If they cover the question, answer FROM THEM: explain what the professor said, in the professor's terms and order, and say which lecture it is from (by title, course and upload date, never by id). A lecture from another course counts too. Add your own knowledge only to fill a small gap, and say that part is extra.",
+      `When the lectures cover it, set is_grounded true and give 1 to ${CHAT_QUOTES} quotes: each has the chunk_id of the excerpt and quote, a short sentence copied word for word from that excerpt (the professor's exact words, same language and script). Pick the excerpts that best answer the question.`,
+      "When several lectures cover it, prefer the ones uploaded by this student (their own recordings) and quote at least one of them.",
+      byMeaning
+        ? "The list of lectures in the context is complete and current, and the excerpts are the parts of them closest in meaning to the question. Trust both over anything the coach said earlier in this conversation (for example an earlier reply saying a lecture was missing)."
+        : "The lecture list in the context is complete and current. Trust it over anything the coach said earlier in this conversation (for example an earlier reply saying a lecture was missing).",
+      "Only if no excerpt covers it: set is_grounded false, give no quotes, start by saying it is not in their lectures yet, then teach it from your own knowledge at university level.",
+      styleLine,
+      "Interpret abbreviations in the context of this course (in an AI course 'LM' means language model, 'LLM' large language model).",
+      "Structure: a one-line direct answer, then the explanation, then a short example if useful, then one short check-your-understanding question.",
+      "Reply in the same language and dialect the student used (Egyptian Arabic, English, or a natural mix; keep technical terms in English).",
+      "Plain text only: no markdown symbols like ** or #. Separate paragraphs with a blank line, and put every list item on its own line starting with '• '. About 100-220 words. Do not repeat the quotes inside the answer.",
+    ],
+    context: [
+      `Topics of the open course: ${topics.map((t) => t.name).join(", ")}.`,
+      byMeaning && lectureIndex ? `Lectures in the student's courses (the open course first):\n${lectureIndex}` : "",
+      context
+        ? `${byMeaning ? "Excerpts from these lectures closest in meaning to the question" : "Below are the lectures in the student's courses (the open course first)"}: transcripts of what their professor said and slide text. Each excerpt starts with its id in [brackets]. Transcripts are often Egyptian Arabic with English terms written in Arabic letters (for example "السوبر فايزد" = supervised).\n${context}`
+        : "The student has not uploaded any lectures for this course yet.",
+      history ? `Conversation so far:\n${history}` : "",
+      `Student: ${message}`,
+    ],
+    format: "Return JSON: answer, is_grounded, quotes, and lecture_id (null; the server fills it).",
+  });
   try {
-    const out = await gemini([{ text: prompt }], CHAT_SCHEMA, 0.4);
+    const out = await gemini([{ text: prompt }], CHAT_SCHEMA, TEMPERATURE.tutor);
     const known = new Map(excerpts.map((c) => [c.chunk_id, c]));
     const quotes = ((out.quotes as Json[]) ?? []).map((q) => chatQuote(known.get(String(q.chunk_id)), String(q.quote ?? ""), byId))
       .filter((q): q is Json => q !== null).slice(0, CHAT_QUOTES);
@@ -1811,16 +1900,18 @@ async function transcribeQuestion(req: Request, uid: string, url: URL): Promise<
   let out: Json;
   try {
     out = await gemini([await geminiFilePart(media, bytes, false), {
-      text: [
-        `This is a university student asking their study coach a question out loud, about the course "${course.name ?? ""}".`,
-        "The student often speaks Egyptian Arabic mixed with English terms.",
-        "Transcribe the whole recording.",
-        "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
-        "Do not answer the question and do not add words that were not said.",
-        topics.length ? `Course terms that may come up: ${topics.map((t) => t.name).join(", ")}.` : "",
-        "lang is 'ar', 'en' or 'mixed'. If there is no speech, text is an empty string. Return JSON only.",
-      ].filter(Boolean).join("\n"),
-    }], VOICE_SCHEMA, 0, transcriptLimits(seconds ?? VOICE_MAX_S));
+      text: buildPrompt({
+        role: "You transcribe a university student's spoken questions, often Egyptian Arabic mixed with English terms.",
+        task: `This is a student asking their study coach a question out loud, about the course "${course.name ?? ""}". Transcribe the whole recording.`,
+        rules: [
+          "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
+          "Do not answer the question and do not add words that were not said.",
+          "If there is no speech, text is an empty string.",
+        ],
+        context: topics.length ? `Course terms that may come up: ${topics.map((t) => t.name).join(", ")}.` : "",
+        format: "JSON with text and lang ('ar', 'en' or 'mixed'). Return JSON only.",
+      }),
+    }], VOICE_SCHEMA, TEMPERATURE.voice_question, transcriptLimits(seconds ?? VOICE_MAX_S));
   } catch (error) {
     console.error("voice transcription failed", error);
     throw new HttpError(503, "Could not transcribe the question");

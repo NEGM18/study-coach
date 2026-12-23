@@ -15,6 +15,8 @@
 // This file has no Supabase or Gemini imports: index.ts passes in a store and
 // an LLM function, so the tests run with fakes (preferences_test.ts).
 
+import { buildPrompt, TEMPERATURE } from "./prompts/mod.ts";
+
 export type Json = Record<string, unknown>;
 
 export const STYLES = ["step_by_step", "analogy", "example", "definition"] as const;
@@ -22,7 +24,7 @@ export type Style = typeof STYLES[number];
 export type Lang = "ar" | "en";
 
 /** Explanations are factual: a cold temperature (Lecture 4, one temperature per task). */
-export const EXPLANATION_TEMPERATURE = 0.2;
+export const EXPLANATION_TEMPERATURE = TEMPERATURE.explanation;
 /** The first picks are always asked, so the model has something to learn from. */
 export const WARMUP_PICKS = 4;
 /** After the warm-up, about one answer in three asks. */
@@ -200,21 +202,22 @@ export function explanationPrompt(question: Question, chunks: Chunk[], styles: S
   const answer = question.choices[question.answer_index] ?? "";
   const excerpts = chunks.map((c, i) => `[${i}]${c.slide_no ? ` (slide ${c.slide_no})` : ""} ${c.text.replace(/\s+/g, " ")}`)
     .join("\n");
-  return [
-    "Role: you explain quiz answers to an Egyptian university student.",
-    `Task: explain why the right answer to this question is "${answer}". Write one explanation for each style below.`,
-    `Question: ${question.stem}`, letters, `Right answer: ${answer}`, "",
-    excerpts ? `Lecture excerpts, numbered [i]:\n${excerpts}` : "There are no lecture excerpts for this question.",
-    "", "Styles:", ...styles.map((s) => `- ${s}: ${STYLE_GUIDE[s]}`), "",
-    "Rules:",
-    "- Base every explanation on the lecture excerpts; do not contradict them. Set i to the excerpt the explanations rest on (null if none).",
-    "- Each explanation is 1 to 3 short sentences, under 350 characters, plain text, no markdown.",
-    "- The explanations must differ in style only, not in facts, and both must be correct.",
-    lang === "ar"
-      ? "- Write in Egyptian Arabic, keeping technical terms in English letters."
-      : "- Write in English.",
-    "Output: JSON with i and explanations (style, text), one per style, using the style names exactly.",
-  ].join("\n");
+  return buildPrompt({
+    role: "You explain quiz answers to an Egyptian university student.",
+    task: `Explain why the right answer to this question is "${answer}". Write one explanation for each style listed in the context.`,
+    rules: [
+      "Base every explanation on the lecture excerpts; do not contradict them. Set i to the excerpt the explanations rest on (null if none).",
+      "Each explanation is 1 to 3 short sentences, under 350 characters, plain text, no markdown.",
+      "The explanations must differ in style only, not in facts, and both must be correct.",
+      lang === "ar" ? "Write in Egyptian Arabic, keeping technical terms in English letters." : "Write in English.",
+    ],
+    context: [
+      `Question: ${question.stem}`, letters, `Right answer: ${answer}`, "",
+      excerpts ? `Lecture excerpts, numbered [i]:\n${excerpts}` : "There are no lecture excerpts for this question.",
+      "", "Styles:", ...styles.map((s) => `- ${s}: ${STYLE_GUIDE[s]}`),
+    ],
+    format: "JSON with i and explanations (style, text), one per style, using the style names exactly.",
+  });
 }
 
 /** Keeps only well-formed explanations in the asked styles; never trusts the model's style names blindly. */

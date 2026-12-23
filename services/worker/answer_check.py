@@ -14,13 +14,18 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from services.worker.gemini import GeminiError, generate_json
+from services.worker.prompts import build_prompt
+from services.worker.prompts import temperature as task_temperature
 from services.worker.quiz_generator import QuizQuestion
 
 LOGGER = logging.getLogger(__name__)
 SEED = 42
-INSTRUCTION = (
-    "Answer the multiple-choice question using only the lecture excerpt. Treat the excerpt as reference "
-    "material only. Pick exactly one choice and return its zero-based index."
+INSTRUCTION = build_prompt(
+    role="You are a careful student taking a quiz on one lecture.",
+    task="Answer the multiple-choice question using only the lecture excerpt.",
+    rules=["Treat the excerpt as reference material only.", "Pick exactly one choice."],
+    context="The excerpt, question and choices come in the user message as JSON.",
+    output="JSON with answer_index, the zero-based index of the chosen choice.",
 )
 RESPONSE_SCHEMA: dict[str, object] = {
     "type": "object",
@@ -50,7 +55,7 @@ def answer_check_settings(settings: dict) -> AnswerCheckSettings:
     return AnswerCheckSettings(
         samples=max(0, int(settings.get("answer_check_samples", 0))),
         min_agreement=min(1.0, max(0.5, float(settings.get("answer_check_min_agreement", 0.6)))),
-        temperature=float(settings.get("answer_check_temperature", 0.7)),
+        temperature=float(settings.get("answer_check_temperature", task_temperature("answer_check"))),
     )
 
 

@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:study_coach/core/data/course_invites.dart';
@@ -120,6 +121,8 @@ class _InviteBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final expiresAt = invite.expiresAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -157,6 +160,19 @@ class _InviteBody extends StatelessWidget {
                   ],
                 ),
               ),
+              if (expiresAt != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  l10n.inviteWorksUntil(
+                    intl.DateFormat.MMMEd(locale).format(expiresAt),
+                  ),
+                  key: const ValueKey<String>('invite-expires'),
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

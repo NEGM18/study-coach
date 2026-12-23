@@ -31,7 +31,12 @@ INVITE_ROW = {
     "name": "Intro",
     "name_ar": "مقدمة",
     "description": "",
+    "expires_at": "2026-12-30T12:00:00Z",
+    "student_count": 38,
+    "lecture_count": 7,
 }
+INVITE_EXPIRES_AT = "2026-12-30T12:00:00Z"
+EXPIRED_INVITE_CODE = "OLDC0DE9"
 
 
 class SupabaseStub:
@@ -120,9 +125,14 @@ class SupabaseStub:
             if path == "/rest/v1/rpc/api_course_invite":
                 if not self.is_member:
                     return httpx.Response(403, json={"code": "PT403"})
-                return httpx.Response(200, json={"course_id": 1, "code": INVITE_CODE})
+                return httpx.Response(
+                    200, json={"course_id": 1, "code": INVITE_CODE, "expires_at": INVITE_EXPIRES_AT}
+                )
             if path == "/rest/v1/rpc/api_invite_course":
-                if json.loads(request.content)["p_code"].upper().replace("-", "") != INVITE_CODE:
+                asked = json.loads(request.content)["p_code"].upper().replace("-", "")
+                if asked == EXPIRED_INVITE_CODE:
+                    return httpx.Response(410, json={"code": "PT410"})
+                if asked != INVITE_CODE:
                     return httpx.Response(404, json={"code": "PT404"})
                 return httpx.Response(self.invite_status, json=INVITE_ROW)
             if request.method == "POST" and path.startswith("/storage/v1/object/lectures/"):
@@ -276,6 +286,7 @@ def test_member_gets_the_course_invite_link(client: TestClient, upstream: Supaba
         "course_id": 1,
         "code": INVITE_CODE,
         "url": f"studycoach://app/join/{INVITE_CODE}",
+        "expires_at": INVITE_EXPIRES_AT,
     }
     rpc = next(r for r in upstream.requests if r.url.path == "/rest/v1/rpc/api_course_invite")
     assert json.loads(rpc.content) == {"p_user_id": USER_ID, "p_course_id": 1}
@@ -314,6 +325,16 @@ def test_invite_preview_shows_the_course(client: TestClient, upstream: SupabaseS
 
     assert response.status_code == 200
     assert response.json() == {**INVITE_ROW, "is_member": False}
+
+
+@pytest.mark.parametrize("path", ["", "/join"])
+def test_expired_invite_returns_410(client: TestClient, path: str) -> None:
+    method = client.post if path else client.get
+
+    response = method(f"{PREFIX}/invites/{EXPIRED_INVITE_CODE}{path}", headers=AUTH)
+
+    assert response.status_code == 410
+    assert response.json()["detail"] == "Invite expired"
 
 
 def test_unknown_invite_returns_404(client: TestClient) -> None:

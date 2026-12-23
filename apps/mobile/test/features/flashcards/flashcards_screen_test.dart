@@ -39,10 +39,13 @@ const List<Json> _madeCards = <Json>[
 /// The real API, answered in memory: a finished lecture with no cards until
 /// `POST /lectures/7/flashcards` writes them.
 class _Backend implements HttpClientAdapter {
-  new({this.status = 'done', this.made = _madeCards});
+  new({this.status = 'done', this.made = _madeCards, this.isOverLimit = false});
 
   final String status;
   final List<Json> made;
+
+  /// `POST /flashcards` answers 429: this month's generations are used up.
+  final bool isOverLimit;
   final List<String> calls = <String>[];
   List<Json> _cards = <Json>[];
 
@@ -66,6 +69,23 @@ class _Backend implements HttpClientAdapter {
       };
     } else if (call.startsWith('GET') && call.endsWith('/flashcards')) {
       body = _cards;
+    } else if (call.startsWith('POST') &&
+        call.endsWith('/flashcards') &&
+        isOverLimit) {
+      return ResponseBody.fromString(
+        jsonEncode(<String, Object?>{
+          'detail': 'limit',
+          'code': 'usage_limit_reached',
+          'metric': 'quiz_generations',
+          'used': 40,
+          'limit': 40,
+          'resets_on': '2027-01-01',
+        }),
+        429,
+        headers: <String, List<String>>{
+          Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+        },
+      );
     } else if (call.startsWith('POST') && call.endsWith('/flashcards')) {
       _cards = made;
       body = made;
@@ -163,5 +183,25 @@ void main() {
 
     expect(find.text('No flashcards'), findsOneWidget);
     expect(find.text('Make flashcards'), findsNothing);
+  });
+
+  testWidgets("says which limit stopped it when this month's are used up", (
+    tester,
+  ) async {
+    final backend = _Backend(isOverLimit: true);
+    await tester.pumpWidget(_app(backend));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Make flashcards'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(
+      find.text(
+        "Quizzes and flashcards made: you've used 40 of 40 this month. "
+        'Your allowance resets on Jan 1, 2027.',
+      ),
+      findsOneWidget,
+    );
   });
 }

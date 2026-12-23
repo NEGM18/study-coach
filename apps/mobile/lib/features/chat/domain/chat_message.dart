@@ -1,3 +1,5 @@
+import 'package:study_coach/core/network/api_exception.dart';
+
 /// What the coach answers with. Each kind renders its own rich card.
 enum CoachReplyKind {
   plan,
@@ -24,6 +26,7 @@ class ChatMessage {
     this.lectureId,
     this.isGrounded = false,
     this.quotes = const <ChatQuote>[],
+    this.usageLimit,
   });
 
   final int id;
@@ -56,6 +59,10 @@ class ChatMessage {
 
   /// The teacher's own words the [answer] is based on.
   final List<ChatQuote> quotes;
+
+  /// Set when the coach didn't answer because the student used this month's
+  /// coach messages; the reply then explains the limit.
+  final UsageLimit? usageLimit;
 }
 
 /// A line the teacher said (or a slide showed) that backs a coach answer.

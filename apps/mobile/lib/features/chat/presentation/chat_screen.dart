@@ -75,6 +75,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         showAppSnack(context, switch (next.issue) {
           VoiceIssue.noPermission => l10n.voiceMicPermission,
           VoiceIssue.notHeard => l10n.voiceNotHeard,
+          VoiceIssue.limitReached => l10n.usageLimitTitle,
           VoiceIssue.failed || VoiceIssue.none => l10n.voiceFailed,
         });
         ref.read(voiceControllerProvider.notifier).clearIssue();
@@ -446,6 +447,7 @@ class _QuickActions extends StatelessWidget {
       (l10n.navProgress, Icons.bar_chart_rounded, '/progress'),
       (l10n.navCourses, Icons.menu_book_rounded, '/courses'),
       (l10n.navUpload, Icons.upload_rounded, '/upload'),
+      (l10n.navRecord, Icons.mic_rounded, '/record'),
       (l10n.navQuizzes, Icons.checklist_rounded, '/quizzes'),
     ];
     return SizedBox(

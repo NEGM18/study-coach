@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
+import 'package:study_coach/core/data/student_school.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/l10n/language_toggle.dart';
@@ -12,6 +13,7 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/presentation/auth_controller.dart';
+import 'package:study_coach/features/profile/data/account_repository.dart';
 import 'package:study_coach/features/usage/presentation/usage_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -23,30 +25,19 @@ class ProfileScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final isConfirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteAccountTitle),
-        content: Text(l10n.deleteAccountBody),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              l10n.deleteAccount,
-              style: const TextStyle(color: AppColors.danger),
-            ),
-          ),
-        ],
-      ),
+      builder: (context) => const DeleteAccountDialog(),
     );
-    if ((isConfirmed ?? false) && context.mounted) {
-      // Deleting the server account needs the API; for now this signs out.
-      await ref.read(authControllerProvider).signOut();
-      if (context.mounted) {
-        context.go('/welcome');
-      }
+    if (!(isConfirmed ?? false) || !context.mounted) {
+      return;
+    }
+    final isDeleted = await ref.read(accountRepositoryProvider).deleteAccount();
+    if (!context.mounted) {
+      return;
+    }
+    if (isDeleted) {
+      context.go('/welcome');
+    } else {
+      showAppSnack(context, l10n.deleteAccountFailed);
     }
   }
 
@@ -66,10 +57,29 @@ class ProfileScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _editSchool(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final school = await showDialog<StudentSchool>(
+      context: context,
+      builder: (context) =>
+          _SchoolDialog(initial: ref.read(studentSchoolProvider)),
+    );
+    if (school == null || !context.mounted) {
+      return;
+    }
+    final isSaved = await ref
+        .read(profileSyncProvider)
+        .setSchool(university: school.university, faculty: school.faculty);
+    if (!isSaved && context.mounted) {
+      showAppSnack(context, l10n.saveFailed);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final session = ref.watch(sessionProvider);
+    final school = ref.watch(studentSchoolProvider);
     final reminders =
         ref.watch(reminderSettingsProvider).value ?? ReminderSettings.defaults;
     final courses = ref.watch(coursesProvider).value ?? const <Course>[];
@@ -110,6 +120,14 @@ class ProfileScreen extends ConsumerWidget {
                                 color: AppColors.textSecondary,
                               ),
                             ),
+                            if (!school.isEmpty)
+                              Text(
+                                school.label,
+                                key: const ValueKey<String>('profile-school'),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -134,7 +152,7 @@ class ProfileScreen extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _Stat(
-                        value: '${session.quizHistory.length}',
+                        value: '${session.quizCount}',
                         label: l10n.quizzesTaken,
                       ),
                     ),
@@ -153,6 +171,12 @@ class ProfileScreen extends ConsumerWidget {
                   padding: EdgeInsetsDirectional.zero,
                   child: Column(
                     children: <Widget>[
+                      _SettingTile(
+                        icon: Icons.school_rounded,
+                        title: l10n.schoolTitle,
+                        value: school.isEmpty ? l10n.schoolAdd : school.label,
+                        onTap: () => _editSchool(context, ref),
+                      ),
                       _SettingTile(
                         icon: Icons.schedule_rounded,
                         title: l10n.dailyTime,
@@ -223,10 +247,26 @@ class ProfileScreen extends ConsumerWidget {
                 SectionTitle(l10n.about),
                 GlassCard(
                   padding: EdgeInsetsDirectional.zero,
-                  child: _SettingTile(
-                    icon: Icons.info_outline_rounded,
-                    title: l10n.appTitle,
-                    value: l10n.version('0.3.0'),
+                  child: Column(
+                    children: <Widget>[
+                      _SettingTile(
+                        icon: Icons.help_outline_rounded,
+                        title: l10n.helpTitle,
+                        value: '',
+                        onTap: () => context.push('/help'),
+                      ),
+                      _SettingTile(
+                        icon: Icons.privacy_tip_outlined,
+                        title: l10n.privacyTitle,
+                        value: '',
+                        onTap: () => context.push('/privacy'),
+                      ),
+                      _SettingTile(
+                        icon: Icons.info_outline_rounded,
+                        title: l10n.appTitle,
+                        value: l10n.version('0.3.0'),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -374,6 +414,134 @@ class _NameDialogState extends State<_NameDialog> {
           onPressed: () => Navigator.of(context).pop(_name.text),
           child: Text(l10n.save),
         ),
+      ],
+    );
+  }
+}
+
+/// Asks the student to type the confirm word ("امسح" in Arabic) before the
+/// delete button works, so an account is never deleted by one stray tap.
+class DeleteAccountDialog extends StatefulWidget {
+  const new({super.key});
+
+  @override
+  State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
+  final TextEditingController _typed = TextEditingController();
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final word = l10n.deleteAccountConfirmWord;
+    return AlertDialog(
+      title: Text(l10n.deleteAccountTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(l10n.deleteAccountBody),
+          const SizedBox(height: 16),
+          Text(l10n.deleteAccountTypeToConfirm(word)),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey<String>('delete-account-confirm'),
+            controller: _typed,
+            autofocus: true,
+            decoration: InputDecoration(hintText: word),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: _typed.text.trim() == word
+              ? () => Navigator.of(context).pop(true)
+              : null,
+          child: Text(
+            l10n.deleteAccount,
+            style: TextStyle(
+              color: _typed.text.trim() == word
+                  ? AppColors.danger
+                  : AppColors.textMuted,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SchoolDialog extends StatefulWidget {
+  const new({required this.initial});
+
+  final StudentSchool initial;
+
+  @override
+  State<_SchoolDialog> createState() => _SchoolDialogState();
+}
+
+class _SchoolDialogState extends State<_SchoolDialog> {
+  late final _university = TextEditingController(
+    text: widget.initial.university,
+  );
+  late final _faculty = TextEditingController(text: widget.initial.faculty);
+
+  @override
+  void dispose() {
+    _university.dispose();
+    _faculty.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.of(context)
+      .pop(StudentSchool(university: _university.text, faculty: _faculty.text));
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      backgroundColor: AppColors.sheet,
+      title: Text(l10n.schoolTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          TextField(
+            key: const ValueKey<String>('school-university'),
+            controller: _university,
+            autofocus: true,
+            maxLength: 120,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(labelText: l10n.schoolUniversity),
+          ),
+          TextField(
+            key: const ValueKey<String>('school-faculty'),
+            controller: _faculty,
+            maxLength: 120,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(labelText: l10n.schoolFaculty),
+            onSubmitted: (_) => _save(),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(onPressed: _save, child: Text(l10n.save)),
       ],
     );
   }

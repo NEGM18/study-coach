@@ -13,6 +13,7 @@ import 'package:study_coach/features/chat/presentation/app_drawer.dart';
 import 'package:study_coach/features/chat/presentation/chat_cards.dart';
 import 'package:study_coach/features/chat/presentation/chat_controller.dart';
 import 'package:study_coach/features/chat/presentation/voice_controller.dart';
+import 'package:study_coach/features/lectures/presentation/upload_status_banner.dart';
 import 'package:study_coach/features/notifications/presentation/notifications_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -117,6 +118,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             hasMessages: chat.messages.isNotEmpty,
             onMenu: () => _scaffoldKey.currentState?.openDrawer(),
           ),
+          const UploadStatusBanner(),
           Expanded(
             child: chat.messages.isEmpty
                 ? _EmptyChat(onAsk: _ask)

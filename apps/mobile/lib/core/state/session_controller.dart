@@ -18,6 +18,20 @@ class QuizRecord {
   final DateTime finishedAt;
 }
 
+/// Totals over every finished quiz on the server ("14 quizzes · 71%
+/// correct"), which can be more than the newest quizzes in the list.
+class QuizTotals {
+  const new({
+    required this.quizCount,
+    required this.questionCount,
+    required this.correctCount,
+  });
+
+  final int quizCount;
+  final int questionCount;
+  final int correctCount;
+}
+
 /// Device-side state: who is signed in, setup answers, checked plan tasks
 /// and quiz history, kept in memory for the app session.
 ///
@@ -42,6 +56,7 @@ class SessionState {
     required this.weeklyMinutes,
     this.hasStudiedToday = false,
     this.hasServerAccount = false,
+    this.quizTotals,
   });
 
   factory initial() {
@@ -98,6 +113,9 @@ class SessionState {
   final bool hasServerAccount;
   final Set<String> doneTaskKeys;
   final List<QuizRecord> quizHistory;
+
+  /// The server's totals for a real account; null means count [quizHistory].
+  final QuizTotals? quizTotals;
   final List<int> weeklyMinutes;
 
   String get firstName => userName.split(' ').first;
@@ -128,7 +146,17 @@ class SessionState {
     return selectedCourseIds.isEmpty ? 1 : selectedCourseIds.first;
   }
 
+  /// How many quizzes the student finished.
+  int get quizCount => quizTotals?.quizCount ?? quizHistory.length;
+
+  /// Share of right answers over every finished quiz.
   double get quizAccuracy {
+    final totals = quizTotals;
+    if (totals != null) {
+      return totals.questionCount == 0
+          ? 0
+          : totals.correctCount / totals.questionCount;
+    }
     final total = quizHistory.fold<int>(0, (sum, quiz) => sum + quiz.total);
     if (total == 0) {
       return 0;
@@ -149,6 +177,7 @@ class SessionState {
     bool? hasStudiedToday,
     Set<String>? doneTaskKeys,
     List<QuizRecord>? quizHistory,
+    QuizTotals? quizTotals,
     List<int>? weeklyMinutes,
     bool? hasServerAccount,
   }) {
@@ -165,6 +194,7 @@ class SessionState {
       hasServerAccount: hasServerAccount ?? this.hasServerAccount,
       doneTaskKeys: doneTaskKeys ?? this.doneTaskKeys,
       quizHistory: quizHistory ?? this.quizHistory,
+      quizTotals: quizTotals ?? this.quizTotals,
       weeklyMinutes: weeklyMinutes ?? this.weeklyMinutes,
     );
   }
@@ -261,9 +291,27 @@ class SessionController extends Notifier<SessionState> {
     state = state.copyWith(doneTaskKeys: next);
   }
 
-  void addQuiz(QuizRecord record) => state = state.copyWith(
-    quizHistory: <QuizRecord>[record, ...state.quizHistory],
-  );
+  void addQuiz(QuizRecord record) {
+    final totals = state.quizTotals;
+    state = state.copyWith(
+      quizHistory: <QuizRecord>[record, ...state.quizHistory],
+      quizTotals: totals == null
+          ? null
+          : QuizTotals(
+              quizCount: totals.quizCount + 1,
+              questionCount: totals.questionCount + record.total,
+              correctCount: totals.correctCount + record.correct,
+            ),
+    );
+  }
+
+  /// Uses the server's quiz history (`GET /quiz-results`).
+  void applyQuizHistory(List<QuizRecord> records, QuizTotals totals) =>
+      state = state.copyWith(quizHistory: records, quizTotals: totals);
+
+  /// Uses the server's totals after a quiz was saved there.
+  void applyQuizTotals(QuizTotals totals) =>
+      state = state.copyWith(quizTotals: totals);
 }
 
 final sessionProvider = NotifierProvider<SessionController, SessionState>(

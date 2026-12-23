@@ -28,6 +28,7 @@ class AuthController {
     _apply(user);
     unawaited(_ref.read(courseMembershipProvider).loadFromServer());
     unawaited(_ref.read(profileSyncProvider).loadFromServer());
+    unawaited(_ref.read(profileSyncProvider).loadQuizHistory());
     return true;
   }
 
@@ -47,6 +48,7 @@ class AuthController {
         _apply(user, fallbackName: name);
         // Saves the sign-up name as the profile name.
         await _ref.read(profileSyncProvider).loadFromServer();
+        unawaited(_ref.read(profileSyncProvider).loadQuizHistory());
       }
       return outcome;
     });
@@ -60,6 +62,7 @@ class AuthController {
       _apply(await _repository.signIn(email: email, password: password));
       await _ref.read(courseMembershipProvider).loadFromServer();
       await _ref.read(profileSyncProvider).loadFromServer();
+      unawaited(_ref.read(profileSyncProvider).loadQuizHistory());
       return AuthOutcome.signedIn;
     });
   }

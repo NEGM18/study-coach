@@ -128,7 +128,7 @@ void main() {
   test('identical reminders are not sent to the phone twice', () async {
     final container = await start();
     final count = scheduler.calls.length;
-    container.read(sessionProvider.notifier).markNotificationsRead();
+    container.read(sessionProvider.notifier).setUserName('Someone else');
     await settle(container);
     expect(scheduler.calls, hasLength(count));
   });

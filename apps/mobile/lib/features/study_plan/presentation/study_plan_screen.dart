@@ -69,18 +69,10 @@ class _StudyPlanScreenState extends ConsumerState<StudyPlanScreen> {
                   for (final plan in plans)
                     for (final item in plan.items) (plan.course.id, item),
                 ];
-                final total = all.fold<int>(
-                  0,
-                  (sum, row) => sum + row.$2.minutes,
-                );
-                final doneMinutes = all
-                    .where(
-                      (row) => session.doneTaskKeys.contains(
-                        planTaskKey(row.$1, row.$2),
-                      ),
-                    )
-                    .fold<int>(0, (sum, row) => sum + row.$2.minutes);
-                final isAllDone = doneMinutes == total && total > 0;
+                final progress = TodayProgress.of(plans, session.doneTaskKeys);
+                final total = progress.totalMinutes;
+                final doneMinutes = progress.doneMinutes;
+                final isAllDone = progress.isDone;
                 final next = all
                     .where(
                       (row) => !session.doneTaskKeys.contains(

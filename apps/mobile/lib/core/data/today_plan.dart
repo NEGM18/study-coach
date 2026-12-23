@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/data/week_plan.dart';
@@ -69,3 +70,37 @@ final FutureProviderFamily<List<CoursePlan>, bool> todayPlanProvider =
       }
       return plans;
     });
+
+/// Minutes planned for today and how many of them are done, counting a task
+/// as done once its key is among the done task keys. Shared by the plan screen and the
+/// drawer, so both show the same numbers.
+class TodayProgress {
+  const new({required this.doneMinutes, required this.totalMinutes});
+
+  /// Sums today's tasks; a task counts once whatever course it belongs to.
+  factory of(List<CoursePlan> plans, Set<String> doneKeys) {
+    var total = 0;
+    var done = 0;
+    for (final plan in plans) {
+      for (final item in plan.items) {
+        total += item.minutes;
+        if (doneKeys.contains(planTaskKeyFor(plan.course.id, item))) {
+          done += item.minutes;
+        }
+      }
+    }
+    return TodayProgress(doneMinutes: done, totalMinutes: total);
+  }
+
+  final int doneMinutes;
+  final int totalMinutes;
+
+  int get minutesLeft => totalMinutes - doneMinutes;
+
+  bool get hasPlan => totalMinutes > 0;
+
+  bool get isDone => hasPlan && minutesLeft <= 0;
+
+  /// Share of today's minutes done, 0 when there is no plan.
+  double get share => hasPlan ? doneMinutes / totalMinutes : 0;
+}

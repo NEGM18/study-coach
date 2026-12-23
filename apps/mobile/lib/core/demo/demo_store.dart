@@ -1,4 +1,6 @@
 // DEMO MODE: temporary. See lib/core/demo/demo_mode.dart.
+import 'dart:math';
+
 import 'package:study_coach/core/demo/demo_data.dart';
 import 'package:study_coach/core/demo/demo_week.dart';
 import 'package:study_coach/core/network/api_exception.dart';
@@ -37,6 +39,7 @@ class DemoStore {
   final DateTime Function() _clock;
   final Map<int, List<bool>> _answers = <int, List<bool>>{};
   final Map<int, _Upload> _uploads = <int, _Upload>{};
+  final Random _random = Random();
   int _nextLectureId = 9001;
   int _nextAttemptId = 1;
   int _nextJobId = 5001;
@@ -50,6 +53,7 @@ class DemoStore {
   int _nextChangeId = 1;
 
   final List<Json> _extraCourses = <Json>[];
+  final Set<int> _readNotices = <int>{};
 
   List<Json> courses() => <Json>[...demoCourses, ..._extraCourses];
 
@@ -98,6 +102,39 @@ class DemoStore {
   };
 
   List<Json> topics(int courseId) => demoTopics(courseId);
+
+  /// `GET /notifications`: the sample notices, with the ones read this
+  /// session marked read.
+  Json notifications() {
+    final items = <Json>[
+      for (final row in demoNotices(_clock()))
+        <String, Object?>{
+          ...row,
+          if (_readNotices.contains(row['notification_id']))
+            'read_at': _clock().toUtc().toIso8601String(),
+        },
+    ];
+    return <String, Object?>{
+      'items': items,
+      'unread_count': items.where((row) => row['read_at'] == null).length,
+      'is_available': true,
+    };
+  }
+
+  /// `POST /notifications/read`: [ids] or, when null, every notice.
+  Json markNoticesRead(List<int>? ids) {
+    _readNotices.addAll(
+      ids ??
+          <int>[
+            for (final row in demoNotices(_clock()))
+              row['notification_id']! as int,
+          ],
+    );
+    return <String, Object?>{
+      'unread_count': notifications()['unread_count'],
+      'is_available': true,
+    };
+  }
 
   List<Json> lectures(int courseId) => <Json>[
     for (final lecture in demoSeedLectures)
@@ -168,6 +205,31 @@ class DemoStore {
   List<Json> questions(int lectureId) => <Json>[
     for (final question in demoQuestions) question.toJson(),
   ];
+
+  /// A new quiz like `GET /quiz-questions`, drawn from the sample questions:
+  /// the chosen topics when the sample has them, five for placement.
+  Json quizQuestions(Map<String, dynamic> query) {
+    final wanted = <int>{
+      for (final part in '${query['topic_id'] ?? ''}'.split(','))
+        ?int.tryParse(part),
+    };
+    final matching = <DemoQuestion>[
+      for (final question in demoQuestions)
+        if (wanted.isEmpty || wanted.contains(question.topicId)) question,
+    ];
+    final pool = matching.isEmpty ? demoQuestions : matching;
+    final count = query['count'] is int ? query['count']! as int : 5;
+    final picked = <DemoQuestion>[...pool]..shuffle(_random);
+    return <String, Object?>{
+      'scope': query['scope'],
+      'course_id': query['course_id'],
+      'requested': count,
+      'available': pool.length,
+      'questions': <Json>[
+        for (final question in picked.take(count)) question.toJson(),
+      ],
+    };
+  }
 
   /// Every finished lecture shows the sample deck in demo mode.
   List<Json> flashcards(int lectureId) => <Json>[

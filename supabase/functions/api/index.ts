@@ -32,6 +32,13 @@ import {
   quizResults,
   type WeekDay,
 } from "./plan_week.ts";
+import {
+  type Candidate,
+  InvalidQuizRequest,
+  parseQuizRequest,
+  type QuizRequest,
+  selectQuestions,
+} from "./quiz_selection.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
@@ -416,6 +423,80 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
   ) as Json[];
   const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
   return { ...result, mastery_by: by };
+}
+
+// ------------------------------------------------------------------ quiz questions
+
+const QUESTION_COLUMNS = "question_id,course_id,lecture_id,topic_id,stem,choices,answer_agreement";
+
+/**
+ * `GET /quiz-questions`: the questions of a new quiz by lecture, topic(s), the whole
+ * course or a 5-question placement quiz, sampled by quiz_selection.ts.
+ */
+async function quizQuestions(uid: string, params: URLSearchParams): Promise<Json> {
+  let request: QuizRequest;
+  try {
+    request = parseQuizRequest(params);
+  } catch (error) {
+    if (error instanceof InvalidQuizRequest) throw new HttpError(422, error.message);
+    throw error;
+  }
+  let courseId = request.courseId;
+  if (request.lectureId !== null) {
+    const lecture = await visibleLecture(uid, request.lectureId);
+    if (courseId !== null && lecture.course_id !== courseId) throw new HttpError(404, "Lecture not found");
+    courseId = lecture.course_id as number;
+  }
+  await requireMember(uid, courseId!);
+  const topics = await courseTopics(courseId!);
+  const topicOrder = topics.map((t) => t.topic_id as number);
+  const known = new Set(topicOrder);
+  if (request.topicIds.some((topicId) => !known.has(topicId))) {
+    throw new HttpError(422, "All topic_id values must belong to the course");
+  }
+  // deno-lint-ignore no-explicit-any
+  let query: any = db.from("quiz_questions").select(QUESTION_COLUMNS).eq("course_id", courseId);
+  if (request.lectureId !== null) query = query.eq("lecture_id", request.lectureId);
+  if (request.topicIds.length) query = query.in("topic_id", request.topicIds);
+  const candidates = (must(await query.order("question_id")) as Json[]).map((row) => {
+    const { course_id: _course, ...rest } = row;
+    return rest as unknown as Candidate;
+  });
+  const picked = selectQuestions(candidates, request, {
+    lastResult: await lastResults(uid, candidates.map((c) => c.question_id)),
+    mastery: await masteryMap(uid, topicOrder),
+    topicOrder,
+    random: Math.random,
+  });
+  return {
+    scope: request.scope,
+    course_id: courseId,
+    lecture_id: request.lectureId,
+    topic_ids: request.topicIds,
+    requested: request.count,
+    available: candidates.length,
+    questions: picked,
+  };
+}
+
+/** The student's latest result per question, newest attempt winning. */
+async function lastResults(uid: string, questionIds: number[]): Promise<Map<number, boolean>> {
+  const results = new Map<number, boolean>();
+  if (!questionIds.length) return results;
+  const rows = must(
+    await db.from("quiz_attempts").select("question_id,is_correct,attempt_order").eq("user_id", uid)
+      .in("question_id", questionIds).order("attempt_order"),
+  ) as Json[];
+  for (const row of rows) results.set(row.question_id as number, row.is_correct === true);
+  return results;
+}
+
+async function masteryMap(uid: string, topicIds: number[]): Promise<Map<number, number>> {
+  if (!topicIds.length) return new Map();
+  const rows = must(
+    await db.from("topic_mastery").select("topic_id,mastery").eq("user_id", uid).in("topic_id", topicIds),
+  ) as Json[];
+  return new Map(rows.map((row) => [row.topic_id as number, row.mastery as number]));
 }
 
 // ------------------------------------------------------------------ lectures
@@ -2093,6 +2174,89 @@ async function latestPlanChange(uid: string): Promise<Json | null> {
   return rows.length && isRecent(rows[0].created_at as string, new Date()) ? rows[0] : null;
 }
 
+// ------------------------------------------------------------------ notifications
+// Audit rows 2 and 3 (migration 0016). The database writes the notices; the rules are in
+// notifications.ts with their tests.
+import {
+  InvalidNoticeInput,
+  isMissingNotices,
+  NOTICE_COLUMNS,
+  noticeLimit,
+  noticeList,
+  readNoticeIds,
+  unavailableNoticeList,
+} from "./notifications.ts";
+
+const UNREAD_SCAN_LIMIT = 500;
+
+function noticeInput<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidNoticeInput) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+async function memberCourseIds(uid: string): Promise<Set<number>> {
+  const rows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  return new Set(rows.map((row) => row.course_id as number));
+}
+
+/** Unread notices of courses the student is still in, as the list shows them. */
+async function unreadCount(uid: string, courseIds: Set<number>): Promise<number | null> {
+  const { data, error } = await db.from("notifications").select("course_id").eq("user_id", uid)
+    .is("read_at", null).limit(UNREAD_SCAN_LIMIT);
+  if (error) {
+    if (isMissingNotices(error)) return null;
+    must({ data, error });
+  }
+  return (data as Json[]).filter((row) => row.course_id === null || courseIds.has(row.course_id as number)).length;
+}
+
+/** The student's notices, newest first. Writes the exam notices due today first. */
+async function listNotifications(uid: string, params: URLSearchParams): Promise<Json> {
+  const limit = noticeInput(() => noticeLimit(params.get("limit")));
+  const sync = await db.rpc("api_sync_exam_notifications", { p_user_id: uid, p_today: studyToday() });
+  if (sync.error) {
+    if (isMissingNotices(sync.error)) return unavailableNoticeList();
+    console.error("exam notices failed", sync.error); // the list still works without today's exam notice
+  }
+  const courseIds = await memberCourseIds(uid);
+  const { data, error } = await db.from("notifications").select(NOTICE_COLUMNS).eq("user_id", uid)
+    .order("created_at", { ascending: false }).order("notification_id", { ascending: false }).limit(limit);
+  if (error) {
+    if (isMissingNotices(error)) return unavailableNoticeList();
+    must({ data, error });
+  }
+  const unread = await unreadCount(uid, courseIds);
+  return noticeList(data as Json[], courseIds, unread ?? 0);
+}
+
+/** Marks the listed notices read, or all of them; answers the new unread count. */
+async function markNotificationsRead(uid: string, body: unknown): Promise<Json> {
+  const ids = noticeInput(() => readNoticeIds(body));
+  let update = db.from("notifications").update({ read_at: now() }).eq("user_id", uid).is("read_at", null);
+  if (ids) update = update.in("notification_id", ids);
+  const { error } = await update.select("notification_id");
+  if (error) {
+    if (isMissingNotices(error)) return { unread_count: 0, is_available: false };
+    must({ data: null, error });
+  }
+  const unread = await unreadCount(uid, await memberCourseIds(uid));
+  return { unread_count: unread ?? 0, is_available: true };
+}
+
+async function optionalJsonBody(req: Request): Promise<unknown> {
+  const text = await req.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(422, "Body must be JSON");
+  }
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -2215,6 +2379,7 @@ async function route(req: Request): Promise<Response> {
     await fairUse.check(uid, "coach_messages"); // the question it turns into is charged by /chat
     return json(await transcribeQuestion(req, uid, url));
   }
+  if (path === "/quiz-questions" && method === "GET") return json(await quizQuestions(uid, url.searchParams));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
   if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
     const questionId = positiveInt(m[1], "question_id");
@@ -2260,6 +2425,10 @@ async function route(req: Request): Promise<Response> {
     return json(await addStudySession(uid, await jsonBody(req)), 201);
   }
   if (path === "/study-sessions" && method === "DELETE") return json(await removeStudySession(uid, url.searchParams));
+  if (path === "/notifications" && method === "GET") return json(await listNotifications(uid, url.searchParams));
+  if (path === "/notifications/read" && method === "POST") {
+    return json(await markNotificationsRead(uid, await optionalJsonBody(req)));
+  }
   throw new HttpError(404, "Not found");
 }
 

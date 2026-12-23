@@ -1,5 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { answerFeedback, draftFeedback, EXPLANATION_CHARS, hintGivesAway, questionSource } from "./quiz_feedback.ts";
+import {
+  answerFeedback, draftFeedback, EXPLANATION_CHARS, hintGivesAway, questionForStudent, questionSource,
+} from "./quiz_feedback.ts";
 
 const chunks = [
   { chunk_id: "l6-000", text: "Intro to deadlocks.", start_s: 0, end_s: 30, slide_no: null },
@@ -59,4 +61,13 @@ Deno.test("answerFeedback sends the key, explanation and source; null source wit
   const q = { answer_index: 2, explanation: "Because the slide says so." };
   assertEquals(answerFeedback(q, null, null), { correct_index: 2, explanation: "Because the slide says so.", source: null });
   assertEquals(answerFeedback({ answer_index: 0 }, chunks[0], { lecture_id: 1, title: "L1", source_type: "audio" }).explanation, null);
+});
+
+Deno.test("questionForStudent sends the hint but never the key, explanation or excerpt", () => {
+  const out = questionForStudent({
+    question_id: 3, course_id: 1, lecture_id: 6, topic_id: 2, stem: "?", choices: ["a", "b"], answer_index: 1,
+    answer_agreement: 1, hint: "Look again.", explanation: "b because.", chunk_id: "l6-001",
+  });
+  assertEquals(out, { question_id: 3, topic_id: 2, stem: "?", choices: ["a", "b"], answer_agreement: 1, hint: "Look again.", has_source: true });
+  assertEquals(questionForStudent({ question_id: 4, topic_id: 2, stem: "?", choices: [] }).has_source, false);
 });

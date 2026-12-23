@@ -881,5 +881,41 @@
         "type": "String"
       }
     }
-  }
+  },
+  "uploadSentOf": "{sent} من {total}",
+  "@uploadSentOf": {
+    "placeholders": {
+      "sent": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadWaitingNetwork": "مفيش نت دلوقتي. الرفع هيكمل لوحده أول ما النت يرجع، من مكان ما وقف.",
+  "uploadFinishing": "خلاص تقريبًا، بنجمّع الملف…",
+  "uploadCancel": "إلغاء الرفع",
+  "uploadCancelled": "اتلغى الرفع",
+  "uploadKeepsGoing": "ممكن تقفل الشاشة دي. الرفع هيفضل شغال، ولو النت قطع هيكمل من مكان ما وقف.",
+  "uploadBannerSending": "بنرفع {title} · {percent}",
+  "@uploadBannerSending": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadBannerWaiting": "{title}: مستنيين النت عشان نكمل الرفع",
+  "@uploadBannerWaiting": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadRefusedBody": "السيرفر رفض الملف. اتأكد من نوعه وحجمه وجرّب تاني."
 }

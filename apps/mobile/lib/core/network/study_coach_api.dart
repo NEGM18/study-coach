@@ -152,12 +152,18 @@ class StudyCoachApi {
 
   /// Uploads a lecture file. [contentType] is e.g. `audio/mp4` or
   /// `application/pdf`; the API checks it against [sourceType].
+  ///
+  /// One request for the whole file: used when the API has no resumable
+  /// uploads yet (see [startLectureUpload]). [onSendProgress] reports bytes
+  /// really sent.
   Future<Json> uploadLecture({
     required int courseId,
     required String title,
     required String sourceType,
     required List<int> bytes,
     required String contentType,
+    ProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
   }) => fallback.run(
     operation: 'POST /lectures',
     // Real uploads of long recordings take a while on mobile data.
@@ -176,6 +182,8 @@ class StudyCoachApi {
         contentType: contentType,
         headers: <String, Object>{Headers.contentLengthHeader: bytes.length},
       ),
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
     ),
     simulated: () => store.enqueueLecture(
       courseId: courseId,
@@ -183,6 +191,86 @@ class StudyCoachApi {
       sourceType: sourceType,
     ),
   );
+
+  /// Starts a resumable upload of [size] bytes (`POST /lectures/uploads`).
+  /// Returns `upload_id`, `part_size`, `parts_total` and `missing_parts`.
+  /// Older APIs answer 404: send the file with [uploadLecture] instead.
+  Future<Json> startLectureUpload({
+    required int courseId,
+    required String title,
+    required String sourceType,
+    required String contentType,
+    required int size,
+  }) => _liveOnly(
+    'POST /lectures/uploads',
+    () => _post(
+      '/lectures/uploads',
+      query: <String, dynamic>{
+        'course_id': courseId,
+        'title': title,
+        'source_type': sourceType,
+        'size': size,
+      },
+      options: Options(contentType: contentType),
+    ),
+  );
+
+  /// What the server holds of an upload: `received_bytes`, `missing_parts`.
+  Future<Json> getLectureUpload(String uploadId) => _liveOnly(
+    'GET /lectures/uploads/{id}',
+    () => _getMap('/lectures/uploads/$uploadId'),
+  );
+
+  /// Sends part [index]; sending it again replaces it.
+  Future<void> putLectureUploadPart({
+    required String uploadId,
+    required int index,
+    required List<int> bytes,
+    required String contentType,
+    ProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
+  }) => _liveOnly('PUT /lectures/uploads/{id}/parts/$index', () async {
+    await client.put<Object?>(
+      '/lectures/uploads/$uploadId/parts/$index',
+      data: Stream<List<int>>.value(bytes),
+      options: Options(
+        contentType: contentType,
+        headers: <String, Object>{Headers.contentLengthHeader: bytes.length},
+      ),
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
+    );
+  });
+
+  /// Joins the parts and queues the lecture; answers like [uploadLecture].
+  /// Safe to repeat after a lost answer.
+  Future<Json> completeLectureUpload({
+    required String uploadId,
+    required String title,
+  }) => _liveOnly(
+    'POST /lectures/uploads/{id}/complete',
+    () => _post(
+      '/lectures/uploads/$uploadId/complete',
+      query: <String, dynamic>{'title': title},
+    ),
+  );
+
+  /// The student cancelled: the server drops the parts it has.
+  Future<void> cancelLectureUpload(String uploadId) =>
+      _liveOnly('DELETE /lectures/uploads/{id}', () async {
+        await client.delete<Object?>('/lectures/uploads/$uploadId');
+      });
+
+  /// Uploads have no simulated answer: in demo mode they still need the
+  /// real API, and the caller handles the error.
+  Future<T> _liveOnly<T>(String operation, Future<T> Function() live) =>
+      fallback.run(
+        operation: operation,
+        isLiveOnly: true,
+        timeout: const Duration(minutes: 5),
+        live: live,
+        simulated: () => throw UnsupportedError('$operation needs the API'),
+      );
 
   Future<Json> getLecture(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId',
@@ -385,12 +473,16 @@ class StudyCoachApi {
     Object? data,
     Map<String, dynamic>? query,
     Options? options,
+    ProgressCallback? onSendProgress,
+    CancelToken? cancelToken,
   }) async {
     final response = await client.post<Map<String, dynamic>>(
       path,
       data: data,
       queryParameters: query,
       options: options,
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
     );
     return Map<String, Object?>.from(
       response.data ?? const <String, Object?>{},

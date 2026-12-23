@@ -20,6 +20,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
+import * as uploads from "./resumable_uploads.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 import {
   isMissingFunction,
@@ -434,6 +435,14 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   const extension = UPLOAD_TYPES[sourceType][media];
   if (!extension) throw new HttpError(415, "Unsupported content type for this lecture source");
   const bytes = new Uint8Array(await req.arrayBuffer());
+  return await acceptLecture(req, uid, courseId, title, sourceType, media, extension, bytes);
+}
+
+/** Checks, stores and queues a lecture's bytes: from POST /lectures, or a finished resumable upload. */
+async function acceptLecture(
+  req: Request, uid: string, courseId: number, title: string, sourceType: string, media: string, extension: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<Json> {
   if (!bytes.length) throw new HttpError(422, "Lecture content is required");
   if (bytes.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
   // A classmate already uploaded this exact file: share their lecture, store and process nothing.
@@ -492,6 +501,99 @@ async function sharedUpload(shared: Json): Promise<Json> {
   const job = await latestJob(shared.lecture_id as number);
   console.log(`lecture ${shared.lecture_id}: shared with a classmate's upload, nothing processed again`);
   return sharedUploadResponse(shared, (job?.payload?.stage as string | undefined) ?? null);
+}
+
+// --- resumable uploads (resumable_uploads.ts): the app sends a lecture in parts and resumes after a drop.
+// Parts sit in the lecture bucket under uploads/<user>/; the upload_id is a signed ticket, so no table.
+
+const partStore: uploads.PartStore = {
+  async put(path, bytes, media) {
+    must(await db.storage.from(BUCKET).upload(path, bytes, { contentType: media, upsert: true }));
+  },
+  async list(folder) {
+    const rows = must(await db.storage.from(BUCKET).list(folder, { limit: 1000 })) as Array<
+      { name: string; id: string | null; metadata: { size?: number } | null }
+    >;
+    // Supabase lists a sub-folder with a null id.
+    return rows.map((f) => ({ name: f.name, size: f.id === null ? null : Number(f.metadata?.size ?? 0) }));
+  },
+  async get(path) {
+    const { data, error } = await db.storage.from(BUCKET).download(path);
+    if (error || !data) {
+      console.error(error);
+      throw new HttpError(503, "Backend temporarily unavailable");
+    }
+    return new Uint8Array(await data.arrayBuffer());
+  },
+  async remove(paths) {
+    must(await db.storage.from(BUCKET).remove(paths));
+  },
+};
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+function lectureTitle(url: URL): string {
+  const title = (url.searchParams.get("title") ?? "").trim();
+  if (!title || title.length > 200) throw new HttpError(422, "Lecture title is required");
+  return title;
+}
+
+/** `POST /lectures/uploads`: checks the lecture like POST /lectures would, before any byte is sent. */
+async function startUpload(req: Request, uid: string, url: URL): Promise<Json> {
+  const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
+  lectureTitle(url);
+  const sourceType = url.searchParams.get("source_type") ?? "";
+  if (!(sourceType in UPLOAD_TYPES)) throw new HttpError(422, "Invalid source_type");
+  await requireMember(uid, courseId);
+  const media = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const extension = UPLOAD_TYPES[sourceType][media];
+  if (!extension) throw new HttpError(415, "Unsupported content type for this lecture source");
+  const size = positiveInt(url.searchParams.get("size"), "size");
+  if (size > MAX_UPLOAD_BYTES) throw new HttpError(413, "Lecture exceeds the upload limit");
+  try {
+    await uploads.sweepExpired(partStore, uid, nowSeconds());
+  } catch (error) {
+    console.error("sweeping old uploads failed", error); // never block a new upload on cleanup
+  }
+  const ticket = uploads.newTicket(
+    { uid, course_id: courseId, source_type: sourceType, media, extension, size },
+    nowSeconds(),
+  );
+  return { upload_id: await uploads.signTicket(ticket, SERVICE_KEY), ...(await uploads.uploadState(partStore, ticket)) };
+}
+
+async function uploadTicket(uid: string, token: string): Promise<uploads.UploadTicket> {
+  return await uploads.readTicket(token, SERVICE_KEY, uid, nowSeconds());
+}
+
+/** `PUT /lectures/uploads/{id}/parts/{n}`: one part; sending it again replaces it. */
+async function putUploadPart(req: Request, uid: string, token: string, index: number): Promise<Json> {
+  const ticket = await uploadTicket(uid, token);
+  uploads.partLength(ticket, index); // 422 before reading the body
+  await uploads.putPart(partStore, ticket, index, new Uint8Array(await req.arrayBuffer()));
+  return { part: index, stored: true };
+}
+
+/** `POST /lectures/uploads/{id}/complete`: joins the parts and queues the lecture like POST /lectures. */
+async function completeUpload(req: Request, uid: string, token: string, url: URL): Promise<Json> {
+  const ticket = await uploadTicket(uid, token);
+  const title = lectureTitle(url);
+  await requireMember(uid, ticket.course_id);
+  const earlier = await uploads.completedLecture(partStore, ticket);
+  if (earlier !== null) {
+    // The first complete went through but its answer was lost on the way back.
+    return newUploadResponse({ lecture_id: earlier, status: "pending", title });
+  }
+  const bytes = await uploads.joinParts(partStore, ticket);
+  const result = await acceptLecture(
+    req, uid, ticket.course_id, title, ticket.source_type, ticket.media, ticket.extension, bytes,
+  );
+  try {
+    await uploads.markCompleted(partStore, ticket, result.lecture_id as number);
+  } catch (error) {
+    console.error("clearing upload parts failed", error); // the expiry sweep removes them later
+  }
+  return result;
 }
 
 // Processing runs in stages, saved in jobs.payload so any invocation can resume it:
@@ -1998,6 +2100,20 @@ async function route(req: Request): Promise<Response> {
     )));
   }
   if (path === "/lectures" && method === "POST") return json(await uploadLecture(req, uid, url), 202);
+  if (path === "/lectures/uploads" && method === "POST") return json(await startUpload(req, uid, url), 201);
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/))) {
+    if (method === "GET") return json(await uploads.uploadState(partStore, await uploadTicket(uid, m[1])));
+    if (method === "DELETE") {
+      await uploads.removeUpload(partStore, await uploadTicket(uid, m[1]));
+      return new Response(null, { status: 204, headers: cors });
+    }
+  }
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/parts\/(\d+)$/)) && method === "PUT") {
+    return json(await putUploadPart(req, uid, m[1], Number(m[2])));
+  }
+  if ((m = path.match(/^\/lectures\/uploads\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/complete$/)) && method === "POST") {
+    return json(await completeUpload(req, uid, m[1], url), 202);
+  }
   if ((m = path.match(/^\/lectures\/(\d+)$/)) && method === "GET") {
     const lecture = lectureForStudent(await visibleLecture(uid, positiveInt(m[1], "lecture_id")), uid);
     return json(await withProgress(lecture, req.headers.get("Authorization") ?? ""));
@@ -2096,6 +2212,7 @@ Deno.serve(async (req) => {
     return await route(req);
   } catch (error) {
     if (error instanceof HttpError) return json({ detail: error.message }, error.status);
+    if (error instanceof uploads.UploadError) return json({ detail: error.message }, error.status);
     console.error(error);
     return json({ detail: "Internal error" }, 500);
   }

@@ -468,5 +468,14 @@
   "recordDeleteConfirmBody": "It hasn't been sent yet, so it can't be brought back.",
   "recordLevelLabel": "Sound level",
   "recordTimeLeft": "{minutes} min left before the 50 MB limit",
-  "recordingOngoing": "Recording {time} · tap to open"
+  "recordingOngoing": "Recording {time} · tap to open",
+  "uploadSentOf": "{sent} of {total}",
+  "uploadWaitingNetwork": "No connection right now. The upload continues by itself when you're back online, from where it stopped.",
+  "uploadFinishing": "Almost done, putting the file together…",
+  "uploadCancel": "Cancel upload",
+  "uploadCancelled": "Upload cancelled",
+  "uploadKeepsGoing": "You can leave this screen. The upload keeps going, and if the connection drops it picks up where it stopped.",
+  "uploadBannerSending": "Uploading {title} · {percent}",
+  "uploadBannerWaiting": "{title}: waiting for a connection to finish uploading",
+  "uploadRefusedBody": "The server didn't accept the file. Check its type and size, then try again."
 }

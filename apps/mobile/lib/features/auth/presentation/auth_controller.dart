@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/data/course_membership.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
+import 'package:study_coach/core/offline/saved_lectures.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/state/session_expiry.dart';
 import 'package:study_coach/features/auth/data/auth_repository.dart';
@@ -79,6 +80,7 @@ class AuthController {
     } on AuthFailure {
       // The local session is cleared even when the server can't be reached.
     }
+    await clearOfflineData(_ref);
     _session.signOut();
     _ref.read(sessionExpiryProvider.notifier).clear();
   }

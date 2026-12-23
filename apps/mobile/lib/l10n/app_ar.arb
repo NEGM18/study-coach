@@ -1,6 +1,27 @@
 {
   "@@locale": "ar",
   "appTitle": "مدرب الدراسة الذكي",
+  "offlineBannerTitle": "إنت مش متصل بالإنترنت",
+  "offlineBannerBody": "تقدر تقرا المحادثات والملخصات المحفوظة. هنبعت رسايلك أول ما النت يرجع.",
+  "chatPendingNote": "في الانتظار، هتتبعت لما النت يرجع",
+  "offlineTitle": "مفيش إنترنت",
+  "offlineBody": "اتأكد من الواي فاي أو الداتا. محاضراتك المحفوظة لسه متاحة.",
+  "openSaved": "افتح المحفوظ",
+  "quizOfflineTitle": "النت فصل",
+  "quizOfflineBody": "إجاباتك محفوظة على الموبايل. كمّل حل، وهنبعتها لما النت يرجع.",
+  "answerSavedTitle": "الإجابة اتحفظت على الموبايل",
+  "answerSavedBody": "هنصححها أول ما النت يرجع.",
+  "quizSavedCount": "{n} إجابات هتتصحح لما النت يرجع",
+  "@quizSavedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "savedLecturesTitle": "المحفوظ على الموبايل",
+  "savedLecturesEmpty": "لسه مفيش محاضرات محفوظة. أي ملخص تفتحه وإنت متصل بيتحفظ هنا.",
+  "savedOnPhone": "محفوظة على الموبايل",
   "demoBannerLabel": "تجريبي",
   "tagline": "مدرّبك الشخصي للمذاكرة",
   "menu": "القائمة",

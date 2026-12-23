@@ -10,6 +10,7 @@ import 'package:study_coach/features/flashcards/presentation/flashcards_screen.d
 import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/record_screen.dart';
+import 'package:study_coach/features/lectures/presentation/saved_lectures_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/notifications/presentation/notifications_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
@@ -127,6 +128,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Opened from a quiz source: play the recording from this second.
           startAt: double.tryParse(state.uri.queryParameters['t'] ?? ''),
         ),
+      ),
+      GoRoute(
+        path: '/saved',
+        builder: (context, state) => const SavedLecturesScreen(),
       ),
       GoRoute(
         path: '/upload',

@@ -46,6 +46,15 @@ class QuizFeedbackCard extends StatelessWidget {
         : question.choices[correctIndex];
     final explanation = result.explanation;
     final source = result.source;
+    if (result.isSaved) {
+      // No connection: the answer waits on the phone, not graded yet.
+      return InfoBanner(
+        color: AppColors.warning,
+        icon: Icons.cloud_upload_outlined,
+        title: l10n.answerSavedTitle,
+        text: l10n.answerSavedBody,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[

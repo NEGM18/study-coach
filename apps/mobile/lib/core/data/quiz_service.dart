@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/network/reachability.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
+import 'package:study_coach/core/offline/offline_sync.dart';
 
 /// Result of one graded answer.
 class AnswerResult {
@@ -11,6 +13,7 @@ class AnswerResult {
     required this.correctIndex,
     this.explanation,
     this.source,
+    this.isSaved = false,
   });
 
   /// Reads a `POST /quiz-attempts` response.
@@ -36,6 +39,10 @@ class AnswerResult {
 
   /// The lecture part to read again.
   final QuizSource? source;
+
+  /// True when there was no connection: the answer waits on the phone and
+  /// is graded once it reaches the server, so [isCorrect] isn't known yet.
+  final bool isSaved;
 }
 
 /// Sends quiz answers to `POST /quiz-attempts` and refreshes what they move:
@@ -51,14 +58,28 @@ class QuizService {
     required int attemptOrder,
     int hintCount = 0,
   }) async {
-    final result = await _ref.read(studyCoachApiProvider).recordQuizAttempt(
-      <String, Object?>{
-        'question_id': question.id,
-        'attempt_order': attemptOrder,
-        'selected_index': selectedIndex,
-        if (hintCount > 0) 'hint_count': hintCount,
-      },
-    );
+    final attempt = <String, Object?>{
+      'question_id': question.id,
+      'attempt_order': attemptOrder,
+      'selected_index': selectedIndex,
+      if (hintCount > 0) 'hint_count': hintCount,
+    };
+    final Json result;
+    try {
+      result = await _ref
+          .read(studyCoachApiProvider)
+          .recordQuizAttempt(attempt);
+    } on Object catch (error) {
+      if (!isConnectionProblem(error)) {
+        rethrow;
+      }
+      await _ref.read(offlineSyncProvider.notifier).queueQuizAttempt(attempt);
+      return AnswerResult(
+        isCorrect: false,
+        correctIndex: _demoCorrectIndex(question.id),
+        isSaved: true,
+      );
+    }
     // A question's topic may belong to another course than the screen's, so
     // refresh every course's learning state.
     _ref

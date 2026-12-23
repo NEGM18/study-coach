@@ -27,7 +27,38 @@ class ChatMessage {
     this.isGrounded = false,
     this.quotes = const <ChatQuote>[],
     this.usageLimit,
+    this.isPending = false,
   });
+
+  /// Reads a message saved on the phone by [toJson]. Null when it can't.
+  static ChatMessage? fromJson(Map<String, Object?> json) {
+    final id = (json['id'] as num?)?.toInt();
+    final sentAt = DateTime.tryParse(json['sent_at'] as String? ?? '');
+    if (id == null || sentAt == null) {
+      return null;
+    }
+    final replyName = json['reply'] as String?;
+    return ChatMessage(
+      id: id,
+      isUser: json['is_user'] == true,
+      sentAt: sentAt,
+      text: json['text'] as String? ?? '',
+      isVoice: json['is_voice'] == true,
+      reply: CoachReplyKind.values
+          .where((kind) => kind.name == replyName)
+          .firstOrNull,
+      courseId: (json['course_id'] as num?)?.toInt(),
+      query: json['query'] as String?,
+      answer: json['answer'] as String?,
+      lectureId: (json['lecture_id'] as num?)?.toInt(),
+      isGrounded: json['is_grounded'] == true,
+      quotes: <ChatQuote>[
+        for (final row in json['quotes'] as List<Object?>? ?? <Object?>[])
+          if (row is Map) ?ChatQuote.fromRow(Map<String, Object?>.from(row)),
+      ],
+      isPending: json['is_pending'] == true,
+    );
+  }
 
   final int id;
   final bool isUser;
@@ -63,6 +94,45 @@ class ChatMessage {
   /// Set when the coach didn't answer because the student used this month's
   /// coach messages; the reply then explains the limit.
   final UsageLimit? usageLimit;
+
+  /// A question asked without a connection: it waits on the phone and goes
+  /// to the coach once the app is back online.
+  final bool isPending;
+
+  ChatMessage copyWith({bool? isPending}) => ChatMessage(
+    id: id,
+    isUser: isUser,
+    sentAt: sentAt,
+    text: text,
+    isVoice: isVoice,
+    reply: reply,
+    courseId: courseId,
+    query: query,
+    answer: answer,
+    lectureId: lectureId,
+    isGrounded: isGrounded,
+    quotes: quotes,
+    usageLimit: usageLimit,
+    isPending: isPending ?? this.isPending,
+  );
+
+  /// For keeping the conversation on the phone. A usage limit isn't kept:
+  /// it is about that moment.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'is_user': isUser,
+    'sent_at': sentAt.toIso8601String(),
+    'text': text,
+    'is_voice': isVoice,
+    'reply': reply?.name,
+    'course_id': courseId,
+    'query': query,
+    'answer': answer,
+    'lecture_id': lectureId,
+    'is_grounded': isGrounded,
+    'quotes': <Map<String, Object?>>[for (final quote in quotes) quote.toRow()],
+    'is_pending': isPending,
+  };
 }
 
 /// A line the teacher said (or a slide showed) that backs a coach answer.
@@ -110,6 +180,16 @@ class ChatQuote {
 
   /// True when the recording can be played from [startS].
   final bool hasAudio;
+
+  /// The same row shape [fromRow] reads.
+  Map<String, Object?> toRow() => <String, Object?>{
+    'lecture_id': lectureId,
+    'lecture_title': lectureTitle,
+    'text': text,
+    'start_s': startS,
+    'slide_no': slideNo,
+    'has_audio': hasAudio,
+  };
 }
 
 /// Typed messages longer than this many words always go to the AI coach,

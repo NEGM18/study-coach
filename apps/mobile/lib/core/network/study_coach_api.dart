@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
@@ -6,6 +8,8 @@ import 'package:study_coach/core/demo/demo_fallback.dart';
 import 'package:study_coach/core/demo/demo_store.dart';
 import 'package:study_coach/core/demo/simulated_data_provider.dart';
 import 'package:study_coach/core/network/api_client.dart';
+import 'package:study_coach/core/network/reachability.dart';
+import 'package:study_coach/core/offline/offline_cache.dart';
 
 export 'package:study_coach/core/demo/demo_data.dart' show Json;
 
@@ -21,21 +25,33 @@ export 'package:study_coach/core/demo/demo_data.dart' show Json;
 const Duration _makeCardsTimeout = Duration(seconds: 100);
 
 class StudyCoachApi {
-  new({required this.client, required this.fallback, required this.store});
+  new({
+    required this.client,
+    required this.fallback,
+    required this.store,
+    this.cache,
+  });
 
   final ApiClient client;
   final DemoFallback fallback;
   final DemoStore store;
 
+  /// Keeps each read's last answer on the phone; without a connection the
+  /// saved answer comes back instead of an error (offline mode).
+  final OfflineCache? cache;
+
   Future<List<Json>> getCourses() => fallback.run(
     operation: 'GET /courses',
-    live: () => _getList('/courses'),
+    live: () => _cachedList('courses', () => _getList('/courses')),
     simulated: store.courses,
   );
 
   Future<List<Json>> getTopics(int courseId) => fallback.run(
     operation: 'GET /courses/$courseId/topics',
-    live: () => _getList('/courses/$courseId/topics'),
+    live: () => _cachedList(
+      'topics:$courseId',
+      () => _getList('/courses/$courseId/topics'),
+    ),
     simulated: () => store.topics(courseId),
   );
 
@@ -135,9 +151,12 @@ class StudyCoachApi {
   /// `score` is null when no topic is assessed: show "No score yet", not 0%.
   Future<Json> getReadiness(int courseId, List<int> topicIds) => fallback.run(
     operation: 'GET /courses/$courseId/readiness',
-    live: () => _getMap(
-      '/courses/$courseId/readiness',
-      query: <String, dynamic>{'topic_ids': topicIds},
+    live: () => _cachedMap(
+      'readiness:$courseId:${topicIds.join(',')}',
+      () => _getMap(
+        '/courses/$courseId/readiness',
+        query: <String, dynamic>{'topic_ids': topicIds},
+      ),
     ),
     simulated: () => store.readiness(courseId, topicIds),
   );
@@ -145,8 +164,13 @@ class StudyCoachApi {
   /// Newest first.
   Future<List<Json>> getCourseLectures(int courseId) => fallback.run(
     operation: 'GET /lectures?course_id=$courseId',
-    live: () =>
-        _getList('/lectures', query: <String, dynamic>{'course_id': courseId}),
+    live: () => _cachedList(
+      'lectures:$courseId',
+      () => _getList(
+        '/lectures',
+        query: <String, dynamic>{'course_id': courseId},
+      ),
+    ),
     simulated: () => store.lectures(courseId),
   );
 
@@ -274,7 +298,8 @@ class StudyCoachApi {
 
   Future<Json> getLecture(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId',
-    live: () => _getMap('/lectures/$lectureId'),
+    live: () =>
+        _cachedMap('lecture:$lectureId', () => _getMap('/lectures/$lectureId')),
     simulated: () => store.lecture(lectureId),
   );
 
@@ -296,7 +321,10 @@ class StudyCoachApi {
 
   Future<Json> getLectureSummary(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/summary',
-    live: () => _getMap('/lectures/$lectureId/summary'),
+    live: () => _cachedMap(
+      'summary:$lectureId',
+      () => _getMap('/lectures/$lectureId/summary'),
+    ),
     simulated: () => store.summary(lectureId),
   );
 
@@ -305,7 +333,10 @@ class StudyCoachApi {
   /// Each row has `start_s`, `end_s` (null for slides) and `text`.
   Future<List<Json>> getLectureTranscript(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/chunks',
-    live: () => _getList('/lectures/$lectureId/chunks'),
+    live: () => _cachedList(
+      'chunks:$lectureId',
+      () => _getList('/lectures/$lectureId/chunks'),
+    ),
     simulated: () => store.transcript(lectureId),
   );
 
@@ -319,7 +350,10 @@ class StudyCoachApi {
 
   Future<List<Json>> getLectureQuestions(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/questions',
-    live: () => _getList('/lectures/$lectureId/questions'),
+    live: () => _cachedList(
+      'questions:$lectureId',
+      () => _getList('/lectures/$lectureId/questions'),
+    ),
     simulated: () => store.questions(lectureId),
   );
 
@@ -338,7 +372,10 @@ class StudyCoachApi {
   /// `slide_no` of the excerpt its answer comes from. Empty until made.
   Future<List<Json>> getLectureFlashcards(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/flashcards',
-    live: () => _getList('/lectures/$lectureId/flashcards'),
+    live: () => _cachedList(
+      'flashcards:$lectureId',
+      () => _getList('/lectures/$lectureId/flashcards'),
+    ),
     simulated: () => store.flashcards(lectureId),
   );
 
@@ -405,16 +442,22 @@ class StudyCoachApi {
 
   Future<List<Json>> getMastery(int courseId) => fallback.run(
     operation: 'GET /mastery',
-    live: () =>
-        _getList('/mastery', query: <String, dynamic>{'course_id': courseId}),
+    live: () => _cachedList(
+      'mastery:$courseId',
+      () =>
+          _getList('/mastery', query: <String, dynamic>{'course_id': courseId}),
+    ),
     simulated: () => store.mastery(courseId),
   );
 
   Future<List<Json>> getStudyPlan(int courseId) => fallback.run(
     operation: 'GET /study-plan',
-    live: () => _getList(
-      '/study-plan',
-      query: <String, dynamic>{'course_id': courseId},
+    live: () => _cachedList(
+      'plan:$courseId',
+      () => _getList(
+        '/study-plan',
+        query: <String, dynamic>{'course_id': courseId},
+      ),
     ),
     simulated: () => store.studyPlan(courseId),
   );
@@ -455,7 +498,7 @@ class StudyCoachApi {
   Future<Json> getProfile() => fallback.run(
     operation: 'GET /me',
     isLiveOnly: true,
-    live: () => _getMap('/me'),
+    live: () => _cachedMap('me', () => _getMap('/me')),
     simulated: () => <String, Object?>{},
   );
 
@@ -611,6 +654,57 @@ class StudyCoachApi {
     ];
   }
 
+  /// Runs [live] and saves its answer; when the server can't be reached,
+  /// answers with the saved copy if there is one.
+  Future<T> _cached<T>(
+    String key,
+    Future<T> Function() live,
+    T Function(Object saved) decode,
+  ) async {
+    final cache = this.cache;
+    if (cache == null) {
+      return await live();
+    }
+    try {
+      final value = await live();
+      // Saved in the background: the answer never waits on the disk, and a
+      // full disk only loses the offline copy.
+      unawaited(
+        Future<void>(() => cache.write(key, value)).catchError((Object _) {}),
+      );
+      return value;
+    } on Object catch (error) {
+      if (!isConnectionProblem(error)) {
+        rethrow;
+      }
+      Object? saved;
+      try {
+        saved = await cache.read(key);
+      } on Object {
+        saved = null;
+      }
+      if (saved == null) {
+        rethrow;
+      }
+      return decode(saved);
+    }
+  }
+
+  Future<Json> _cachedMap(String key, Future<Json> Function() live) =>
+      _cached(key, live, (saved) => Map<String, Object?>.from(saved as Map));
+
+  Future<List<Json>> _cachedList(
+    String key,
+    Future<List<Json>> Function() live,
+  ) => _cached(
+    key,
+    live,
+    (saved) => <Json>[
+      for (final row in saved as List<Object?>)
+        Map<String, Object?>.from(row! as Map),
+    ],
+  );
+
   Future<Json> _getMap(String path, {Map<String, dynamic>? query}) async {
     final response = await client.get<Map<String, dynamic>>(
       path,
@@ -689,6 +783,7 @@ final studyCoachApiProvider = Provider<StudyCoachApi>((ref) {
   return StudyCoachApi(
     client: ref.watch(apiClientProvider),
     store: ref.watch(demoStoreProvider),
+    cache: ref.watch(offlineCacheProvider),
     fallback: DemoFallback(
       mode: config.demoMode,
       liveTimeout: config.demoApiTimeout,

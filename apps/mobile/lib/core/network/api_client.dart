@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/network/api_exception.dart';
+import 'package:study_coach/core/network/reachability.dart';
 import 'package:study_coach/core/state/session_expiry.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
@@ -29,6 +30,7 @@ class ApiClient {
   new({
     required String apiBaseUrl,
     this.tokenGetter,
+    this.reachability,
     this.onUnauthorized,
     Dio? dio,
     HttpClientAdapter? httpClientAdapter,
@@ -70,6 +72,9 @@ class ApiClient {
 
   final Dio _dio;
   final AccessTokenGetter? tokenGetter;
+
+  /// Told after each call whether the server could be reached.
+  final Reachability? reachability;
 
   /// Called when the API answers 401: the account's session has ended.
   final void Function()? onUnauthorized;
@@ -172,9 +177,15 @@ class ApiClient {
 
   Future<Response<T>> _guard<T>(Future<Response<T>> Function() request) async {
     try {
-      return await request();
+      final response = await request();
+      reachability?.report(isReachable: true);
+      return response;
     } on DioException catch (error) {
       final exception = ApiException.fromDioException(error);
+      if (exception.kind != ApiErrorKind.cancelled) {
+        // An error answer still means the server is there.
+        reachability?.report(isReachable: !isConnectionProblem(exception));
+      }
       if (exception.statusCode == 401) {
         onUnauthorized?.call();
       }
@@ -201,6 +212,7 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   return ApiClient(
     apiBaseUrl: config.apiBaseUrl,
     tokenGetter: tokenGetter,
+    reachability: ref.watch(reachabilityProvider),
     onUnauthorized: () =>
         unawaited(ref.read(sessionExpiryProvider.notifier).expire()),
   );

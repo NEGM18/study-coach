@@ -21,6 +21,13 @@ import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
 import { cleanQuizResult, historyLimit, historySummary, InvalidQuizResult } from "./quiz_history.ts";
+import {
+  type Candidate,
+  InvalidQuizRequest,
+  parseQuizRequest,
+  type QuizRequest,
+  selectQuestions,
+} from "./quiz_selection.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
@@ -405,6 +412,80 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
   ) as Json[];
   const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
   return { ...result, mastery_by: by };
+}
+
+// ------------------------------------------------------------------ quiz questions
+
+const QUESTION_COLUMNS = "question_id,course_id,lecture_id,topic_id,stem,choices,answer_agreement";
+
+/**
+ * `GET /quiz-questions`: the questions of a new quiz by lecture, topic(s), the whole
+ * course or a 5-question placement quiz, sampled by quiz_selection.ts.
+ */
+async function quizQuestions(uid: string, params: URLSearchParams): Promise<Json> {
+  let request: QuizRequest;
+  try {
+    request = parseQuizRequest(params);
+  } catch (error) {
+    if (error instanceof InvalidQuizRequest) throw new HttpError(422, error.message);
+    throw error;
+  }
+  let courseId = request.courseId;
+  if (request.lectureId !== null) {
+    const lecture = await visibleLecture(uid, request.lectureId);
+    if (courseId !== null && lecture.course_id !== courseId) throw new HttpError(404, "Lecture not found");
+    courseId = lecture.course_id as number;
+  }
+  await requireMember(uid, courseId!);
+  const topics = await courseTopics(courseId!);
+  const topicOrder = topics.map((t) => t.topic_id as number);
+  const known = new Set(topicOrder);
+  if (request.topicIds.some((topicId) => !known.has(topicId))) {
+    throw new HttpError(422, "All topic_id values must belong to the course");
+  }
+  // deno-lint-ignore no-explicit-any
+  let query: any = db.from("quiz_questions").select(QUESTION_COLUMNS).eq("course_id", courseId);
+  if (request.lectureId !== null) query = query.eq("lecture_id", request.lectureId);
+  if (request.topicIds.length) query = query.in("topic_id", request.topicIds);
+  const candidates = (must(await query.order("question_id")) as Json[]).map((row) => {
+    const { course_id: _course, ...rest } = row;
+    return rest as unknown as Candidate;
+  });
+  const picked = selectQuestions(candidates, request, {
+    lastResult: await lastResults(uid, candidates.map((c) => c.question_id)),
+    mastery: await masteryMap(uid, topicOrder),
+    topicOrder,
+    random: Math.random,
+  });
+  return {
+    scope: request.scope,
+    course_id: courseId,
+    lecture_id: request.lectureId,
+    topic_ids: request.topicIds,
+    requested: request.count,
+    available: candidates.length,
+    questions: picked,
+  };
+}
+
+/** The student's latest result per question, newest attempt winning. */
+async function lastResults(uid: string, questionIds: number[]): Promise<Map<number, boolean>> {
+  const results = new Map<number, boolean>();
+  if (!questionIds.length) return results;
+  const rows = must(
+    await db.from("quiz_attempts").select("question_id,is_correct,attempt_order").eq("user_id", uid)
+      .in("question_id", questionIds).order("attempt_order"),
+  ) as Json[];
+  for (const row of rows) results.set(row.question_id as number, row.is_correct === true);
+  return results;
+}
+
+async function masteryMap(uid: string, topicIds: number[]): Promise<Map<number, number>> {
+  if (!topicIds.length) return new Map();
+  const rows = must(
+    await db.from("topic_mastery").select("topic_id,mastery").eq("user_id", uid).in("topic_id", topicIds),
+  ) as Json[];
+  return new Map(rows.map((row) => [row.topic_id as number, row.mastery as number]));
 }
 
 // ------------------------------------------------------------------ lectures
@@ -2127,6 +2208,7 @@ async function route(req: Request): Promise<Response> {
     await fairUse.check(uid, "coach_messages"); // the question it turns into is charged by /chat
     return json(await transcribeQuestion(req, uid, url));
   }
+  if (path === "/quiz-questions" && method === "GET") return json(await quizQuestions(uid, url.searchParams));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
   if (path === "/quiz-results" && method === "POST") return json(await saveQuizResult(uid, await jsonBody(req)), 201);
   if (path === "/quiz-results" && method === "GET") {

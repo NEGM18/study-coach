@@ -10,6 +10,7 @@ export const STREAK_LOOKBACK_DAYS = 400;
 export const WEEK_DAYS = 7;
 export const MAX_EXAM_DAYS_AHEAD = 730;
 export const MAX_NAME_CHARS = 80;
+export const MAX_SCHOOL_CHARS = 120;
 export const MIN_DAILY_MINUTES = 10;
 export const MAX_DAILY_MINUTES = 600;
 export const MAX_SESSION_MINUTES = 600;
@@ -141,11 +142,13 @@ export interface ProfilePatch {
   display_name?: string;
   locale?: string;
   daily_minutes?: number;
+  university?: string;
+  faculty?: string;
 }
 
 /** The fields a student may change on their own profile. */
 export function cleanProfilePatch(body: Body): ProfilePatch {
-  onlyKeys(body, ["display_name", "locale", "daily_minutes"]);
+  onlyKeys(body, ["display_name", "locale", "daily_minutes", "university", "faculty"]);
   const patch: ProfilePatch = {};
   if ("display_name" in body) {
     const name = typeof body.display_name === "string" ? body.display_name.trim().replace(/\s+/g, " ") : null;
@@ -160,6 +163,14 @@ export function cleanProfilePatch(body: Body): ProfilePatch {
   }
   if ("daily_minutes" in body) {
     patch.daily_minutes = wholeNumber(body.daily_minutes, "daily_minutes", MIN_DAILY_MINUTES, MAX_DAILY_MINUTES);
+  }
+  for (const key of ["university", "faculty"] as const) {
+    if (!(key in body)) continue;
+    const text = typeof body[key] === "string" ? (body[key] as string).trim().replace(/\s+/g, " ") : null;
+    if (text === null || text.length > MAX_SCHOOL_CHARS) {
+      throw new InvalidInput(`${key} must be text of at most ${MAX_SCHOOL_CHARS} characters`);
+    }
+    patch[key] = text;
   }
   if (!Object.keys(patch).length) throw new InvalidInput("Nothing to change");
   return patch;

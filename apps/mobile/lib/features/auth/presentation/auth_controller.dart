@@ -5,6 +5,7 @@ import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/data/course_membership.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/state/session_controller.dart';
+import 'package:study_coach/core/state/session_expiry.dart';
 import 'package:study_coach/features/auth/data/auth_repository.dart';
 import 'package:study_coach/features/auth/domain/auth_models.dart';
 
@@ -27,6 +28,7 @@ class AuthController {
     _apply(user);
     unawaited(_ref.read(courseMembershipProvider).loadFromServer());
     unawaited(_ref.read(profileSyncProvider).loadFromServer());
+    unawaited(_ref.read(profileSyncProvider).loadQuizHistory());
     return true;
   }
 
@@ -46,6 +48,7 @@ class AuthController {
         _apply(user, fallbackName: name);
         // Saves the sign-up name as the profile name.
         await _ref.read(profileSyncProvider).loadFromServer();
+        unawaited(_ref.read(profileSyncProvider).loadQuizHistory());
       }
       return outcome;
     });
@@ -59,12 +62,16 @@ class AuthController {
       _apply(await _repository.signIn(email: email, password: password));
       await _ref.read(courseMembershipProvider).loadFromServer();
       await _ref.read(profileSyncProvider).loadFromServer();
+      unawaited(_ref.read(profileSyncProvider).loadQuizHistory());
       return AuthOutcome.signedIn;
     });
   }
 
   Future<void> sendPasswordReset(String email) =>
       _repository.sendPasswordReset(email);
+
+  Future<void> resendConfirmation(String email) =>
+      _repository.resendConfirmation(email);
 
   Future<void> signOut() async {
     try {
@@ -73,6 +80,7 @@ class AuthController {
       // The local session is cleared even when the server can't be reached.
     }
     _session.signOut();
+    _ref.read(sessionExpiryProvider.notifier).clear();
   }
 
   /// DEMO MODE: with DEMO_MODE=fallback, a network failure signs the user in
@@ -95,6 +103,7 @@ class AuthController {
   }
 
   void _apply(AuthUser user, {String fallbackName = ''}) {
+    _ref.read(sessionExpiryProvider.notifier).clear();
     final trimmed = (user.name.isNotEmpty ? user.name : fallbackName).trim();
     final name = trimmed.isNotEmpty ? trimmed : user.email.split('@').first;
     if (_repository.isRemote && user.id != 'device') {

@@ -40,8 +40,20 @@ String? parseInviteCode(String input) {
   return _codeShape.hasMatch(code) ? code : null;
 }
 
+/// A timestamp from the API, or null when it is missing or unreadable.
+DateTime? _time(Object? value) =>
+    value is String ? DateTime.tryParse(value)?.toLocal() : null;
+
+/// A count from the API, or null when the server is older than migration 0023.
+int? _count(Object? value) => value is num ? value.toInt() : null;
+
 class CourseInvite {
-  const new({required this.courseId, required this.code, required this.url});
+  const new({
+    required this.courseId,
+    required this.code,
+    required this.url,
+    this.expiresAt,
+  });
 
   factory fromJson(Json json) {
     final code = json['code'] is String ? json['code']! as String : '';
@@ -50,25 +62,44 @@ class CourseInvite {
       courseId: (json['course_id'] as num?)?.toInt() ?? 0,
       code: code,
       url: url.isNotEmpty ? url : defaultInviteUrl(code),
+      expiresAt: _time(json['expires_at']),
     );
   }
 
   final int courseId;
   final String code;
   final String url;
+
+  /// When the link stops working (links work 7 days); null on older servers.
+  final DateTime? expiresAt;
 }
 
 /// What an invite opens: the course and whether the student is already in.
 class InvitePreview {
-  const new({required this.code, required this.course});
+  const new({
+    required this.code,
+    required this.course,
+    this.studentCount,
+    this.lectureCount,
+    this.expiresAt,
+  });
 
   factory fromJson(Json json) => InvitePreview(
     code: json['invite_code'] is String ? json['invite_code']! as String : '',
     course: Course.fromJson(json),
+    studentCount: _count(json['student_count']),
+    lectureCount: _count(json['lecture_count']),
+    expiresAt: _time(json['expires_at']),
   );
 
   final String code;
   final Course course;
+
+  /// Students in the course and its ready lectures ("38 students · 7
+  /// lectures"); null on servers older than migration 0023.
+  final int? studentCount;
+  final int? lectureCount;
+  final DateTime? expiresAt;
 }
 
 final FutureProviderFamily<CourseInvite, int> courseInviteProvider =

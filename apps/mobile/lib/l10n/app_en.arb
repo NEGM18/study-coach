@@ -328,6 +328,28 @@
   "removeDate": "Remove date",
   "saveFailed": "Couldn't save. Check your connection and try again.",
   "saveAndExit": "Save and exit",
+  "quizSavedForLater": "Saved. You'll continue from question {n}.",
+  "@quizSavedForLater": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "quizResumedTitle": "Picked up where you left off",
+  "quizResumedBody": "Question {n} of {total}. Your earlier answers are kept.",
+  "@quizResumedBody": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "quizStartOver": "Start over",
+  "unfinishedQuizzes": "Unfinished quizzes",
   "searchCourses": "Search courses",
   "seeDetails": "See details",
   "seeResult": "See result",

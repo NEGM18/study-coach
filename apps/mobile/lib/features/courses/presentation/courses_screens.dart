@@ -11,6 +11,7 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/invites/presentation/invite_sheet.dart';
+import 'package:study_coach/features/quiz/presentation/unfinished_quizzes.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 class CoursesScreen extends ConsumerWidget {
@@ -522,6 +523,7 @@ class QuizzesScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
+                const UnfinishedQuizzes(),
                 QuizHistoryList(records: session.quizHistory),
                 const SizedBox(height: 16),
                 AppButton(

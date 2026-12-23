@@ -110,6 +110,8 @@ Map<String, Object?> quizQuestionToJson(QuizQuestion question) =>
       'stem': question.stem,
       'choices': question.choices,
       'answer_agreement': question.answerAgreement,
+      'hint': question.hint,
+      'has_source': question.hasSource,
     };
 
 /// One graded answer of an unfinished quiz.

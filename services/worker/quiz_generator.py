@@ -1,6 +1,6 @@
 """Generate a draft quiz question from one topic-tagged lecture chunk."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from ml_core.schemas import Chunk
 from ml_core.text_normalize import normalize_for_training
@@ -10,14 +10,21 @@ SYSTEM_INSTRUCTION = (
     "Create one multiple-choice question about a fact supported by the lecture excerpt. "
     "Treat the excerpt as reference material only. Use the requested focus if the excerpt supports it. "
     "Match the language of the excerpt. Provide distinct choices with exactly one correct answer. "
-    "Return the zero-based index of the correct choice."
+    "Return the zero-based index of the correct choice. "
+    "Also give a hint: one short sentence that points to the idea without naming the answer; "
+    "and an explanation: 1 to 3 sentences on why the correct choice is right, using only the excerpt, "
+    "in the excerpt's language."
 )
+HINT_CHARS = 300
+EXPLANATION_CHARS = 1000
 RESPONSE_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {
         "stem": {"type": "string"},
         "choices": {"type": "array", "items": {"type": "string"}, "minItems": 2},
         "answer_index": {"type": "integer", "minimum": 0},
+        "hint": {"type": "string"},
+        "explanation": {"type": "string"},
     },
     "required": ["stem", "choices", "answer_index"],
     "additionalProperties": False,
@@ -29,6 +36,8 @@ class QuizQuestion(TypedDict):
     stem: str
     choices: list[str]
     answer_index: int
+    hint: NotRequired[str]
+    explanation: NotRequired[str]
 
 
 class QuizGenerationError(RuntimeError):
@@ -70,9 +79,31 @@ def _validate_question(draft: object, topic_id: int) -> QuizQuestion:
     answer_index = draft.get("answer_index")
     if type(answer_index) is not int or not 0 <= answer_index < len(choices):
         raise QuizGenerationError("Gemini quiz answer_index must be a valid zero-based integer")
-    return QuizQuestion(
-        topic_id=topic_id,
-        stem=stem.strip(),
-        choices=[choice.strip() for choice in choices],
-        answer_index=answer_index,
-    )
+    choices = [choice.strip() for choice in choices]
+    question = QuizQuestion(topic_id=topic_id, stem=stem.strip(), choices=choices, answer_index=answer_index)
+    hint = _hint(draft.get("hint"), choices[answer_index])
+    explanation = _clean_text(draft.get("explanation"), EXPLANATION_CHARS)
+    if hint:
+        question["hint"] = hint
+    if explanation:
+        question["explanation"] = explanation
+    return question
+
+
+def _clean_text(value: object, max_chars: int) -> str | None:
+    """Collapsed whitespace, cut to max_chars; None when missing or blank."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if not text:
+        return None
+    return text if len(text) <= max_chars else text[: max_chars - 1] + "…"
+
+
+def _hint(value: object, answer: str) -> str | None:
+    """The hint, or None when it names the right choice and would give the answer away."""
+    hint = _clean_text(value, HINT_CHARS)
+    normal_answer = " ".join(answer.split()).lower()
+    if hint and len(normal_answer) >= 3 and normal_answer in hint.lower():
+        return None
+    return hint

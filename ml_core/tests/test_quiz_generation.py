@@ -182,3 +182,23 @@ def test_missing_api_key_fails_without_network(network_guard: Mock, monkeypatch:
     with pytest.raises(QuizGenerationError, match="GEMINI_API_KEY"):
         generate_quiz_question(CHUNK)
     network_guard.assert_not_called()
+
+
+def test_keeps_hint_and_explanation_and_drops_a_hint_that_names_the_answer(network_guard: Mock) -> None:
+    network_guard.side_effect = None
+    answer = QUESTION["choices"][QUESTION["answer_index"]]
+    network_guard.return_value = _response(
+        _completion(QUESTION | {"hint": "  Think about   order. ", "explanation": "The excerpt says so."})
+    )
+    question = generate_quiz_question(CHUNK)
+    assert question["hint"] == "Think about order."
+    assert question["explanation"] == "The excerpt says so."
+
+    network_guard.return_value = _response(_completion(QUESTION | {"hint": f"It is {answer.upper()}."}))
+    assert "hint" not in generate_quiz_question(CHUNK)
+
+
+def test_cuts_a_long_explanation(network_guard: Mock) -> None:
+    network_guard.side_effect = None
+    network_guard.return_value = _response(_completion(QUESTION | {"explanation": "x " * 900}))
+    assert len(generate_quiz_question(CHUNK)["explanation"]) == 1000

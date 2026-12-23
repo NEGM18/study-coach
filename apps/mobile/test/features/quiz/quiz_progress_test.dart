@@ -102,6 +102,8 @@ void main() {
       expect(back?.answers.map((a) => a.questionId), <int>[1001, 1002]);
       expect(back?.questionIds, progress.questionIds);
       expect(back?.questions[2].stem, demoQuestions[2].stem);
+      expect(back?.questions[2].hint, demoQuestions[2].hint);
+      expect(back?.questions[2].hasSource, isTrue);
       expect(back?.elapsed, const Duration(seconds: 95));
       expect(back?.route, _route);
       expect(QuizProgress.fromJson('broken'), isNull);

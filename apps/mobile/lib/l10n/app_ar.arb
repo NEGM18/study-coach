@@ -299,6 +299,7 @@
       }
     }
   },
+  "todayGoalDone": "خلصت هدف النهارده",
   "minutesProgress": "{done} من {total} دقيقة",
   "@minutesProgress": {
     "placeholders": {

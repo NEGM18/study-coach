@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/data/quiz_history.dart';
 import 'package:study_coach/core/data/student_profile.dart';
+import 'package:study_coach/core/data/student_school.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
@@ -42,6 +43,9 @@ class ProfileSync {
       }
       final profile = StudentProfile.fromJson(json);
       _session.applyProfile(profile);
+      _ref
+          .read(studentSchoolProvider.notifier)
+          .apply(university: profile.university, faculty: profile.faculty);
       final localName = _ref.read(sessionProvider).userName.trim();
       if (profile.displayName.isEmpty && localName.isNotEmpty) {
         await _api.updateProfile(<String, Object?>{'display_name': localName});
@@ -123,6 +127,26 @@ class ProfileSync {
     return await _saveProfile(<String, Object?>{
       'display_name': trimmed,
     }, undo: () => _session.setUserName(before));
+  }
+
+  /// Saves the student's university and faculty; false (and the old values
+  /// back) on failure.
+  Future<bool> setSchool({
+    required String university,
+    required String faculty,
+  }) async {
+    String clean(String text) => text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final school = _ref.read(studentSchoolProvider.notifier);
+    final before = _ref.read(studentSchoolProvider);
+    school.apply(university: clean(university), faculty: clean(faculty));
+    return await _saveProfile(
+      <String, Object?>{
+        'university': clean(university),
+        'faculty': clean(faculty),
+      },
+      undo: () =>
+          school.apply(university: before.university, faculty: before.faculty),
+    );
   }
 
   /// Checks or unchecks a plan task. A checked task counts today toward the

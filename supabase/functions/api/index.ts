@@ -2168,14 +2168,24 @@ async function studyStats(uid: string, today: string): Promise<Json> {
   };
 }
 
+/** The student's own row; university and faculty read as "" until migration 0024 is applied. */
+async function profileRow(uid: string): Promise<Json | null> {
+  const full = await db.from("users").select("display_name,locale,daily_minutes,university,faculty")
+    .eq("user_id", uid).limit(1);
+  if (full.error?.code !== "42703") return (must(full) as Json[])[0] ?? null;
+  const old = await db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1);
+  const row = (must(old) as Json[])[0];
+  return row ? { ...row, university: "", faculty: "" } : null;
+}
+
 async function profile(uid: string): Promise<Json> {
   const today = studyToday();
   const [users, exams, stats] = await Promise.all([
-    db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1),
+    profileRow(uid),
     examDates(uid, today),
     studyStats(uid, today),
   ]);
-  const user = (must(users) as Json[])[0] ?? { display_name: "", locale: "ar", daily_minutes: 60 };
+  const user = users ?? { display_name: "", locale: "ar", daily_minutes: 60, university: "", faculty: "" };
   return { user_id: uid, ...user, time_zone: STUDY_TIME_ZONE, today, ...stats, exam_dates: exams };
 }
 

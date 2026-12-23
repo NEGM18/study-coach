@@ -12,6 +12,7 @@ import 'package:study_coach/features/lectures/presentation/record_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/notifications/presentation/notifications_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
+import 'package:study_coach/features/profile/presentation/info_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
 import 'package:study_coach/features/progress/presentation/progress_screen.dart';
 import 'package:study_coach/features/quick_session/domain/quick_session_plan.dart';
@@ -182,6 +183,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/profile',
         builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(path: '/help', builder: (context, state) => const HelpScreen()),
+      GoRoute(
+        path: '/privacy',
+        builder: (context, state) => const PrivacyScreen(),
       ),
       GoRoute(
         path: '/settings/time',

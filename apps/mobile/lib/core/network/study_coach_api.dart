@@ -190,6 +190,22 @@ class StudyCoachApi {
     simulated: () => store.lecture(lectureId),
   );
 
+  /// "Try again" on a lecture whose processing failed
+  /// (`POST /lectures/{id}/retry`). The server runs the same file through
+  /// every stage again; after a few tries it answers 429 and the app asks for
+  /// a clearer file. Always asks the real API in fallback mode: a sample
+  /// answer would show a retry that never ran.
+  Future<Json> retryLecture(int lectureId) => fallback.run(
+    operation: 'POST /lectures/$lectureId/retry',
+    isLiveOnly: true,
+    live: () => _post('/lectures/$lectureId/retry'),
+    simulated: () => <String, Object?>{
+      'lecture_id': lectureId,
+      'status': 'processing',
+      'stage': 'queued',
+    },
+  );
+
   Future<Json> getLectureSummary(int lectureId) => fallback.run(
     operation: 'GET /lectures/$lectureId/summary',
     live: () => _getMap('/lectures/$lectureId/summary'),

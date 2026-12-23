@@ -10,6 +10,7 @@ import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/lectures/data/lecture_retry_service.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Lecture: Summary and Content tabs, plus quick starts for cards and quiz.
@@ -581,13 +582,45 @@ class _SpeedPill extends StatelessWidget {
   );
 }
 
-class _ProcessingTracker extends StatelessWidget {
+class _ProcessingTracker extends ConsumerStatefulWidget {
   const new({required this.lecture});
 
   final Lecture lecture;
 
   @override
+  ConsumerState<_ProcessingTracker> createState() => _ProcessingTrackerState();
+}
+
+class _ProcessingTrackerState extends ConsumerState<_ProcessingTracker> {
+  bool _isRetrying = false;
+  bool _isRetryLimitReached = false;
+
+  Future<void> _retry() async {
+    final l10n = AppLocalizations.of(context);
+    final lectureId = widget.lecture.id;
+    setState(() => _isRetrying = true);
+    final outcome = await ref
+        .read(lectureRetryServiceProvider)
+        .retry(lectureId);
+    if (!mounted) return;
+    setState(() {
+      _isRetrying = false;
+      _isRetryLimitReached = outcome == LectureRetryOutcome.limitReached;
+    });
+    switch (outcome) {
+      case LectureRetryOutcome.started:
+        showAppSnack(context, l10n.lectureRetryStarted);
+        ref.invalidate(lectureProvider(lectureId));
+      case LectureRetryOutcome.limitReached:
+        showAppSnack(context, l10n.lectureRetryLimit);
+      case LectureRetryOutcome.failed:
+        showAppSnack(context, l10n.lectureRetryError);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final lecture = widget.lecture;
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
     final stage = lecture.effectiveStage;
@@ -605,14 +638,34 @@ class _ProcessingTracker extends StatelessWidget {
     return ListView(
       padding: const EdgeInsetsDirectional.all(20),
       children: <Widget>[
-        if (stage == LectureStage.failed)
+        if (stage == LectureStage.failed) ...<Widget>[
           InfoBanner(
             title: l10n.processingFailedTitle,
-            text: l10n.processingFailedBody,
+            text: _isRetryLimitReached
+                ? l10n.lectureRetryLimit
+                : l10n.processingFailedBody,
             color: AppColors.danger,
             icon: Icons.warning_amber_rounded,
-          )
-        else
+          ),
+          const SizedBox(height: 12),
+          if (!_isRetryLimitReached) ...<Widget>[
+            AppButton(
+              label: l10n.lectureRetry,
+              icon: Icons.refresh_rounded,
+              isLoading: _isRetrying,
+              onPressed: _isRetrying ? null : () => unawaited(_retry()),
+            ),
+            const SizedBox(height: 8),
+          ],
+          AppButton(
+            label: l10n.lectureUploadClearer,
+            icon: Icons.upload_file_rounded,
+            kind: _isRetryLimitReached
+                ? AppButtonKind.primary
+                : AppButtonKind.ghost,
+            onPressed: () => context.push('/upload?course=${lecture.courseId}'),
+          ),
+        ] else
           GlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

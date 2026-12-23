@@ -24,6 +24,7 @@ import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckCon
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
 } from "./fair_use.ts";
+import { retryDecision, retryJobUpdate, retryResponse } from "./lecture_retry.ts";
 import {
   isMissingFunction,
   lectureForStudent,
@@ -1372,6 +1373,30 @@ async function watchWorkerJob(job: Job, auth: string): Promise<void> {
   if (data?.length) await workerRun(job.job_id, WORKER_HEALTH_MS);
 }
 
+/** "Try again" on a failed lecture: the same file goes through every stage again (lecture_retry.ts). */
+async function retryLecture(uid: string, lectureId: number, auth: string): Promise<Response> {
+  const lecture = await visibleLecture(uid, lectureId);
+  const job = await latestJob(lectureId);
+  const decision = retryDecision(String(lecture.status ?? ""), job?.payload);
+  if (!decision.ok) {
+    const detail = decision.reason === "retry_limit"
+      ? "This lecture was tried too many times; upload a clearer file"
+      : "Only a lecture whose processing failed can be tried again";
+    return json({ detail, reason: decision.reason }, decision.status);
+  }
+  if (!job) throw new HttpError(409, "This lecture has no processing job");
+  const route = workerConfigured() ? "worker" : "gemini";
+  const { data } = await db.from("jobs").update(retryJobUpdate(job.payload, route, decision.retries, now()))
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  // Someone else's retry won the race: theirs is already running, so this one only reports it.
+  if (data?.length) {
+    await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(route === "worker" ? handToWorker(lectureId, auth) : runJob(lectureId, auth));
+  }
+  return json(retryResponse(lectureId, decision.retries), 202);
+}
+
 /** Moves a worker job to this function's Gemini processing. Status "running" keeps the worker's poll loop off it. */
 async function switchToGemini(job: Job, reason: string): Promise<boolean> {
   const payload = {
@@ -2038,6 +2063,9 @@ async function route(req: Request): Promise<Response> {
     // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
     EdgeRuntime.waitUntil(runJob(lecture.lecture_id as number, req.headers.get("Authorization") ?? ""));
     return json({ lecture_id: lecture.lecture_id, accepted: true }, 202);
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/retry$/)) && method === "POST") {
+    return await retryLecture(uid, positiveInt(m[1], "lecture_id"), req.headers.get("Authorization") ?? "");
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/chunks$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));

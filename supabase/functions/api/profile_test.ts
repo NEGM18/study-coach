@@ -84,6 +84,12 @@ Deno.test("profile patch trims the name and checks every field", () => {
   assertThrows(() => cleanProfilePatch({ daily_minutes: 30.5 }), InvalidInput);
   assertThrows(() => cleanProfilePatch({ display_name: "x".repeat(81) }), InvalidInput);
   assertThrows(() => cleanProfilePatch({ streak_days: 99 }), InvalidInput);
+  assertEquals(cleanProfilePatch({ university: "  جامعة   المنصورة الجديدة ", faculty: "" }), {
+    university: "جامعة المنصورة الجديدة",
+    faculty: "",
+  });
+  assertThrows(() => cleanProfilePatch({ university: "x".repeat(121) }), InvalidInput);
+  assertThrows(() => cleanProfilePatch({ faculty: 3 }), InvalidInput);
 });
 
 Deno.test("study session needs a known source and a key", () => {

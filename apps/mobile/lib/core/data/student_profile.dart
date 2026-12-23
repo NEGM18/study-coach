@@ -11,6 +11,8 @@ class StudentProfile {
     required this.hasStudiedToday,
     required this.weeklyMinutes,
     required this.examDates,
+    this.university = '',
+    this.faculty = '',
   });
 
   factory fromJson(Json json) => StudentProfile(
@@ -21,6 +23,8 @@ class StudentProfile {
     hasStudiedToday: json['studied_today'] == true,
     weeklyMinutes: weekFromJson(json['weekly_minutes']),
     examDates: examDatesFromJson(json['exam_dates']),
+    university: (json['university'] as String? ?? '').trim(),
+    faculty: (json['faculty'] as String? ?? '').trim(),
   );
 
   /// Whether [json] is a real `/me` answer and not an empty simulated one.
@@ -37,6 +41,10 @@ class StudentProfile {
 
   /// Final exam day per course id, as a local date with no time.
   final Map<int, DateTime> examDates;
+
+  /// Free text; empty until the student fills it in (migration 0024).
+  final String university;
+  final String faculty;
 }
 
 /// The streak part of a `/study-sessions` answer.

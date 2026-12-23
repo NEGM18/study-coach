@@ -105,6 +105,12 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
                         icon: sourceIcon(value.sourceType),
                       ),
                       LectureStatusPill(status: value.status),
+                      if (value.isSharedByClassmate)
+                        StatusPill(
+                          label: l10n.sharedWithClass,
+                          color: AppColors.info,
+                          icon: Icons.groups_rounded,
+                        ),
                     ],
                   ),
                 ),

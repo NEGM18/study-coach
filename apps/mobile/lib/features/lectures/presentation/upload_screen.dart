@@ -14,6 +14,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/lectures/domain/upload_outcome.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -86,6 +87,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   _Stage _stage = _Stage.form;
   double _progress = 0;
   int? _lectureId;
+  UploadOutcome _outcome = UploadOutcome.newLecture;
   Timer? _ticker;
   final AudioRecorder _recorder = AudioRecorder();
   bool _isRecording = false;
@@ -224,6 +226,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           _progress = 1;
           _stage = _Stage.done;
           _lectureId = (result['lecture_id'] as num?)?.toInt();
+          _outcome = UploadOutcome.fromResponse(result);
         });
       }
     } on Exception {
@@ -484,9 +487,21 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
       padding: const EdgeInsetsDirectional.all(20),
       children: <Widget>[
         EmptyState(
-          icon: Icons.check_rounded,
-          title: l10n.uploadDoneTitle,
-          body: l10n.uploadDoneBody,
+          icon: _outcome.isFromClassmate
+              ? Icons.groups_rounded
+              : Icons.check_rounded,
+          title: switch (_outcome) {
+            UploadOutcome.newLecture => l10n.uploadDoneTitle,
+            UploadOutcome.sharedReady => l10n.uploadSharedReadyTitle,
+            UploadOutcome.sharedProcessing => l10n.uploadSharedProcessingTitle,
+            UploadOutcome.ownAgain => l10n.uploadOwnAgainTitle,
+          },
+          body: switch (_outcome) {
+            UploadOutcome.newLecture => l10n.uploadDoneBody,
+            UploadOutcome.sharedReady => l10n.uploadSharedReadyBody,
+            UploadOutcome.sharedProcessing => l10n.uploadSharedProcessingBody,
+            UploadOutcome.ownAgain => l10n.uploadOwnAgainBody,
+          },
         ),
         if (lectureId != null) _UploadedLectureTile(lectureId: lectureId),
         const SizedBox(height: 24),
@@ -497,6 +512,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           kind: AppButtonKind.ghost,
           onPressed: () => setState(() {
             _stage = _Stage.form;
+            _outcome = UploadOutcome.newLecture;
             _file = null;
             _title.clear();
           }),

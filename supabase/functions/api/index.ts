@@ -1280,6 +1280,56 @@ function clampTime(seconds: number | null, duration: number | null): number | nu
   return duration ? Math.min(seconds, Math.max(0, duration - 1)) : seconds;
 }
 
+// ------------------------------------------------------------------ voice
+
+// A spoken question for the coach: a short clip, transcribed with the same
+// Gemini path and rules as lecture audio (transcribeWindow), then the app
+// sends the text to POST /chat like a typed message.
+const VOICE_MAX_BYTES = 5_000_000;
+const VOICE_MAX_S = 120;
+const VOICE_TYPES = new Set([
+  "audio/aac", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/webm", "audio/ogg",
+]);
+const VOICE_SCHEMA = {
+  type: "OBJECT",
+  properties: { text: { type: "STRING" }, lang: { type: "STRING" } },
+  required: ["text", "lang"],
+};
+
+async function transcribeQuestion(req: Request, uid: string, url: URL): Promise<Json> {
+  const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
+  await requireMember(uid, courseId);
+  const media = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!VOICE_TYPES.has(media)) throw new HttpError(415, "Unsupported audio type");
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (!bytes.length) throw new HttpError(422, "Audio is required");
+  if (bytes.length > VOICE_MAX_BYTES) throw new HttpError(413, "Voice question is too long");
+  const seconds = audioDuration(bytes);
+  if (seconds !== null && seconds > VOICE_MAX_S + 5) throw new HttpError(413, "Voice question is too long");
+  const course = (must(await db.from("courses").select("name").eq("course_id", courseId).limit(1)) as Json[])[0] ?? {};
+  const topics = await courseTopics(courseId);
+  let out: Json;
+  try {
+    out = await gemini([await geminiFilePart(media, bytes, false), {
+      text: [
+        `This is a university student asking their study coach a question out loud, about the course "${course.name ?? ""}".`,
+        "The student often speaks Egyptian Arabic mixed with English terms.",
+        "Transcribe the whole recording.",
+        "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
+        "Do not answer the question and do not add words that were not said.",
+        topics.length ? `Course terms that may come up: ${topics.map((t) => t.name).join(", ")}.` : "",
+        "lang is 'ar', 'en' or 'mixed'. If there is no speech, text is an empty string. Return JSON only.",
+      ].filter(Boolean).join("\n"),
+    }], VOICE_SCHEMA, 0, transcriptLimits(seconds ?? VOICE_MAX_S));
+  } catch (error) {
+    console.error("voice transcription failed", error);
+    throw new HttpError(503, "Could not transcribe the question");
+  }
+  const text = String(out.text ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+  const lang = ["ar", "en", "mixed"].includes(String(out.lang)) ? String(out.lang) : "mixed";
+  return { text, lang, duration_s: seconds };
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -1360,6 +1410,7 @@ async function route(req: Request): Promise<Response> {
     return json(rows);
   }
   if (path === "/chat" && method === "POST") return json(await chat(uid, await req.json()));
+  if (path === "/chat/transcribe" && method === "POST") return json(await transcribeQuestion(req, uid, url));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
   if (path === "/mastery" && method === "GET") {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");

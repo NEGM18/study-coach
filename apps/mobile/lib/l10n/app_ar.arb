@@ -991,5 +991,29 @@
         "type": "int"
       }
     }
-  }
+  },
+  "quizOnLabel": "الاختبار على",
+  "quizScopeTopic": "موضوع",
+  "quizScopeLecture": "محاضرة",
+  "quizScopeCourse": "المادة كلها",
+  "courseQuizHint": "أسئلة من كل المواضيع، نبدأ بالأضعف.",
+  "noFinishedLectures": "مفيش محاضرات جاهزة لسه.",
+  "courseQuizOf": "اختبار المادة: {name}",
+  "@courseQuizOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "quizShortNote": "فيه {n} أسئلة بس لحد دلوقتي على ده",
+  "@quizShortNote": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "quizEmptyTitle": "مفيش أسئلة هنا لسه",
+  "quizEmptyBody": "ارفع محاضرة عن الموضوع ده وهكتب منها أسئلة."
 }

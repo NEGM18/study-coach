@@ -34,9 +34,7 @@ class UnfinishedQuizzes extends ConsumerWidget {
                     size: 34,
                   ),
                   title: Text(
-                    progress.lectureTitle.isEmpty
-                        ? l10n.quiz
-                        : progress.lectureTitle,
+                    progress.title.isEmpty ? l10n.quiz : progress.title,
                     style: textTheme.labelLarge,
                   ),
                   subtitle: Text(

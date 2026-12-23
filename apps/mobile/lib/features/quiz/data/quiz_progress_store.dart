@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_coach/features/quiz/domain/quiz_progress.dart';
 
-/// Keeps unfinished quizzes on the phone, one per lecture, so they survive
+/// Keeps unfinished quizzes on the phone, one per quiz route, so they survive
 /// leaving the screen and restarting the app.
 class QuizProgressStore {
   const new();
@@ -14,13 +14,14 @@ class QuizProgressStore {
   /// Unfinished quizzes kept longer than this are dropped.
   static const Duration keepFor = Duration(days: 14);
 
-  static String _key(int lectureId) => '$_prefix$lectureId';
+  static String _key(String route) => '$_prefix$route';
 
-  Future<QuizProgress?> load(int lectureId, {DateTime? now}) async {
+  /// The unfinished quiz opened by [route], if any.
+  Future<QuizProgress?> load(String route, {DateTime? now}) async {
     final prefs = await SharedPreferences.getInstance();
-    final progress = _decode(prefs.getString(_key(lectureId)));
+    final progress = _decode(prefs.getString(_key(route)));
     if (progress == null || _isStale(progress, now ?? DateTime.now())) {
-      await prefs.remove(_key(lectureId));
+      await prefs.remove(_key(route));
       return null;
     }
     return progress;
@@ -28,15 +29,12 @@ class QuizProgressStore {
 
   Future<void> save(QuizProgress progress) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _key(progress.lectureId),
-      jsonEncode(progress.toJson()),
-    );
+    await prefs.setString(_key(progress.route), jsonEncode(progress.toJson()));
   }
 
-  Future<void> clear(int lectureId) async {
+  Future<void> clear(String route) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key(lectureId));
+    await prefs.remove(_key(route));
   }
 
   /// Every unfinished quiz, newest first.

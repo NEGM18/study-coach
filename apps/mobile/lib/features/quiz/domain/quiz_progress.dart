@@ -1,3 +1,5 @@
+import 'package:study_coach/core/data/study_models.dart';
+
 /// An unfinished quiz kept on the phone, so "Save and exit" can resume from
 /// the same question (App screens quiz/Lost exit sheet).
 ///
@@ -6,15 +8,13 @@
 /// next question, the timer and the results screen pick up where they left.
 class QuizProgress {
   const new({
-    required this.lectureId,
+    required this.route,
+    required this.questions,
     required this.nextIndex,
     required this.answers,
     required this.elapsed,
     required this.savedAt,
-    this.courseId,
-    this.maxQuestions,
-    this.lectureTitle = '',
-    this.questionCount = 0,
+    this.title = '',
   });
 
   /// Null when the stored value is broken or from an unknown version.
@@ -22,16 +22,23 @@ class QuizProgress {
     if (json is! Map<String, Object?>) {
       return null;
     }
-    final lectureId = json['lecture_id'];
+    final route = json['route'];
     final nextIndex = json['next_index'];
+    final rawQuestions = json['questions'];
     final rawAnswers = json['answers'];
     final savedAt = DateTime.tryParse('${json['saved_at']}');
-    if (lectureId is! int ||
+    if (route is! String ||
+        route.isEmpty ||
         nextIndex is! int ||
+        rawQuestions is! List<Object?> ||
         rawAnswers is! List<Object?> ||
         savedAt == null) {
       return null;
     }
+    final questions = <QuizQuestion>[
+      for (final row in rawQuestions)
+        if (row is Map<String, Object?>) QuizQuestion.fromJson(row),
+    ];
     final answers = <SavedAnswer>[];
     for (final row in rawAnswers) {
       final answer = SavedAnswer.fromJson(row);
@@ -40,28 +47,25 @@ class QuizProgress {
       }
       answers.add(answer);
     }
-    return QuizProgress(
-      lectureId: lectureId,
-      courseId: json['course_id'] as int?,
-      maxQuestions: json['max_questions'] as int?,
-      lectureTitle: json['lecture_title'] as String? ?? '',
-      questionCount: json['question_count'] as int? ?? 0,
+    final progress = QuizProgress(
+      route: route,
+      title: json['title'] as String? ?? '',
+      questions: questions,
       nextIndex: nextIndex,
       answers: answers,
       elapsed: Duration(milliseconds: json['elapsed_ms'] as int? ?? 0),
       savedAt: savedAt,
     );
+    return progress.isConsistent ? progress : null;
   }
 
-  final int lectureId;
-  final int? courseId;
+  /// The app route that opens this quiz again; also its key on the phone.
+  final String route;
+  final String title;
 
-  /// The length cap the quiz was opened with (watch sessions use 3).
-  final int? maxQuestions;
-  final String lectureTitle;
-
-  /// How many questions the quiz had when it was saved.
-  final int questionCount;
+  /// The quiz's own questions, kept so a sampled quiz (by topic or course)
+  /// resumes with the same questions and not a new sample.
+  final List<QuizQuestion> questions;
 
   /// The question to show next (0-based); equals the answers so far.
   final int nextIndex;
@@ -69,26 +73,18 @@ class QuizProgress {
   final Duration elapsed;
   final DateTime savedAt;
 
-  /// Where the quiz screen opens to continue this quiz.
-  String get route {
-    final query = <String>[
-      if (courseId != null) 'course=$courseId',
-      if (maxQuestions != null) 'max=$maxQuestions',
-    ];
-    return query.isEmpty
-        ? '/quiz/$lectureId'
-        : '/quiz/$lectureId?${query.join('&')}';
-  }
+  int get questionCount => questions.length;
 
-  /// Whether this progress still fits the questions the screen loaded: same
-  /// questions in the same places, and at least one left to answer. A lecture
-  /// processed again gets new questions, so old progress no longer fits.
-  bool fits(List<int> questionIds) {
-    if (nextIndex != answers.length || nextIndex >= questionIds.length) {
+  List<int> get questionIds => <int>[for (final q in questions) q.id];
+
+  /// The answers belong to the first questions, in order, and at least one
+  /// question is left to answer.
+  bool get isConsistent {
+    if (nextIndex != answers.length || nextIndex >= questions.length) {
       return false;
     }
     for (final (index, answer) in answers.indexed) {
-      if (questionIds[index] != answer.questionId) {
+      if (questions[index].id != answer.questionId) {
         return false;
       }
     }
@@ -96,17 +92,25 @@ class QuizProgress {
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'lecture_id': lectureId,
-    'course_id': courseId,
-    'max_questions': maxQuestions,
-    'lecture_title': lectureTitle,
-    'question_count': questionCount,
+    'route': route,
+    'title': title,
+    'questions': <Object?>[for (final q in questions) quizQuestionToJson(q)],
     'next_index': nextIndex,
     'answers': <Object?>[for (final answer in answers) answer.toJson()],
     'elapsed_ms': elapsed.inMilliseconds,
     'saved_at': savedAt.toUtc().toIso8601String(),
   };
 }
+
+/// A question as `QuizQuestion.fromJson` reads it back (no answer key).
+Map<String, Object?> quizQuestionToJson(QuizQuestion question) =>
+    <String, Object?>{
+      'question_id': question.id,
+      'topic_id': question.topicId,
+      'stem': question.stem,
+      'choices': question.choices,
+      'answer_agreement': question.answerAgreement,
+    };
 
 /// One graded answer of an unfinished quiz.
 class SavedAnswer {

@@ -1,4 +1,4 @@
-"""Shared processing for a class (migration 0013): the worker saves each lecture's file hash so a classmate's
+"""Shared processing for a class (migration 0014): the worker saves each lecture's file hash so a classmate's
 later upload of the same file shares that lecture instead of being processed again."""
 
 import hashlib
@@ -33,7 +33,7 @@ def test_a_lecture_that_has_a_hash_keeps_it() -> None:
 def test_a_failed_hash_save_never_fails_the_lecture() -> None:
     class NoHashDB(FakeDB):
         def set_lecture_hash(self, lecture_id: int, content_sha256: str) -> None:
-            raise BackendError("migration 0013 not applied")
+            raise BackendError("migration 0014 not applied")
 
     db = NoHashDB([{"job_id": 1, "job_type": "lecture_slides", "lecture_id": 10, "tries": 1}])
 

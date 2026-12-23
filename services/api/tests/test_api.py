@@ -35,7 +35,7 @@ class SupabaseStub:
         self.race_lecture: dict | None = (
             None  # api_enqueue_lecture_shared's answer when a classmate won a race
         )
-        self.has_sharing = True  # False: migration 0013 is not applied
+        self.has_sharing = True  # False: migration 0014 is not applied
         self.init_plan_status = 200
         self.course_topics: list[dict[str, object]] = [
             {"topic_id": 1, "course_id": 1, "name": "Basics", "description": ""}

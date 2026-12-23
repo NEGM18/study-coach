@@ -30,12 +30,12 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f db/seed/course_topics_seed.sql
 
 Afterwards, check Dashboard -> Advisors -> Security shows no warnings.
 
-## Shared processing for a class (0013)
+## Shared processing for a class (0014)
 
 A lecture file uploaded again in the same course (same bytes, SHA-256 in `lectures.content_sha256`) is not
 stored or processed again: the API returns the class's lecture (`is_shared` in `POST /lectures`), and
 `lecture_uploads` records every student who uploaded it (`is_first` marks the upload that was processed).
-Quiz attempts, mastery and study plans stay per student. After applying 0013, hash the lectures that were
+Quiz attempts, mastery and study plans stay per student. After applying 0014, hash the lectures that were
 already done, so their files are shared too (worker env vars):
 
 ```bash

@@ -137,7 +137,7 @@ def process_lecture(job: dict, db: Database, settings: dict, progress: Progress 
 
 
 def remember_hash(lecture: dict, data: bytes, db: Database) -> None:
-    """Save the file's SHA-256 on a lecture stored without one (before migration 0013, or by an older API),
+    """Save the file's SHA-256 on a lecture stored without one (before migration 0014, or by an older API),
     so a classmate's later upload of the same file shares this lecture instead of processing it again."""
     if lecture.get("content_sha256"):
         return

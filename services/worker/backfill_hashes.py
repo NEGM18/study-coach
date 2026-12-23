@@ -1,8 +1,8 @@
-"""Save the file hash of finished lectures stored before shared processing existed (migration 0013).
+"""Save the file hash of finished lectures stored before shared processing existed (migration 0014).
 
 New uploads get their hash from the API, and the worker fills in a missing one whenever it processes a
 lecture. Lectures that were already done never pass through the worker again, so a classmate's upload of
-the same file would be processed a second time. Run this once after applying migration 0013:
+the same file would be processed a second time. Run this once after applying migration 0014:
 
     python -m services.worker.backfill_hashes --limit 500
 

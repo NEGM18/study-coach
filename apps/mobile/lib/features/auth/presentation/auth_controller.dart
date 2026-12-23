@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/data/course_membership.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/features/auth/data/auth_repository.dart';
 import 'package:study_coach/features/auth/domain/auth_models.dart';
@@ -25,6 +26,7 @@ class AuthController {
     }
     _apply(user);
     unawaited(_ref.read(courseMembershipProvider).loadFromServer());
+    unawaited(_ref.read(profileSyncProvider).loadFromServer());
     return true;
   }
 
@@ -42,6 +44,8 @@ class AuthController {
       final user = _repository.currentUser;
       if (outcome == AuthOutcome.signedIn && user != null) {
         _apply(user, fallbackName: name);
+        // Saves the sign-up name as the profile name.
+        await _ref.read(profileSyncProvider).loadFromServer();
       }
       return outcome;
     });
@@ -54,6 +58,7 @@ class AuthController {
     return _withDemoFallback(email: email, () async {
       _apply(await _repository.signIn(email: email, password: password));
       await _ref.read(courseMembershipProvider).loadFromServer();
+      await _ref.read(profileSyncProvider).loadFromServer();
       return AuthOutcome.signedIn;
     });
   }

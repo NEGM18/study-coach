@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
@@ -218,17 +219,21 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     if (_index + 1 >= questions.length) {
       _tick?.cancel();
       _clock.stop();
-      ref
-          .read(sessionProvider.notifier)
-          .addQuiz(
-            QuizRecord(
-              courseId: _courseId(lecture),
-              title: lecture?.title ?? '',
-              correct: _answers.where((a) => a.result.isCorrect).length,
-              total: _answers.length,
-              finishedAt: DateTime.now(),
+      unawaited(
+        ref
+            .read(profileSyncProvider)
+            .finishQuiz(
+              QuizRecord(
+                courseId: _courseId(lecture),
+                title: lecture?.title ?? '',
+                correct: _answers.where((a) => a.result.isCorrect).length,
+                total: _answers.length,
+                finishedAt: DateTime.now(),
+              ),
+              elapsed: _clock.elapsed,
+              lectureId: lecture?.id,
             ),
-          );
+      );
     }
     setState(() {
       _index++;

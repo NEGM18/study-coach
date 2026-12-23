@@ -343,5 +343,9 @@
         "type": "String"
       }
     }
-  }
+  },
+  "editName": "Edit name",
+  "yourName": "Your name",
+  "removeDate": "Remove date",
+  "saveFailed": "Couldn't save. Check your connection and try again."
 }

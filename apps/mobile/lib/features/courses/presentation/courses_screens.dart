@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -591,13 +592,32 @@ class _ExamTab extends ConsumerWidget {
                     firstDate: now,
                     lastDate: now.add(const Duration(days: 365)),
                   );
-                  if (picked != null) {
-                    ref
-                        .read(sessionProvider.notifier)
-                        .setExamDate(courseId, picked);
+                  if (picked == null) {
+                    return;
+                  }
+                  final isSaved = await ref
+                      .read(profileSyncProvider)
+                      .setExamDate(courseId, picked);
+                  if (!isSaved && context.mounted) {
+                    showAppSnack(context, l10n.saveFailed);
                   }
                 },
               ),
+              if (date != null)
+                AppButton(
+                  label: l10n.removeDate,
+                  kind: AppButtonKind.text,
+                  isSmall: true,
+                  icon: Icons.event_busy_rounded,
+                  onPressed: () async {
+                    final isSaved = await ref
+                        .read(profileSyncProvider)
+                        .clearExamDate(courseId);
+                    if (!isSaved && context.mounted) {
+                      showAppSnack(context, l10n.saveFailed);
+                    }
+                  },
+                ),
             ],
           ),
         ),

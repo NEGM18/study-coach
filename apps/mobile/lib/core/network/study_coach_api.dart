@@ -523,6 +523,44 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{},
   );
 
+  /// Saves a finished quiz once per [sourceKey]; returns the history totals.
+  Future<Json> addQuizResult({
+    required int courseId,
+    required String title,
+    required int questionCount,
+    required int correctCount,
+    required String sourceKey,
+    int? lectureId,
+    int? elapsedSeconds,
+  }) => fallback.run(
+    operation: 'POST /quiz-results',
+    isLiveOnly: true,
+    live: () => _post(
+      '/quiz-results',
+      data: <String, Object?>{
+        'course_id': courseId,
+        'lecture_id': ?lectureId,
+        'title': title,
+        'question_count': questionCount,
+        'correct_count': correctCount,
+        'elapsed_s': ?elapsedSeconds,
+        'source_key': sourceKey,
+      },
+    ),
+    simulated: () => <String, Object?>{},
+  );
+
+  /// The summary over every finished quiz and the newest [limit] quizzes.
+  Future<Json> getQuizResults({int? courseId, int limit = 50}) => fallback.run(
+    operation: 'GET /quiz-results',
+    isLiveOnly: true,
+    live: () => _getMap(
+      '/quiz-results',
+      query: <String, dynamic>{'course_id': ?courseId, 'limit': limit},
+    ),
+    simulated: () => <String, Object?>{},
+  );
+
   /// Takes back today's session with this key, such as an unchecked task.
   Future<Json> removeStudySession({
     required String source,

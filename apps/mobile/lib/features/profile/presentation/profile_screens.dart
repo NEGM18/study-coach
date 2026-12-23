@@ -124,7 +124,7 @@ class ProfileScreen extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _Stat(
-                        value: '${session.quizHistory.length}',
+                        value: '${session.quizCount}',
                         label: l10n.quizzesTaken,
                       ),
                     ),

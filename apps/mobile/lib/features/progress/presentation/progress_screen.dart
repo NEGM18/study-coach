@@ -173,7 +173,7 @@ class _CourseProgress extends ConsumerWidget {
             Expanded(
               child: _StatTile(
                 icon: Icons.checklist_rounded,
-                value: '${session.quizHistory.length}',
+                value: '${session.quizCount}',
                 label: l10n.quizzesTaken,
               ),
             ),

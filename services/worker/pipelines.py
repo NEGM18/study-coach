@@ -242,6 +242,7 @@ def draft_questions(
                 "answer_agreement": agreement,
                 "course_id": chunk.course_id,
                 "lecture_id": lecture_id,
+                "chunk_id": chunk.chunk_id,
             }
         )
     db.insert_questions(rows)

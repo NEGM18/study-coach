@@ -423,7 +423,7 @@ class _TopicsTab extends ConsumerWidget {
                     ),
                     mastery: row.mastery,
                     onTap: () => context.push(
-                      '/quiz/start?course=$courseId&topic=${row.topic.id}',
+                      '/courses/$courseId/topics/${row.topic.id}',
                     ),
                   ),
               ],
@@ -496,7 +496,7 @@ class QuizzesScreen extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(
-                              '${session.quizHistory.length}',
+                              '${session.quizCount}',
                               style: textTheme.headlineMedium,
                             ),
                             Text(l10n.quizzesTaken, style: textTheme.bodySmall),

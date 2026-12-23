@@ -81,6 +81,54 @@ class _FakeApi extends Fake implements StudyCoachApi {
     return stats;
   }
 
+  Json quizHistory = <String, Object?>{
+    'quiz_count': 14,
+    'question_count': 100,
+    'correct_count': 71,
+    'accuracy': 0.71,
+    'items': <Object?>[
+      <String, Object?>{
+        'result_id': 9,
+        'course_id': 2,
+        'lecture_id': 6,
+        'title': 'Lecture 6',
+        'question_count': 5,
+        'correct_count': 4,
+        'finished_at': '2026-12-22T10:00:00Z',
+      },
+      'broken row',
+    ],
+  };
+
+  @override
+  Future<Json> addQuizResult({
+    required int courseId,
+    required String title,
+    required int questionCount,
+    required int correctCount,
+    required String sourceKey,
+    int? lectureId,
+    int? elapsedSeconds,
+  }) async {
+    calls.add(
+      'POST /quiz-results $courseId $lectureId $correctCount/$questionCount '
+      '$elapsedSeconds $sourceKey',
+    );
+    _maybeFail();
+    return <String, Object?>{
+      'quiz_count': 15,
+      'question_count': 105,
+      'correct_count': 75,
+    };
+  }
+
+  @override
+  Future<Json> getQuizResults({int? courseId, int limit = 50}) async {
+    calls.add('GET /quiz-results');
+    _maybeFail();
+    return quizHistory;
+  }
+
   @override
   Future<Json> removeStudySession({
     required String source,
@@ -303,9 +351,48 @@ void main() {
         );
 
     expect(container.read(sessionProvider).quizHistory.single, record);
-    expect(api.calls.single, 'POST /study-sessions quiz lecture-29-1000 2 7');
+    expect(api.calls, <String>[
+      'POST /study-sessions quiz lecture-29-1000 2 7',
+      'POST /quiz-results 2 29 4/5 365 lecture-29-1000',
+    ]);
     expect(container.read(sessionProvider).streakDays, 4);
+    expect(container.read(sessionProvider).quizCount, 15);
+    expect(container.read(sessionProvider).quizAccuracy, 75 / 105);
   });
+
+  test('loads the quiz history and its totals from the server', () async {
+    final api = _FakeApi();
+    final container = _container(api);
+    await container.read(profileSyncProvider).loadQuizHistory();
+    final session = container.read(sessionProvider);
+    expect(api.calls, <String>['GET /quiz-results']);
+    expect(session.quizCount, 14);
+    expect(session.quizAccuracy, closeTo(0.71, 1e-9));
+    expect(session.quizHistory.single.title, 'Lecture 6');
+    expect(session.quizHistory.single.correct, 4);
+  });
+
+  test(
+    'a finished quiz still counts locally when the history save fails',
+    () async {
+      final api = _FakeApi()..failure = _serverError;
+      final container = _container(api);
+      final record = QuizRecord(
+        courseId: 2,
+        title: 'Lecture 5',
+        correct: 2,
+        total: 4,
+        finishedAt: DateTime.fromMillisecondsSinceEpoch(2000),
+      );
+      await container
+          .read(profileSyncProvider)
+          .finishQuiz(record, elapsed: const Duration(minutes: 2));
+      final session = container.read(sessionProvider);
+      expect(session.quizHistory.single, record);
+      expect(session.quizCount, 1);
+      expect(session.quizAccuracy, 0.5);
+    },
+  );
 
   test('a local sign-in keeps everything on the phone', () async {
     final api = _FakeApi();

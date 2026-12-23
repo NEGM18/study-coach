@@ -91,7 +91,7 @@ this removed all 6 runaway transcripts of the first test run and lowered test CE
 
 | Box | Status |
 | --- | --- |
-| Beats its stub on the test set | **Open**: the Gemini stub is scored only with `GEMINI_API_KEY` (300 random test clips). Beats zero-shot Whisper-small: yes. |
+| Beats its stub on the test set | **Open, not scored yet**: needs `GEMINI_API_KEY`. One command scores it on 300 random test clips without the training cache: `python -m ml.speech.scripts.score_gemini_fallback --config ml/speech/configs/score_gemini.yaml` (writes `ml/speech/gemini_vs_v1.md` with the verdict). Beats zero-shot Whisper-small: yes. |
 | Weights in DVC with a model card | Yes: `ml/data/models/speech_model_v1.dvc` (0.9 GB) and this card |
 | Same contract tests as the stub | Yes: `transcribe_v1` returns the same `Segment` rows from the same VAD clips |
 | Speed: at most half the audio's length | Yes on this CPU (0.436); re-measure on the staging worker |

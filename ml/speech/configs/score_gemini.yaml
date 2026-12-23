@@ -1,0 +1,13 @@
+# Model B release gate: is speech_model_v1 better than the Gemini fallback (SPEECH_MODEL_VERSION=stub)?
+# Scores both on the same seeded subset of the ArzEn test split. Needs GEMINI_API_KEY, the test clips
+# (dvc pull ml/data/processed/speech.dvc) and either evaluate.py's saved predictions or the v1 model
+# (dvc pull ml/data/models/speech_model_v1.dvc). Run:
+#   python -m ml.speech.scripts.score_gemini_fallback --config ml/speech/configs/score_gemini.yaml
+seed: 42
+subset: 300  # random test clips (each is one Gemini call); same seed and size as evaluate.yaml
+test_manifest: ml/data/processed/speech/speech_test_v1.jsonl
+v1_predictions: ml/data/interim/speech/eval_predictions_v1.jsonl  # from evaluate.py; decoded here if missing
+v1_settings: ml/speech/configs/predict_v1.yaml
+gemini_cache: ml/data/interim/speech/gemini_predictions_v1.jsonl  # a rerun skips clips already transcribed
+error_examples: 10
+output_md: ml/speech/gemini_vs_v1.md

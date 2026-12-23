@@ -39,7 +39,12 @@ const List<Json> _madeCards = <Json>[
 /// The real API, answered in memory: a finished lecture with no cards until
 /// `POST /lectures/7/flashcards` writes them.
 class _Backend implements HttpClientAdapter {
-  new({this.status = 'done', this.made = _madeCards, this.isOverLimit = false});
+  new({
+    this.status = 'done',
+    this.made = _madeCards,
+    this.isOverLimit = false,
+    this.cards = const <Json>[],
+  });
 
   final String status;
   final List<Json> made;
@@ -47,7 +52,10 @@ class _Backend implements HttpClientAdapter {
   /// `POST /flashcards` answers 429: this month's generations are used up.
   final bool isOverLimit;
   final List<String> calls = <String>[];
-  List<Json> _cards = <Json>[];
+
+  /// The `is_known` of each saved pick, in order.
+  final List<bool> picks = <bool>[];
+  List<Json> cards;
 
   @override
   Future<ResponseBody> fetch(
@@ -68,7 +76,20 @@ class _Backend implements HttpClientAdapter {
         'created_at': '2026-12-20T10:00:00Z',
       };
     } else if (call.startsWith('GET') && call.endsWith('/flashcards')) {
-      body = _cards;
+      body = cards;
+    } else if (call.startsWith('POST') && call.endsWith('/reviews')) {
+      final pick = options.data as Map<String, Object?>;
+      picks.add(pick['is_known']! as bool);
+      body = <String, Object?>{
+        'card_id': 0,
+        'review': <String, Object?>{
+          'box': pick['is_known'] == true ? 2 : 1,
+          'is_known': pick['is_known'],
+          'due_on': '2026-12-24',
+          'review_count': 1,
+        },
+        'is_due': false,
+      };
     } else if (call.startsWith('POST') &&
         call.endsWith('/flashcards') &&
         isOverLimit) {
@@ -87,7 +108,7 @@ class _Backend implements HttpClientAdapter {
         },
       );
     } else if (call.startsWith('POST') && call.endsWith('/flashcards')) {
-      _cards = made;
+      cards = made;
       body = made;
     } else {
       return ResponseBody.fromString('{"detail":"Not found"}', 404);
@@ -203,5 +224,43 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('each pick is saved, and the deck opens on cards due today', (
+    tester,
+  ) async {
+    final backend = _Backend(
+      cards: <Json>[
+        {..._madeCards.first, 'review': null, 'is_due': false},
+        {
+          ..._madeCards.last,
+          'review': <String, Object?>{
+            'box': 1,
+            'is_known': false,
+            'due_on': '2026-12-23',
+            'review_count': 1,
+          },
+          'is_due': true,
+        },
+      ],
+    );
+    await tester.pumpWidget(_app(backend));
+    await tester.pumpAndSettle();
+
+    // The card marked "review again" yesterday comes first.
+    expect(find.text('Where do smaller keys go?'), findsOneWidget);
+    expect(find.text('1 due today'), findsOneWidget);
+
+    await tester.tap(find.text('I know it'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review again'));
+    await tester.pumpAndSettle();
+
+    expect(backend.calls.where((c) => c.endsWith('/reviews')), <String>[
+      'POST /api/v1/flashcards/32/reviews',
+      'POST /api/v1/flashcards/31/reviews',
+    ]);
+    expect(backend.picks, <bool>[true, false]);
+    expect(find.text("We'll review them tomorrow"), findsOneWidget);
   });
 }

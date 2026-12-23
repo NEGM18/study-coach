@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
+import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -671,7 +672,13 @@ class _ExamTab extends ConsumerWidget {
         AppButton(
           label: l10n.fullCourseQuiz,
           icon: Icons.play_arrow_rounded,
-          onPressed: () => context.push('/quiz/start?course=$courseId'),
+          onPressed: () => context.push(
+            QuizRequest(
+              scope: QuizScope.course,
+              courseId: courseId,
+              count: courseQuizCount,
+            ).location,
+          ),
         ),
       ],
     );

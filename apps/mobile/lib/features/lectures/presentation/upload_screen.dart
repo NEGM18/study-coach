@@ -7,18 +7,19 @@ import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
-import 'package:study_coach/core/network/api_exception.dart';
-import 'package:study_coach/core/network/study_coach_api.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/core/widgets/usage_limit_notice.dart';
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
+import 'package:study_coach/features/lectures/data/slide_photos_pdf.dart';
 import 'package:study_coach/features/lectures/domain/lecture_recording.dart';
 import 'package:study_coach/features/lectures/domain/upload_outcome.dart';
+import 'package:study_coach/features/lectures/domain/upload_task.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/recording_controller.dart';
+import 'package:study_coach/features/lectures/presentation/upload_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// A file the student picked or recorded.
@@ -81,7 +82,10 @@ String _sizeLabel(int bytes) => bytes >= 1000 * 1000
     ? '${(bytes / 1000000).toStringAsFixed(1)} MB'
     : '${(bytes / 1000).ceil()} KB';
 
-enum _Stage { form, uploading, done, failed, limited }
+SourceType _sourceType(String name) => SourceType.values.firstWhere(
+  (type) => type.name == name,
+  orElse: () => SourceType.pdf,
+);
 
 class UploadScreen extends ConsumerStatefulWidget {
   const new({this.initialCourseId, this.recordingPath, super.key});
@@ -100,12 +104,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   SourceType _type = SourceType.pdf;
   _PickedFile? _file;
   int? _courseId;
-  _Stage _stage = _Stage.form;
-  double _progress = 0;
-  int? _lectureId;
-  UsageLimit? _limit;
-  UploadOutcome _outcome = UploadOutcome.newLecture;
-  Timer? _ticker;
+  bool _isBuildingPhotos = false;
 
   @override
   void initState() {
@@ -121,7 +120,6 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   @override
   void dispose() {
     _title.dispose();
-    _ticker?.cancel();
     super.dispose();
   }
 
@@ -162,6 +160,57 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         _title.text = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
       }
     });
+  }
+
+  /// Picks photos of slides, in slide order, and turns them into one PDF
+  /// (one photo per page) that uploads as a slides lecture.
+  Future<void> _pickPhotos() async {
+    final l10n = AppLocalizations.of(context);
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    if (picked.isEmpty || !mounted) {
+      return;
+    }
+    if (picked.length > maxSlidePhotos) {
+      showAppSnack(context, l10n.slidePhotosTooMany(maxSlidePhotos));
+      return;
+    }
+    setState(() => _isBuildingPhotos = true);
+    final images = <PdfImage>[];
+    for (final photo in picked) {
+      final image = await slidePhotoImage(await photo.readAsBytes());
+      if (image != null) images.add(image);
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isBuildingPhotos = false);
+    if (images.isEmpty) {
+      showAppSnack(context, l10n.slidePhotosUnreadable);
+      return;
+    }
+    final pdf = buildImagePdf(images);
+    if (pdf.length > _maxUploadBytes) {
+      showAppSnack(context, l10n.maxSize(50));
+      return;
+    }
+    setState(() {
+      _type = SourceType.slides;
+      _file = _PickedFile(
+        l10n.slidePhotosName(images.length),
+        _sizeLabel(pdf.length),
+        'application/pdf',
+        pdf,
+      );
+      if (_title.text.trim().isEmpty) {
+        _title.text = l10n.slidePhotosTitle;
+      }
+    });
+    if (images.length < picked.length) {
+      showAppSnack(
+        context,
+        l10n.slidePhotosSkipped(picked.length - images.length),
+      );
+    }
   }
 
   /// Picks a lecture recorded on the record screen.
@@ -210,57 +259,24 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     unawaited(context.push('/record?course=$courseId'));
   }
 
+  /// Hands the file to the app-wide upload, which keeps going when the
+  /// student leaves this screen.
   Future<void> _upload(int courseId) async {
     final file = _file;
     if (file == null) {
       return;
     }
-    setState(() {
-      _stage = _Stage.uploading;
-      _progress = 0;
-    });
-    _ticker = Timer.periodic(const Duration(milliseconds: 80), (_) {
-      if (mounted && _progress < 0.92) {
-        setState(() => _progress += 0.03);
-      }
-    });
-    try {
-      final result = await ref
-          .read(studyCoachApiProvider)
-          .uploadLecture(
-            courseId: courseId,
-            title: _title.text.trim(),
-            sourceType: _type.name,
-            bytes: file.bytes,
-            contentType: file.contentType,
-          );
-      await Future<void>.delayed(const Duration(milliseconds: 900));
-      ref.invalidate(lecturesProvider(courseId));
-      final recordingPath = file.recordingPath;
-      if (recordingPath != null) {
-        // The server has it now; free the space on the phone.
-        await ref.read(recordingStoreProvider).delete(recordingPath);
-        ref.invalidate(savedRecordingsProvider);
-      }
-      if (mounted) {
-        setState(() {
-          _progress = 1;
-          _stage = _Stage.done;
-          _lectureId = (result['lecture_id'] as num?)?.toInt();
-          _outcome = UploadOutcome.fromResponse(result);
-        });
-      }
-    } on Exception catch (error) {
-      if (mounted) {
-        final limit = UsageLimit.of(error);
-        setState(() {
-          _limit = limit;
-          _stage = limit == null ? _Stage.failed : _Stage.limited;
-        });
-      }
-    } finally {
-      _ticker?.cancel();
-    }
+    await ref
+        .read(uploadControllerProvider.notifier)
+        .start(
+          courseId: courseId,
+          title: _title.text.trim(),
+          sourceType: _type.name,
+          contentType: file.contentType,
+          fileName: file.name,
+          bytes: file.bytes,
+          recordingPath: file.recordingPath,
+        );
   }
 
   @override
@@ -269,25 +285,39 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     final session = ref.watch(sessionProvider);
     final courseId =
         _courseId ?? widget.initialCourseId ?? session.focusCourseId;
+    final task = ref.watch(uploadControllerProvider);
+    final uploads = ref.read(uploadControllerProvider.notifier);
     return AppScaffold(
       body: Column(
         children: <Widget>[
           ScreenHeader(title: l10n.uploadLecture),
           Expanded(
-            child: switch (_stage) {
-              _Stage.form => _buildForm(context, courseId),
-              _Stage.uploading => _buildUploading(context),
-              _Stage.done => _buildDone(context),
-              _Stage.limited => _buildLimited(context),
-              _Stage.failed => EmptyState(
+            child: switch (task?.phase) {
+              null || UploadPhase.cancelled => _buildForm(context, courseId),
+              UploadPhase.sending ||
+              UploadPhase.waitingForNetwork ||
+              UploadPhase.finishing => UploadProgressView(
+                task: task!,
+                onRetry: uploads.retryNow,
+                onBack: () => context.go('/'),
+                onCancel: () async {
+                  await uploads.cancel();
+                  if (context.mounted) {
+                    showAppSnack(context, l10n.uploadCancelled);
+                  }
+                },
+              ),
+              UploadPhase.done => _buildDone(context, task!),
+              UploadPhase.limited => _buildLimited(context, task!),
+              UploadPhase.failed => EmptyState(
                 icon: Icons.cloud_off_rounded,
                 title: l10n.uploadFailedTitle,
-                body: l10n.uploadFailedBody,
+                body: l10n.uploadRefusedBody,
                 action: AppButton(
                   label: l10n.retry,
                   icon: Icons.refresh_rounded,
                   isExpanded: false,
-                  onPressed: () => setState(() => _stage = _Stage.form),
+                  onPressed: uploads.dismiss,
                 ),
               ),
             },
@@ -308,7 +338,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     final canUpload = file != null && _title.text.trim().isNotEmpty;
     final types = <(SourceType, String, String)>[
       (SourceType.audio, l10n.typeAudio, 'mp3 · m4a · mp4'),
-      (SourceType.slides, l10n.typeSlides, 'pptx'),
+      (SourceType.slides, l10n.typeSlides, 'pptx · jpg'),
       (SourceType.pdf, l10n.typePdf, 'pdf'),
     ];
     return ListView(
@@ -384,8 +414,39 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                 ),
               ],
             ),
-          )
-        else
+          ),
+        if (file == null && _type == SourceType.slides) ...<Widget>[
+          const SizedBox(height: 10),
+          GlassCard(
+            onTap: _isBuildingPhotos ? null : _pickPhotos,
+            padding: const EdgeInsetsDirectional.all(18),
+            child: Column(
+              children: <Widget>[
+                if (_isBuildingPhotos)
+                  const SizedBox.square(
+                    dimension: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                else
+                  const Icon(
+                    Icons.photo_library_rounded,
+                    color: AppColors.accent,
+                    size: 28,
+                  ),
+                const SizedBox(height: 8),
+                Text(l10n.slidePhotos, style: textTheme.labelLarge),
+                Text(
+                  l10n.slidePhotosHint(maxSlidePhotos),
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (file != null)
           GlassCard(
             child: Row(
               children: <Widget>[
@@ -456,61 +517,10 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     );
   }
 
-  Widget _buildUploading(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final textTheme = Theme.of(context).textTheme;
-    final file = _file;
-    return ListView(
-      padding: const EdgeInsetsDirectional.all(20),
-      children: <Widget>[
-        GlassCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  IconTile(icon: sourceIcon(_type)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(_title.text, style: textTheme.titleMedium),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: <Widget>[
-                  Text(l10n.uploading, style: textTheme.labelLarge),
-                  const Spacer(),
-                  Text(percent(_progress), style: textTheme.labelLarge),
-                ],
-              ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: _progress,
-                minHeight: 6,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                file?.name ?? '',
-                textDirection: TextDirection.ltr,
-                style: textTheme.bodySmall?.copyWith(
-                  color: AppColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        InfoBanner(text: l10n.uploadBackgroundNote),
-      ],
-    );
-  }
-
   /// A fair-use limit stopped the upload: say which one and when it resets.
-  Widget _buildLimited(BuildContext context) {
+  Widget _buildLimited(BuildContext context, UploadTask task) {
     final l10n = AppLocalizations.of(context);
-    final limit = _limit;
+    final limit = task.limit;
     return ListView(
       padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 24),
       children: <Widget>[
@@ -520,29 +530,30 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           label: l10n.usageLimitBack,
           icon: Icons.arrow_back_rounded,
           isExpanded: false,
-          onPressed: () => setState(() => _stage = _Stage.form),
+          onPressed: ref.read(uploadControllerProvider.notifier).dismiss,
         ),
       ],
     );
   }
 
-  Widget _buildDone(BuildContext context) {
+  Widget _buildDone(BuildContext context, UploadTask task) {
     final l10n = AppLocalizations.of(context);
-    final lectureId = _lectureId;
+    final lectureId = task.lectureId;
+    final outcome = task.outcome ?? UploadOutcome.newLecture;
     return ListView(
       padding: const EdgeInsetsDirectional.all(20),
       children: <Widget>[
         EmptyState(
-          icon: _outcome.isFromClassmate
+          icon: outcome.isFromClassmate
               ? Icons.groups_rounded
               : Icons.check_rounded,
-          title: switch (_outcome) {
+          title: switch (outcome) {
             UploadOutcome.newLecture => l10n.uploadDoneTitle,
             UploadOutcome.sharedReady => l10n.uploadSharedReadyTitle,
             UploadOutcome.sharedProcessing => l10n.uploadSharedProcessingTitle,
             UploadOutcome.ownAgain => l10n.uploadOwnAgainTitle,
           },
-          body: switch (_outcome) {
+          body: switch (outcome) {
             UploadOutcome.newLecture => l10n.uploadDoneBody,
             UploadOutcome.sharedReady => l10n.uploadSharedReadyBody,
             UploadOutcome.sharedProcessing => l10n.uploadSharedProcessingBody,
@@ -551,18 +562,165 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         ),
         if (lectureId != null) _UploadedLectureTile(lectureId: lectureId),
         const SizedBox(height: 24),
-        AppButton(label: l10n.backToChat, onPressed: () => context.go('/')),
+        AppButton(
+          label: l10n.backToChat,
+          onPressed: () {
+            ref.read(uploadControllerProvider.notifier).dismiss();
+            context.go('/');
+          },
+        ),
         const SizedBox(height: 12),
         AppButton(
           label: l10n.uploadAnother,
           kind: AppButtonKind.ghost,
-          onPressed: () => setState(() {
-            _stage = _Stage.form;
-            _outcome = UploadOutcome.newLecture;
-            _file = null;
-            _title.clear();
-          }),
+          onPressed: () {
+            ref.read(uploadControllerProvider.notifier).dismiss();
+            setState(() {
+              _file = null;
+              _title.clear();
+            });
+          },
         ),
+      ],
+    );
+  }
+}
+
+/// Real upload progress from bytes sent, with cancel. Also says when it
+/// waits for a connection and when the server is joining the parts.
+class UploadProgressView extends StatelessWidget {
+  const new({
+    required this.task,
+    required this.onCancel,
+    this.onRetry,
+    this.onBack,
+    super.key,
+  });
+
+  final UploadTask task;
+  final VoidCallback onCancel;
+
+  /// Tries a waiting upload now instead of after its wait.
+  final VoidCallback? onRetry;
+  final VoidCallback? onBack;
+
+  static String _left(AppLocalizations l10n, Duration? left) {
+    if (left == null) {
+      return '';
+    }
+    return left.inSeconds < 60
+        ? ' · ${l10n.uploadSecondsLeft('${left.inSeconds}')}'
+        : ' · ${l10n.uploadMinutesLeft('${(left.inSeconds / 60).ceil()}')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final isWaiting = task.phase == UploadPhase.waitingForNetwork;
+    final status = switch (task.phase) {
+      UploadPhase.waitingForNetwork => l10n.uploadWaitingNetwork,
+      UploadPhase.finishing => l10n.uploadFinishing,
+      _ => l10n.uploading,
+    };
+    return ListView(
+      padding: const EdgeInsetsDirectional.all(20),
+      children: <Widget>[
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  IconTile(
+                    icon: isWaiting
+                        ? Icons.wifi_off_rounded
+                        : sourceIcon(_sourceType(task.sourceType)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(task.title, style: textTheme.titleMedium),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: <Widget>[
+                  Expanded(child: Text(status, style: textTheme.labelLarge)),
+                  const SizedBox(width: 8),
+                  Text(
+                    isWaiting
+                        ? l10n.uploadStoppedAt(percent(task.progress))
+                        : percent(task.progress),
+                    style: textTheme.labelLarge?.copyWith(
+                      color: isWaiting ? AppColors.warning : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(
+                value: task.phase == UploadPhase.finishing
+                    ? null
+                    : task.progress,
+                minHeight: 6,
+                color: isWaiting ? AppColors.textMuted : null,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      task.fileName,
+                      textDirection: TextDirection.ltr,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    l10n.uploadSentOf(
+                          _sizeLabel(task.sentBytes),
+                          _sizeLabel(task.totalBytes),
+                        ) +
+                        _left(l10n, task.timeLeft),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        InfoBanner(text: l10n.uploadKeepsGoing),
+        const SizedBox(height: 16),
+        if (isWaiting && onRetry != null) ...<Widget>[
+          AppButton(
+            label: l10n.retry,
+            icon: Icons.refresh_rounded,
+            onPressed: onRetry,
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (task.phase != UploadPhase.finishing) ...<Widget>[
+          AppButton(
+            label: l10n.uploadCancel,
+            kind: AppButtonKind.danger,
+            icon: Icons.close_rounded,
+            onPressed: onCancel,
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (onBack != null)
+          AppButton(
+            label: l10n.backToChat,
+            kind: AppButtonKind.ghost,
+            onPressed: onBack,
+          ),
       ],
     );
   }

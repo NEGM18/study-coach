@@ -25,7 +25,8 @@ class QuizRecord {
 /// weekly minutes come from the server (`GET /me`, see ProfileSync) and every
 /// change is saved there. The seeded values in [SessionState.initial] are
 /// SIMULATED sample data, shown only before sign-in and in demo mode (see
-/// README, Demo mode). Notification switches are still device-only.
+/// README, Demo mode). Notices and their switches: see
+/// features/notifications and ReminderSettings.
 class SessionState {
   const new({
     required this.isOnboarded,
@@ -39,8 +40,6 @@ class SessionState {
     required this.doneTaskKeys,
     required this.quizHistory,
     required this.weeklyMinutes,
-    required this.unreadNotifications,
-    required this.notificationPrefs,
     this.hasStudiedToday = false,
     this.hasServerAccount = false,
   });
@@ -78,13 +77,6 @@ class SessionState {
         ),
       ],
       weeklyMinutes: const <int>[30, 25, 60, 30, 55, 70, 40],
-      unreadNotifications: 2,
-      notificationPrefs: const <String, bool>{
-        'lectureReady': true,
-        'planUpdated': true,
-        'examSoon': true,
-        'dailyReminder': false,
-      },
     );
   }
 
@@ -107,8 +99,6 @@ class SessionState {
   final Set<String> doneTaskKeys;
   final List<QuizRecord> quizHistory;
   final List<int> weeklyMinutes;
-  final int unreadNotifications;
-  final Map<String, bool> notificationPrefs;
 
   String get firstName => userName.split(' ').first;
 
@@ -161,8 +151,6 @@ class SessionState {
     List<QuizRecord>? quizHistory,
     List<int>? weeklyMinutes,
     bool? hasServerAccount,
-    int? unreadNotifications,
-    Map<String, bool>? notificationPrefs,
   }) {
     return SessionState(
       isOnboarded: isOnboarded ?? this.isOnboarded,
@@ -178,8 +166,6 @@ class SessionState {
       doneTaskKeys: doneTaskKeys ?? this.doneTaskKeys,
       quizHistory: quizHistory ?? this.quizHistory,
       weeklyMinutes: weeklyMinutes ?? this.weeklyMinutes,
-      unreadNotifications: unreadNotifications ?? this.unreadNotifications,
-      notificationPrefs: notificationPrefs ?? this.notificationPrefs,
     );
   }
 }
@@ -204,8 +190,6 @@ class SessionController extends Notifier<SessionState> {
       doneTaskKeys: const <String>{},
       quizHistory: const <QuizRecord>[],
       weeklyMinutes: List<int>.filled(7, 0),
-      unreadNotifications: 0,
-      notificationPrefs: state.notificationPrefs,
       hasServerAccount: true,
     );
   }
@@ -280,17 +264,6 @@ class SessionController extends Notifier<SessionState> {
   void addQuiz(QuizRecord record) => state = state.copyWith(
     quizHistory: <QuizRecord>[record, ...state.quizHistory],
   );
-
-  void markNotificationsRead() =>
-      state = state.copyWith(unreadNotifications: 0);
-
-  void setNotificationPref(String key, {required bool isOn}) =>
-      state = state.copyWith(
-        notificationPrefs: <String, bool>{
-          ...state.notificationPrefs,
-          key: isOn,
-        },
-      );
 }
 
 final sessionProvider = NotifierProvider<SessionController, SessionState>(

@@ -18,3 +18,6 @@ model_configs:
     v1: ml/speech/configs/predict_v1.yaml
   topics:
     v1: ml/topics/configs/topics_config.yaml
+answer_check_samples: 3  # self-consistency: Gemini answers each drafted question this many times without the key; 0 = off
+answer_check_min_agreement: 0.6  # share of answers that must pick the drafted key (and beat every other choice)
+answer_check_temperature: 0.7  # warmer than drafting, so the samples are independent tries

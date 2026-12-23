@@ -325,7 +325,7 @@ async def lecture_questions(lecture_id: LecturePath, user: User) -> list[dict]:
     return await user.backend.select(
         "quiz_questions",
         user.bearer_token,
-        select="question_id,topic_id,stem,choices",
+        select="question_id,topic_id,stem,choices,answer_agreement",
         lecture_id=f"eq.{lecture_id}",
         course_id=f"eq.{visible_lecture['course_id']}",
         order="question_id",

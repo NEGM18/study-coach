@@ -32,6 +32,19 @@
   },
   "allDoneTitle": "خلصت خطة النهارده!",
   "anotherQuiz": "اختبار تاني",
+  "answerKeyChecked": "الإجابة اتراجعت",
+  "@answerKeyChecked": {
+    "description": "Marker on a quiz question whose answer key every self-consistency sample agreed with"
+  },
+  "answerKeyMostlyAgreed": "الإجابة متفق عليها {pct}",
+  "@answerKeyMostlyAgreed": {
+    "description": "Marker on a quiz question whose answer key most, not all, self-consistency samples agreed with",
+    "placeholders": {
+      "pct": {
+        "type": "String"
+      }
+    }
+  },
   "average": "المتوسط",
   "backToChat": "ارجع للشات",
   "backToLogin": "ارجع لتسجيل الدخول",

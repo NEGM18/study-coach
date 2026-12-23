@@ -6,8 +6,8 @@
 - quiz_attempt: the student's attempts -> mastery and refreshed study plan
 
 Lecture jobs also store a grounded summary, draft a few quiz questions from the best-tagged chunks
-and write a deck of flashcards when GEMINI_API_KEY is set. Any of these failing is logged and does
-not fail the job.
+and write a deck of flashcards when GEMINI_API_KEY is set; each drafted answer key must pass the
+self-consistency check (answer_check.py). Any of these failing is logged and does not fail the job.
 Model versions come from the registry's env vars.
 """
 
@@ -36,6 +36,7 @@ from ml_core.speech.segment_type import content_segments, label_segments
 from ml_core.topics.clean import clean_chunks
 from ml_core.topics.extract import extract_file
 from ml_core.topics.predict import classify_chunks
+from services.worker.answer_check import KeyCheckFailed, answer_check_settings, check_answer_key
 from services.worker.flashcard_generator import FlashcardGenerationError, generate_flashcards
 from services.worker.lecture_summary import LectureSummaryError, generate_lecture_summary
 from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
@@ -190,33 +191,36 @@ def store_summary(timed: list[TimedChunk], db: Database, lecture_id: int) -> int
 def draft_questions(
     timed: list[TimedChunk], predictions: list[TopicPrediction], settings: dict, db: Database, lecture_id: int
 ) -> int:
-    """Quiz drafts from the most confident chunk of each topic; a failed draft is skipped, not fatal."""
+    """Quiz drafts from the best chunk of each topic; a draft that errors or fails the check is skipped."""
     wanted = int(settings["questions_per_lecture"])
     if wanted <= 0 or not os.environ.get("GEMINI_API_KEY", "").strip():
         LOGGER.info("lecture %d: quiz drafts skipped (no GEMINI_API_KEY or turned off)", lecture_id)
         return 0
+    check = answer_check_settings(settings)
     chunks = {t.chunk.chunk_id: t.chunk for t in timed}
     best: dict[int, TopicPrediction] = {}
     for p in sorted(predictions, key=lambda p: -p.confidence):
         best.setdefault(p.topic_id, p)
     rows = []
-    for prediction in list(best.values())[:wanted]:
+    for prediction in best.values():
+        if len(rows) >= wanted:
+            break
         chunk = chunks[prediction.chunk_id]
-        tagged = Chunk(
-            chunk.chunk_id,
-            chunk.course_id,
-            lecture_id,
-            chunk.text,
-            chunk.slide_no,
-            chunk.lang,
-            prediction.topic_id,
-        )
+        tagged = replace(chunk, lecture_id=lecture_id, topic_id=prediction.topic_id)
         try:
             question = generate_quiz_question(tagged)
-        except (QuizGenerationError, ValueError) as exc:
+            agreement = check_answer_key(question, chunk.text.strip(), check)
+        except (QuizGenerationError, KeyCheckFailed, ValueError) as exc:
             LOGGER.warning("lecture %d: quiz draft for %s skipped: %s", lecture_id, chunk.chunk_id, exc)
             continue
-        rows.append({**question, "course_id": chunk.course_id, "lecture_id": lecture_id})
+        rows.append(
+            {
+                **question,
+                "answer_agreement": agreement,
+                "course_id": chunk.course_id,
+                "lecture_id": lecture_id,
+            }
+        )
     db.insert_questions(rows)
     return len(rows)
 

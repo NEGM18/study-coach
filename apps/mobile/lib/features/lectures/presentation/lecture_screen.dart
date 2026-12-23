@@ -242,7 +242,14 @@ class _SummaryTab extends ConsumerWidget {
               Expanded(
                 flex: 2,
                 child: AppButton(
-                  label: l10n.cardsCount(8),
+                  label: switch (ref.watch(
+                    flashcardCountProvider(lecture.id),
+                  )) {
+                    AsyncData(:final value) when value > 0 => l10n.cardsCount(
+                      value,
+                    ),
+                    _ => l10n.flashcardsTitle,
+                  },
                   kind: AppButtonKind.ghost,
                   icon: Icons.style_rounded,
                   onPressed: () => context.push('/flashcards/${lecture.id}'),

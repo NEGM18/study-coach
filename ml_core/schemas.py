@@ -92,6 +92,19 @@ class LectureSummaryRow:
 
 
 @dataclass(frozen=True)
+class Flashcard:
+    """One study card generated from a lecture excerpt. Mirrors `flashcards`."""
+
+    course_id: int
+    lecture_id: int
+    position: int  # 1-based order in the lecture's deck
+    front: str
+    back: str
+    chunk_id: str | None = None  # the excerpt the answer comes from
+    topic_id: int | None = None
+
+
+@dataclass(frozen=True)
 class StudyPlanItem:
     """One ordered activity for a student. Mirrors `study_plan_items`."""
 

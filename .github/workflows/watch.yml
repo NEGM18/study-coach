@@ -1,0 +1,45 @@
+name: Watch
+
+on:
+  pull_request:
+    paths:
+      - 'apps/watch/**'
+      - '.github/workflows/watch.yml'
+  push:
+    branches: [main, dev]
+    paths:
+      - 'apps/watch/**'
+      - '.github/workflows/watch.yml'
+
+jobs:
+  nudge-logic:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/watch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: ./gradlew :nudge-core:test -Pwatch.coreOnly=true --console=plain
+
+  wear-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/watch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      # The runner image already has the Android SDK; AGP downloads any missing parts.
+      - run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - run: ./gradlew :app:assembleDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study-coach-watch-debug
+          path: apps/watch/app/build/outputs/apk/debug/*.apk

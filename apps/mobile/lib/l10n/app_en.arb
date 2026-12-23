@@ -366,6 +366,8 @@
       }
     }
   },
+  "quickSessionTitle": "Quick session",
+  "quickSessionPreparing": "Getting a few quick questions ready from the course that needs the most work…",
   "inviteClassmates": "Invite classmates",
   "inviteSheetTitle": "Invite classmates to {course}",
   "inviteSheetBody": "Anyone with this link or code can join this course and see its lectures.",

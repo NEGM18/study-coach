@@ -724,6 +724,8 @@
       }
     }
   },
+  "quickSessionTitle": "جلسة سريعة",
+  "quickSessionPreparing": "بنجهّز لك كام سؤال سريع من المادة اللي محتاجة شغل أكتر…",
   "inviteClassmates": "ادعُ زمايلك",
   "inviteSheetTitle": "ادعُ زمايلك لمادة {course}",
   "inviteSheetBody": "أي حد معاه اللينك أو الكود ده يقدر ينضم للمادة ويشوف محاضراتها.",

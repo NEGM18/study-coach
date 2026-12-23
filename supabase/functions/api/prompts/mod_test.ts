@@ -39,6 +39,10 @@ Deno.test("the quiz prompt carries 2-3 few-shot examples, marked as style only",
   for (const e of CATALOG.quiz_examples) assertStringIncludes(prompt, e.stem);
   assertStringIncludes(prompt, "never copy their wording or topics");
   assertStringIncludes(prompt, "up to 7 multiple-choice questions");
+  // Quiz feedback (#151): every drafted question also carries i, a hint and an explanation.
+  assertStringIncludes(prompt, "- hint:");
+  assertStringIncludes(prompt, "- explanation:");
+  assertStringIncludes(prompt, "i, hint, explanation");
   assert(prompt.indexOf("## Examples") < prompt.indexOf("[0] A deadlock happens"));
 });
 

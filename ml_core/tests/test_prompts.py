@@ -48,6 +48,8 @@ def test_quiz_prompt_has_the_few_shot_examples_and_summary_does_not() -> None:
         assert example["stem"] in quiz_generator.SYSTEM_INSTRUCTION
         assert example["stem"] not in lecture_summary.SYSTEM_INSTRUCTION
     assert "never copy their wording or topics" in quiz_generator.SYSTEM_INSTRUCTION
+    # Quiz feedback (#151): the worker still asks for a hint and an explanation.
+    assert "hint" in quiz_generator.SYSTEM_INSTRUCTION and "explanation" in quiz_generator.SYSTEM_INSTRUCTION
     assert quiz_examples()[1].startswith("Example 1 (")
 
 

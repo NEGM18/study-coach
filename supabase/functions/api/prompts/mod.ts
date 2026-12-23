@@ -8,6 +8,7 @@
 // No Supabase or Gemini imports here, so prompts_test.ts runs without either.
 
 import rawCatalog from "./catalog.json" with { type: "json" };
+import { FEEDBACK_RULES } from "../quiz_feedback.ts";
 
 export type Section = "role" | "task" | "rules" | "examples" | "context" | "format";
 export type Task = keyof typeof rawCatalog.temperatures;
@@ -121,9 +122,10 @@ export function quizPrompt(title: string, topics: string, excerpts: string, coun
       "Test understanding and application, not a copied sentence; wrong choices are plausible terms or ideas from the same lecture.",
       "Write each question in the language the excerpt it tests is in, keeping English technical terms as the lecturer says them.",
       "Cover different excerpts and topics; no two questions test the same fact.",
+      FEEDBACK_RULES,
     ],
     examples: quizExamples(),
     context: ["Topics, one of:", topics, "", "Excerpts:", excerpts],
-    format: "JSON questions: topic_id, stem, choices, answer_index. Return JSON only.",
+    format: "JSON questions: topic_id, stem, choices, answer_index, i, hint, explanation. Return JSON only.",
   });
 }

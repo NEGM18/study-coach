@@ -4,18 +4,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/audio/lecture_player.dart';
+import 'package:study_coach/core/data/lecture_topics.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/lectures/data/lecture_retry_service.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Lecture: Summary and Content tabs, plus quick starts for cards and quiz.
 class LectureScreen extends ConsumerStatefulWidget {
-  const new({required this.lectureId, super.key});
+  const new({required this.lectureId, this.startAt, super.key});
 
   final int lectureId;
+
+  /// Seconds into the recording to play from when the screen opens, e.g.
+  /// from a quiz answer's "read this part, 27:15". Null opens it normally.
+  final double? startAt;
 
   @override
   ConsumerState<LectureScreen> createState() => _LectureScreenState();
@@ -30,6 +36,23 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
   @override
   void initState() {
     super.initState();
+    final startAt = widget.startAt;
+    if (startAt != null && startAt >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          return;
+        }
+        final isPlaying = await ref
+            .read(lecturePlayerProvider(lectureId))
+            .playFrom(startAt);
+        if (!isPlaying && mounted) {
+          showAppSnack(
+            context,
+            AppLocalizations.of(context).recordingUnavailable,
+          );
+        }
+      });
+    }
     // Re-reads the status while the server works, so the tracker moves and
     // the screen switches to the summary as soon as processing is done.
     _poll = Timer.periodic(_pollEvery, (_) {
@@ -51,6 +74,10 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (widget.startAt != null) {
+      // Keeps the player alive for the start-at playback.
+      ref.watch(lecturePlayerProvider(lectureId));
+    }
     ref.listen<AsyncValue<Lecture>>(lectureProvider(lectureId), (
       previous,
       next,
@@ -123,10 +150,7 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
                     child: TabBarView(
                       children: <Widget>[
                         _SummaryTab(lecture: value),
-                        _ContentTab(
-                          lectureId: value.id,
-                          hasRecording: value.sourceType == SourceType.audio,
-                        ),
+                        _ContentTab(lecture: value),
                       ],
                     ),
                   ),
@@ -230,7 +254,7 @@ class _SummaryTab extends ConsumerWidget {
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 10),
               child: GlassCard(
-                child: QuoteBlock(text: point.text, source: point.chunkId),
+                child: SummaryQuote(lecture: lecture, point: point),
               ),
             ),
           const SizedBox(height: 8),
@@ -269,72 +293,196 @@ class _SummaryTab extends ConsumerWidget {
   }
 }
 
-class _ContentTab extends ConsumerWidget {
-  const new({required this.lectureId, required this.hasRecording});
+/// The lecture's excerpts in order, with Model C's topic on each and chips
+/// to show one topic at a time ("All · 14", "Deadlocks · 9").
+class _ContentTab extends ConsumerStatefulWidget {
+  const new({required this.lecture});
 
-  final int lectureId;
-
-  /// Only recorded lectures have audio to play; slides and PDFs show text.
-  final bool hasRecording;
+  final Lecture lecture;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final transcript = ref.watch(transcriptProvider(lectureId));
-    final textTheme = Theme.of(context).textTheme;
+  ConsumerState<_ContentTab> createState() => _ContentTabState();
+}
+
+class _ContentTabState extends ConsumerState<_ContentTab> {
+  /// The chosen chip; null is "All".
+  int? _topicId;
+
+  Lecture get lecture => widget.lecture;
+
+  /// Only recorded lectures have audio to play; slides and PDFs show text.
+  bool get hasRecording => lecture.sourceType == SourceType.audio;
+
+  @override
+  Widget build(BuildContext context) {
+    final transcript = ref.watch(transcriptProvider(lecture.id));
+    final topics =
+        ref.watch(topicsProvider(lecture.courseId)).value ?? const <Topic>[];
+    final names = topicNames(topics, isArabic: isArabicContext(context));
     return transcript.when(
       loading: () => const LoadingView(),
       error: (_, _) => ErrorView(
-        onRetry: () => ref.invalidate(transcriptProvider(lectureId)),
+        onRetry: () => ref.invalidate(transcriptProvider(lecture.id)),
       ),
-      data: (segments) => ListView(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 96),
-        children: <Widget>[
-          if (hasRecording) ...<Widget>[
-            _PlayerBar(
-              lectureId: lectureId,
-              total: segments.isEmpty ? 0 : segments.last.end,
-            ),
-            const SizedBox(height: 14),
-          ],
-          for (final segment in segments)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 10),
-              child: GlassCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (hasRecording)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                        onTap: () => _playFrom(context, ref, segment.start),
-                        child: StatusPill(
-                          label: formatClock(segment.start),
-                          color: AppColors.accent,
-                          icon: Icons.play_arrow_rounded,
-                        ),
-                      ),
-                    if (hasRecording) const SizedBox(height: 8),
-                    Text(segment.text, style: textTheme.bodyMedium),
-                  ],
+      data: (segments) {
+        final counts = lectureTopicCounts(segments, names);
+        // A topic that no longer has excerpts (after a reload) shows all.
+        final topicId = counts.any((count) => count.topicId == _topicId)
+            ? _topicId
+            : null;
+        final shown = segmentsForTopic(segments, topicId);
+        return ListView(
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 96),
+          children: <Widget>[
+            if (hasRecording) ...<Widget>[
+              _PlayerBar(
+                lectureId: lecture.id,
+                total: segments.isEmpty ? 0 : segments.last.end,
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (counts.isNotEmpty) ...<Widget>[
+              _TopicChips(
+                total: segments.length,
+                counts: counts,
+                selected: topicId,
+                onSelected: (value) => setState(() => _topicId = value),
+              ),
+              const SizedBox(height: 14),
+            ],
+            for (final segment in shown)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 10),
+                child: _ExcerptCard(
+                  segment: segment,
+                  place: excerptPlace(segment, lecture.sourceType),
+                  topicName: names[segment.topicId],
+                  onPlay: hasRecording
+                      ? () => _playFrom(context, segment.start)
+                      : null,
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 
-  Future<void> _playFrom(
-    BuildContext context,
-    WidgetRef ref,
-    double seconds,
-  ) async {
+  Future<void> _playFrom(BuildContext context, double seconds) async {
     final isPlaying = await ref
-        .read(lecturePlayerProvider(lectureId))
+        .read(lecturePlayerProvider(lecture.id))
         .playFrom(seconds);
     if (!isPlaying && context.mounted) {
       showAppSnack(context, AppLocalizations.of(context).recordingUnavailable);
     }
+  }
+}
+
+/// "All · N" then one chip per topic Model C found, most excerpts first.
+class _TopicChips extends StatelessWidget {
+  const new({
+    required this.total,
+    required this.counts,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final int total;
+  final List<LectureTopicCount> counts;
+  final int? selected;
+  final ValueChanged<int?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Semantics(
+      label: l10n.topicFilterLabel,
+      container: true,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: <Widget>[
+            AppChip(
+              key: const ValueKey<String>('topic-chip-all'),
+              label: l10n.contentAllTopics(total),
+              isSelected: selected == null,
+              onTap: () => onSelected(null),
+            ),
+            for (final count in counts) ...<Widget>[
+              const SizedBox(width: 8),
+              AppChip(
+                key: ValueKey<String>('topic-chip-${count.topicId}'),
+                label: l10n.topicCountChip(count.name, count.count),
+                isSelected: selected == count.topicId,
+                onTap: () => onSelected(count.topicId),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One excerpt: its time (tap to play) or slide number, its topic, its text.
+class _ExcerptCard extends StatelessWidget {
+  const new({
+    required this.segment,
+    required this.place,
+    required this.topicName,
+    required this.onPlay,
+  });
+
+  final TranscriptSegment segment;
+  final ExcerptPlace? place;
+  final String? topicName;
+
+  /// Set for recordings: plays from this excerpt's start.
+  final VoidCallback? onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final where = place;
+    final pills = <Widget>[
+      if (where != null && onPlay != null)
+        InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          onTap: onPlay,
+          child: StatusPill(
+            label: excerptPlaceLabel(l10n, where),
+            color: AppColors.accent,
+            icon: Icons.play_arrow_rounded,
+          ),
+        )
+      else if (where != null)
+        StatusPill(
+          label: excerptPlaceLabel(l10n, where),
+          color: AppColors.accent,
+          icon: where.kind == ExcerptPlaceKind.page
+              ? Icons.description_outlined
+              : Icons.slideshow_rounded,
+        ),
+      if (topicName != null)
+        StatusPill(
+          label: topicName!,
+          color: AppColors.info,
+          icon: Icons.sell_outlined,
+        ),
+    ];
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (pills.isNotEmpty) ...<Widget>[
+            Wrap(spacing: 8, runSpacing: 6, children: pills),
+            const SizedBox(height: 8),
+          ],
+          Text(segment.text, style: textTheme.bodyMedium),
+        ],
+      ),
+    );
   }
 }
 
@@ -459,13 +607,45 @@ class _SpeedPill extends StatelessWidget {
   );
 }
 
-class _ProcessingTracker extends StatelessWidget {
+class _ProcessingTracker extends ConsumerStatefulWidget {
   const new({required this.lecture});
 
   final Lecture lecture;
 
   @override
+  ConsumerState<_ProcessingTracker> createState() => _ProcessingTrackerState();
+}
+
+class _ProcessingTrackerState extends ConsumerState<_ProcessingTracker> {
+  bool _isRetrying = false;
+  bool _isRetryLimitReached = false;
+
+  Future<void> _retry() async {
+    final l10n = AppLocalizations.of(context);
+    final lectureId = widget.lecture.id;
+    setState(() => _isRetrying = true);
+    final outcome = await ref
+        .read(lectureRetryServiceProvider)
+        .retry(lectureId);
+    if (!mounted) return;
+    setState(() {
+      _isRetrying = false;
+      _isRetryLimitReached = outcome == LectureRetryOutcome.limitReached;
+    });
+    switch (outcome) {
+      case LectureRetryOutcome.started:
+        showAppSnack(context, l10n.lectureRetryStarted);
+        ref.invalidate(lectureProvider(lectureId));
+      case LectureRetryOutcome.limitReached:
+        showAppSnack(context, l10n.lectureRetryLimit);
+      case LectureRetryOutcome.failed:
+        showAppSnack(context, l10n.lectureRetryError);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final lecture = widget.lecture;
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
     final stage = lecture.effectiveStage;
@@ -483,14 +663,34 @@ class _ProcessingTracker extends StatelessWidget {
     return ListView(
       padding: const EdgeInsetsDirectional.all(20),
       children: <Widget>[
-        if (stage == LectureStage.failed)
+        if (stage == LectureStage.failed) ...<Widget>[
           InfoBanner(
             title: l10n.processingFailedTitle,
-            text: l10n.processingFailedBody,
+            text: _isRetryLimitReached
+                ? l10n.lectureRetryLimit
+                : l10n.processingFailedBody,
             color: AppColors.danger,
             icon: Icons.warning_amber_rounded,
-          )
-        else
+          ),
+          const SizedBox(height: 12),
+          if (!_isRetryLimitReached) ...<Widget>[
+            AppButton(
+              label: l10n.lectureRetry,
+              icon: Icons.refresh_rounded,
+              isLoading: _isRetrying,
+              onPressed: _isRetrying ? null : () => unawaited(_retry()),
+            ),
+            const SizedBox(height: 8),
+          ],
+          AppButton(
+            label: l10n.lectureUploadClearer,
+            icon: Icons.upload_file_rounded,
+            kind: _isRetryLimitReached
+                ? AppButtonKind.primary
+                : AppButtonKind.ghost,
+            onPressed: () => context.push('/upload?course=${lecture.courseId}'),
+          ),
+        ] else
           GlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

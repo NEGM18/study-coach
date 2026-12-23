@@ -518,5 +518,12 @@
       }
     }
   },
-  "usageLimitBack": "Back"
+  "usageLimitBack": "Back",
+  "flashcardsPickNotSaved": "Couldn't save that pick. Check your connection.",
+  "cardsDueToday": "{n} due today",
+  "dueDeckTitle": "Cards due today",
+  "dueDeckEmptyTitle": "Nothing to review today",
+  "dueDeckEmptyBody": "Cards you mark to review again come back here the next day.",
+  "dueCardsTitle": "{n} flashcards to review today",
+  "dueCardsAction": "Review now"
 }

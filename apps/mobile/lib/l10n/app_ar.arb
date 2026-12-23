@@ -931,5 +931,14 @@
       }
     }
   },
-  "usageLimitBack": "رجوع"
+  "usageLimitBack": "رجوع",
+  "flashcardsPickNotSaved": "معرفناش نحفظ اختيارك. اتأكد من النت.",
+  "cardsDueToday": "{n} كارت عليهم الدور النهارده",
+  "@cardsDueToday": {"placeholders": {"n": {"type": "int"}}},
+  "dueDeckTitle": "كروت النهارده",
+  "dueDeckEmptyTitle": "مفيش كروت تراجعها النهارده",
+  "dueDeckEmptyBody": "الكروت اللي بتختار تراجعها تاني بترجعلك هنا تاني يوم.",
+  "dueCardsTitle": "{n} كارت للمراجعة النهارده",
+  "@dueCardsTitle": {"placeholders": {"n": {"type": "int"}}},
+  "dueCardsAction": "راجع دلوقتي"
 }

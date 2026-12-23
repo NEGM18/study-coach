@@ -116,6 +116,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             RecordScreen(initialCourseId: _query(state, 'course')),
       ),
       GoRoute(
+        path: '/flashcards/due',
+        builder: (context, state) => const FlashcardsScreen(),
+      ),
+      GoRoute(
         path: '/flashcards/:lectureId',
         builder: (context, state) =>
             FlashcardsScreen(lectureId: _id(state, 'lectureId')),

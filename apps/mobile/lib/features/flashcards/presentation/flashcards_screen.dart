@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,12 +14,15 @@ import 'package:study_coach/features/flashcards/data/flashcards_repository.dart'
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Flashcards the server wrote from the lecture: tap to flip, swipe right if
-/// you know it, left to review again. A finished lecture without cards (one
-/// processed before cards existed) can have them made here.
+/// you know it, left to review again. Each pick is saved, and a card marked
+/// for review comes back the next day: due cards open the deck. A finished
+/// lecture without cards (one processed before cards existed) can have them
+/// made here. With no [lectureId] it is the deck of every card due today.
 class FlashcardsScreen extends ConsumerStatefulWidget {
-  const new({required this.lectureId, super.key});
+  const new({this.lectureId, super.key});
 
-  final int lectureId;
+  /// The lecture whose deck to study; null for the cards due today.
+  final int? lectureId;
 
   @override
   ConsumerState<FlashcardsScreen> createState() => _FlashcardsScreenState();
@@ -39,11 +43,27 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
     if (deck == null || _index >= deck.length) {
       return;
     }
+    final card = deck[_index];
     setState(() {
-      (isKnown ? _known : _again).add(deck[_index]);
+      (isKnown ? _known : _again).add(card);
       _index++;
       _isFlipped = false;
     });
+    unawaited(_save(card, isKnown: isKnown));
+  }
+
+  /// Keeps the pick on the server so the card comes back when it is due.
+  Future<void> _save(Flashcard card, {required bool isKnown}) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      await ref
+          .read(flashcardsRepositoryProvider)
+          .review(card.id, isKnown: isKnown);
+    } on Object {
+      if (mounted) {
+        showAppSnack(context, l10n.flashcardsPickNotSaved);
+      }
+    }
   }
 
   void _restart(List<Flashcard> deck) => setState(() => _reset(deck));
@@ -58,11 +78,13 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
 
   Future<void> _make() async {
     final l10n = AppLocalizations.of(context);
+    final lectureId = widget.lectureId;
+    if (lectureId == null) {
+      return;
+    }
     setState(() => _isMaking = true);
     try {
-      final made = await ref
-          .read(flashcardsRepositoryProvider)
-          .make(widget.lectureId);
+      final made = await ref.read(flashcardsRepositoryProvider).make(lectureId);
       if (!mounted) {
         return;
       }
@@ -71,7 +93,7 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
         _isMadeEmpty = made.isEmpty;
       });
       if (made.isNotEmpty) {
-        ref.invalidate(flashcardsProvider(widget.lectureId));
+        ref.invalidate(flashcardsProvider(lectureId));
       }
     } on Object catch (error) {
       if (!mounted) {
@@ -88,20 +110,29 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
     }
   }
 
-  void _refresh() => ref
-    ..invalidate(flashcardsProvider(widget.lectureId))
-    ..invalidate(lectureProvider(widget.lectureId));
+  void _refresh() {
+    final lectureId = widget.lectureId;
+    if (lectureId == null) {
+      ref.invalidate(dueFlashcardsProvider);
+      return;
+    }
+    ref
+      ..invalidate(flashcardsProvider(lectureId))
+      ..invalidate(lectureProvider(lectureId));
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final cards = ref.watch(flashcardsProvider(widget.lectureId));
+    final lectureId = widget.lectureId;
+    final cards = ref.watch(
+      lectureId == null ? dueFlashcardsProvider : flashcardsProvider(lectureId),
+    );
+    final title = lectureId == null ? l10n.dueDeckTitle : l10n.flashcardsTitle;
     return AppScaffold(
       body: cards.when(
         loading: () => const LoadingView(),
-        error: (_, _) => ErrorView(
-          onRetry: () => ref.invalidate(flashcardsProvider(widget.lectureId)),
-        ),
+        error: (_, _) => ErrorView(onRetry: _refresh),
         data: (all) {
           if (!identical(all, _loaded)) {
             _loaded = all;
@@ -111,24 +142,31 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
           if (all.isEmpty) {
             return Column(
               children: <Widget>[
-                ScreenHeader(title: l10n.flashcardsTitle),
+                ScreenHeader(title: title),
                 Expanded(
-                  child: _NoCards(
-                    lectureId: widget.lectureId,
-                    isMaking: _isMaking,
-                    isMadeEmpty: _isMadeEmpty,
-                    onMake: _make,
-                    onRefresh: _refresh,
-                  ),
+                  child: lectureId == null
+                      ? EmptyState(
+                          icon: Icons.event_available_rounded,
+                          title: l10n.dueDeckEmptyTitle,
+                          body: l10n.dueDeckEmptyBody,
+                        )
+                      : _NoCards(
+                          lectureId: lectureId,
+                          isMaking: _isMaking,
+                          isMadeEmpty: _isMadeEmpty,
+                          onMake: _make,
+                          onRefresh: _refresh,
+                        ),
                 ),
               ],
             );
           }
           final isFinished = _index >= deck.length;
+          final dueCount = all.where((card) => card.isDue).length;
           return Column(
             children: <Widget>[
               ScreenHeader(
-                title: l10n.flashcardsTitle,
+                title: title,
                 trailing: isFinished
                     ? null
                     : Text(
@@ -136,6 +174,14 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
               ),
+              if (lectureId != null && dueCount > 0 && _index == 0)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(bottom: 8),
+                  child: StatusPill(
+                    label: l10n.cardsDueToday(dueCount),
+                    color: AppColors.warning,
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsetsDirectional.symmetric(horizontal: 20),
                 child: ThinBar(
@@ -204,7 +250,7 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
                             )
                           : _CardFace(
                               text: card.front,
-                              caption: l10n.tapToFlip,
+                              caption: card.lectureTitle ?? l10n.tapToFlip,
                               isBack: false,
                             ),
                     );

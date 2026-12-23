@@ -4,6 +4,10 @@ import 'package:study_coach/core/network/api_exception.dart';
 
 /// Target mastery and minutes per action, copied from ml/knowledge/configs/study_plan.yaml.
 const double demoTargetMastery = 0.75;
+
+/// Days until a card in box 1 to 5 is due again, as the API counts them.
+const List<int> demoReviewDays = <int>[1, 3, 7, 14, 30];
+
 const Map<String, int> demoActionMinutes = <String, int>{
   'assess': 10,
   'practice': 20,
@@ -36,6 +40,7 @@ class DemoStore {
   final DateTime Function() _clock;
   final Map<int, List<bool>> _answers = <int, List<bool>>{};
   final Map<int, _Upload> _uploads = <int, _Upload>{};
+  final Map<Object?, Json> _cardReviews = <Object?, Json>{};
   int _nextLectureId = 9001;
   int _nextAttemptId = 1;
   int _nextJobId = 5001;
@@ -160,10 +165,64 @@ class DemoStore {
     for (final question in demoQuestions) question.toJson(),
   ];
 
-  /// Every finished lecture shows the sample deck in demo mode.
+  /// Every finished lecture shows the sample deck in demo mode, with the
+  /// picks made on it this session.
   List<Json> flashcards(int lectureId) => <Json>[
-    for (final card in demoFlashcards) <String, Object?>{...card},
+    for (final card in demoFlashcards) _withReview(card),
   ];
+
+  /// Keeps a pick like `POST /flashcards/{id}/reviews`: "review again" is due
+  /// tomorrow, each "I know it" moves the card up a box (1, 3, 7, 14, 30 days).
+  Json reviewFlashcard(int cardId, {required bool isKnown}) {
+    final previous = _cardReviews[cardId];
+    final previousBox = previous?['box'] as int? ?? 1;
+    final box = isKnown ? (previousBox + 1).clamp(1, 5) : 1;
+    final now = _clock();
+    final dueOn = DateTime(
+      now.year,
+      now.month,
+      now.day + demoReviewDays[box - 1],
+    );
+    final review = <String, Object?>{
+      'box': box,
+      'is_known': isKnown,
+      'due_on': _isoDay(dueOn),
+      'review_count': (previous?['review_count'] as int? ?? 0) + 1,
+    };
+    _cardReviews[cardId] = review;
+    return <String, Object?>{
+      'card_id': cardId,
+      'review': review,
+      'is_due': false,
+    };
+  }
+
+  /// Sample cards picked this session that are due today, like
+  /// `GET /flashcards/due`.
+  List<Json> dueFlashcards() => <Json>[
+    for (final card in flashcards(demoLectureId))
+      if (card['is_due'] == true)
+        <String, Object?>{
+          ...card,
+          'lecture_id': demoLectureId,
+          'lecture_title': 'Lecture 3: Binary Search Trees',
+        },
+  ];
+
+  Json _withReview(Json card) {
+    final review = _cardReviews[card['card_id']];
+    final dueOn = review?['due_on'] as String?;
+    return <String, Object?>{
+      ...card,
+      'review': review,
+      'is_due': dueOn != null && dueOn.compareTo(_isoDay(_clock())) <= 0,
+    };
+  }
+
+  static String _isoDay(DateTime day) =>
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
 
   /// Grades one answer like `POST /quiz-attempts` and updates mastery.
   Json recordAttempt(Json request) {

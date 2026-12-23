@@ -8,6 +8,7 @@ import 'package:study_coach/core/network/connectivity.dart';
 import 'package:study_coach/core/notifications/reminder_sync.dart';
 import 'package:study_coach/core/offline/offline_sync.dart';
 import 'package:study_coach/core/router/app_router.dart';
+import 'package:study_coach/core/state/session_expiry.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/features/lectures/presentation/upload_controller.dart';
 import 'package:study_coach/features/notifications/presentation/notice_alerts.dart';
@@ -48,10 +49,16 @@ class _StudyCoachAppState extends ConsumerState<StudyCoachApp> {
   Widget build(BuildContext context) {
     final locale = ref.watch(localeProvider);
     final router = ref.watch(appRouterProvider);
-    // Keeps the phone's study reminders in step with the plan, checks for
-    // new notices (lecture ready, plan updated) while open, and sends quiz
-    // answers given offline once the server answers again.
     ref
+      // The server stopped accepting this account's session (a 401).
+      ..listen<bool>(sessionExpiryProvider, (previous, isExpired) {
+        if (isExpired && previous != true) {
+          router.go('/session-expired');
+        }
+      })
+      // Keeps the phone's study reminders in step with the plan, checks for
+      // new notices (lecture ready, plan updated) while open, and sends quiz
+      // answers given offline once the server answers again.
       ..watch(reminderSyncProvider)
       ..watch(noticeWatcherProvider)
       ..watch(offlineSyncProvider);

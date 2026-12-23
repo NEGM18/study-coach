@@ -6,6 +6,7 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/domain/auth_models.dart';
 import 'package:study_coach/features/auth/presentation/auth_controller.dart';
+import 'package:study_coach/features/auth/presentation/check_email_view.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Accounts live in Supabase Auth when the build has SUPABASE_URL and
@@ -184,8 +185,12 @@ class _AuthFormScreenState extends ConsumerState<AuthFormScreen> {
   void _onOutcome(AuthOutcome outcome, AppLocalizations l10n) {
     switch (outcome) {
       case AuthOutcome.needsEmailConfirmation:
-        showAppSnack(context, l10n.authConfirmEmail(_email.text.trim()));
-        context.pushReplacement('/login');
+        context.pushReplacement(
+          Uri(
+            path: '/check-email',
+            queryParameters: <String, String>{'email': _email.text.trim()},
+          ).toString(),
+        );
       case AuthOutcome.signedInOnDevice:
         showAppSnack(context, l10n.authDeviceOnly);
         context.go(_nextPath());
@@ -373,15 +378,14 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
               padding: const EdgeInsetsDirectional.all(20),
               children: _isSent
                   ? <Widget>[
-                      const SizedBox(height: 40),
-                      EmptyState(
-                        icon: Icons.mark_email_read_outlined,
+                      CheckEmailView(
                         title: l10n.checkEmailTitle,
                         body: l10n.checkEmailBody(_email.text.trim()),
-                      ),
-                      AppButton(
-                        label: l10n.backToLogin,
-                        onPressed: () => context.pop(),
+                        actionLabel: l10n.backToLogin,
+                        onAction: () => context.pop(),
+                        onResend: () => ref
+                            .read(authControllerProvider)
+                            .sendPasswordReset(_email.text),
                       ),
                     ]
                   : <Widget>[
@@ -415,6 +419,42 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         onPressed: _send,
                       ),
                     ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// `/check-email`: after sign-up, while Supabase waits for the address to be
+/// confirmed. The student can ask for the mail again once a minute.
+class ConfirmEmailScreen extends ConsumerWidget {
+  const new({required this.email, super.key});
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    return AppScaffold(
+      body: Column(
+        children: <Widget>[
+          const ScreenHeader(title: ''),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsetsDirectional.all(20),
+              children: <Widget>[
+                CheckEmailView(
+                  title: l10n.checkEmailTitle,
+                  body: l10n.authConfirmEmail(email),
+                  actionLabel: l10n.login,
+                  onAction: () => context.pushReplacement('/login'),
+                  onResend: () => ref
+                      .read(authControllerProvider)
+                      .resendConfirmation(email),
+                ),
+              ],
             ),
           ),
         ],

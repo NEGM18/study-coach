@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/features/auth/presentation/auth_screens.dart';
+import 'package:study_coach/features/auth/presentation/session_expired_screen.dart';
 import 'package:study_coach/features/chat/presentation/chat_screen.dart';
 import 'package:study_coach/features/courses/presentation/courses_screens.dart';
 import 'package:study_coach/features/courses/presentation/topic_detail_screen.dart';
@@ -54,6 +55,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/signup',
         builder: (context, state) => const AuthFormScreen(isSignUp: true),
+      ),
+      GoRoute(
+        path: '/check-email',
+        builder: (context, state) =>
+            ConfirmEmailScreen(email: state.uri.queryParameters['email'] ?? ''),
+      ),
+      GoRoute(
+        path: '/session-expired',
+        builder: (context, state) => const SessionExpiredScreen(),
       ),
       GoRoute(
         path: '/forgot',

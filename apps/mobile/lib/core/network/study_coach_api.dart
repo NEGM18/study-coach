@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
@@ -665,11 +667,11 @@ class StudyCoachApi {
     }
     try {
       final value = await live();
-      try {
-        await cache.write(key, value);
-      } on Object {
-        // A full disk only loses the offline copy.
-      }
+      // Saved in the background: the answer never waits on the disk, and a
+      // full disk only loses the offline copy.
+      unawaited(
+        Future<void>(() => cache.write(key, value)).catchError((Object _) {}),
+      );
       return value;
     } on Object catch (error) {
       if (!isConnectionProblem(error)) {

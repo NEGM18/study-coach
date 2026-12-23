@@ -12,6 +12,7 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/presentation/auth_controller.dart';
+import 'package:study_coach/features/profile/data/account_repository.dart';
 import 'package:study_coach/features/usage/presentation/usage_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -135,30 +136,19 @@ class ProfileScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final isConfirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteAccountTitle),
-        content: Text(l10n.deleteAccountBody),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              l10n.deleteAccount,
-              style: const TextStyle(color: AppColors.danger),
-            ),
-          ),
-        ],
-      ),
+      builder: (context) => const DeleteAccountDialog(),
     );
-    if ((isConfirmed ?? false) && context.mounted) {
-      // Deleting the server account needs the API; for now this signs out.
-      await ref.read(authControllerProvider).signOut();
-      if (context.mounted) {
-        context.go('/welcome');
-      }
+    if (!(isConfirmed ?? false) || !context.mounted) {
+      return;
+    }
+    final isDeleted = await ref.read(accountRepositoryProvider).deleteAccount();
+    if (!context.mounted) {
+      return;
+    }
+    if (isDeleted) {
+      context.go('/welcome');
+    } else {
+      showAppSnack(context, l10n.deleteAccountFailed);
     }
   }
 
@@ -478,6 +468,70 @@ class _NameDialogState extends State<_NameDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(_name.text),
           child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asks the student to type the confirm word ("امسح" in Arabic) before the
+/// delete button works, so an account is never deleted by one stray tap.
+class DeleteAccountDialog extends StatefulWidget {
+  const new({super.key});
+
+  @override
+  State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
+  final TextEditingController _typed = TextEditingController();
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final word = l10n.deleteAccountConfirmWord;
+    return AlertDialog(
+      title: Text(l10n.deleteAccountTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(l10n.deleteAccountBody),
+          const SizedBox(height: 16),
+          Text(l10n.deleteAccountTypeToConfirm(word)),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey<String>('delete-account-confirm'),
+            controller: _typed,
+            autofocus: true,
+            decoration: InputDecoration(hintText: word),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: _typed.text.trim() == word
+              ? () => Navigator.of(context).pop(true)
+              : null,
+          child: Text(
+            l10n.deleteAccount,
+            style: TextStyle(
+              color: _typed.text.trim() == word
+                  ? AppColors.danger
+                  : AppColors.textMuted,
+            ),
+          ),
         ),
       ],
     );

@@ -114,7 +114,7 @@
     }
   },
   "deleteAccount": "امسح الحساب",
-  "deleteAccountBody": "كل محاضراتك وتقدمك هيتمسحوا ومش هينفع ترجعهم.",
+  "deleteAccountBody": "تقدمك وكويزاتك وكروتك والمحاضرات اللي إنت بس شايفها هيتمسحوا. المحاضرات اللي شاركتها مع دفعتك هتفضل لزمايلك. مش هينفع ترجعهم.",
   "deleteAccountTitle": "تمسح الحساب؟",
   "drawerSubtitle": "{name} · {count} مواد",
   "@drawerSubtitle": {
@@ -931,5 +931,9 @@
       }
     }
   },
-  "usageLimitBack": "رجوع"
+  "usageLimitBack": "رجوع",
+  "deleteAccountConfirmWord": "امسح",
+  "deleteAccountTypeToConfirm": "اكتب \"{word}\" عشان تأكد",
+  "@deleteAccountTypeToConfirm": {"placeholders": {"word": {"type": "String"}}},
+  "deleteAccountFailed": "معرفناش نمسح الحساب دلوقتي. جرب تاني."
 }

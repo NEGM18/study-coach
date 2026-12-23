@@ -299,6 +299,18 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{},
   );
 
+  /// Deletes the student's account on the server (`DELETE /me`): their
+  /// progress and the lectures only they can see. Lectures shared with a
+  /// class stay for classmates. Live only: a simulated "deleted" would claim
+  /// data was removed when it wasn't.
+  Future<Json> deleteAccount() => fallback.run(
+    operation: 'DELETE /me',
+    isLiveOnly: true,
+    live: () =>
+        _send('DELETE', '/me', data: <String, Object?>{'confirm': 'DELETE'}),
+    simulated: () => <String, Object?>{'deleted': true},
+  );
+
   /// Saves the final exam day of [courseId] (`YYYY-MM-DD`).
   Future<Json> setExamDate(int courseId, String examOn) => fallback.run(
     operation: 'PUT /exam-dates/$courseId',

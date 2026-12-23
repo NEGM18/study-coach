@@ -54,6 +54,11 @@ const workerRun = (jobId: number, timeoutMs: number) => worker.run(jobId, timeou
 const ANSWER_CHECK = readAnswerCheckConfig((name) => Deno.env.get(name));
 const ANSWER_CHECK_DEADLINE_MS = 45_000; // per sample, across every model gemini() tries
 const DRAFT_EXTRA = 2; // draft a few more questions than needed, since the check drops some
+// A class invite opens the app at <base>/<code>; set an https page once the app has a
+// verified domain (Android App Links / iOS universal links).
+const INVITE_LINK_BASE = (Deno.env.get("INVITE_LINK_BASE") ?? "").trim().replace(/\/+$/, "") ||
+  "studycoach://app/join";
+const INVITE_CODE = /^[A-Za-z0-9 -]{4,16}$/;
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -152,6 +157,35 @@ async function joinCourse(uid: string, courseId: number): Promise<Json> {
   );
   await initPlan(uid, courseId);
   return { course_id: courseId, role: "student" };
+}
+
+// ------------------------------------------------------------------ class invites
+
+/** The course's invite code and link for a member to share; made on first use (db/migrations/0008). */
+async function courseInvite(uid: string, courseId: number): Promise<Json> {
+  const { data, error } = await db.rpc("api_course_invite", { p_user_id: uid, p_course_id: courseId });
+  if (error?.code === "PT403") throw new HttpError(403, "Course membership required");
+  const code = must({ data, error }) as Json | null;
+  if (typeof code?.code !== "string") throw new HttpError(502, "Invalid response from backend");
+  return { course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}` };
+}
+
+async function inviteCourse(code: string): Promise<Json> {
+  if (!INVITE_CODE.test(code)) throw new HttpError(422, "Invalid invite code");
+  const { data, error } = await db.rpc("api_invite_course", { p_code: code });
+  if (error?.code === "PT404") throw new HttpError(404, "Invite not found");
+  return must({ data, error }) as Json;
+}
+
+/** Which course an invite opens, so the app can ask "join this course?". */
+async function invitePreview(uid: string, code: string): Promise<Json> {
+  const row = await inviteCourse(code);
+  return { ...row, is_member: await isMember(uid, row.course_id as number) };
+}
+
+async function joinByInvite(uid: string, code: string): Promise<Json> {
+  const row = await inviteCourse(code);
+  return await joinCourse(uid, row.course_id as number);
 }
 
 /** A first plan: assess every topic, as api_init_study_plan does. */
@@ -1755,6 +1789,15 @@ async function route(req: Request): Promise<Response> {
   if (path === "/courses" && method === "POST") return json(await createCourse(uid, await req.json()), 201);
   if ((m = path.match(/^\/courses\/(\d+)\/join$/)) && method === "POST") {
     return json(await joinCourse(uid, positiveInt(m[1], "course_id")));
+  }
+  if ((m = path.match(/^\/courses\/(\d+)\/invite$/)) && method === "GET") {
+    return json(await courseInvite(uid, positiveInt(m[1], "course_id")));
+  }
+  if ((m = path.match(/^\/invites\/([^/]+)$/)) && method === "GET") {
+    return json(await invitePreview(uid, m[1]));
+  }
+  if ((m = path.match(/^\/invites\/([^/]+)\/join$/)) && method === "POST") {
+    return json(await joinByInvite(uid, m[1]));
   }
   if ((m = path.match(/^\/courses\/(\d+)\/topics$/)) && method === "GET") {
     const courseId = positiveInt(m[1], "course_id");

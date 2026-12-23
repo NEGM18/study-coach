@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/course_invites.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/domain/auth_models.dart';
@@ -187,10 +188,19 @@ class _AuthFormScreenState extends ConsumerState<AuthFormScreen> {
         context.pushReplacement('/login');
       case AuthOutcome.signedInOnDevice:
         showAppSnack(context, l10n.authDeviceOnly);
-        context.go(widget.isSignUp ? '/setup/courses' : '/');
+        context.go(_nextPath());
       case AuthOutcome.signedIn:
-        context.go(widget.isSignUp ? '/setup/courses' : '/');
+        context.go(_nextPath());
     }
+  }
+
+  /// Back to an invite opened before sign-in, else the usual next screen.
+  String _nextPath() {
+    final invite = ref.read(pendingInviteProvider.notifier).take();
+    if (invite != null) {
+      return inviteRoutePath(invite);
+    }
+    return widget.isSignUp ? '/setup/courses' : '/';
   }
 
   @override

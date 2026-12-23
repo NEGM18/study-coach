@@ -109,12 +109,27 @@ class _PickCoursesScreenState extends ConsumerState<PickCoursesScreen> {
           ),
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 0),
-            child: AppButton(
-              label: l10n.addSubject,
-              kind: AppButtonKind.ghost,
-              icon: Icons.add_rounded,
-              isLoading: _isCreating,
-              onPressed: _addSubject,
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: AppButton(
+                    label: l10n.addSubject,
+                    kind: AppButtonKind.ghost,
+                    icon: Icons.add_rounded,
+                    isLoading: _isCreating,
+                    onPressed: _addSubject,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppButton(
+                    label: l10n.joinWithCode,
+                    kind: AppButtonKind.ghost,
+                    icon: Icons.vpn_key_rounded,
+                    onPressed: () => context.push('/join'),
+                  ),
+                ),
+              ],
             ),
           ),
           Expanded(

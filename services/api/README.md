@@ -40,7 +40,7 @@ transaction as the attempt.
 `POST /api/v1/courses/{course_id}/join` makes the caller a student of the course (safe to repeat) and,
 where the database has `api_init_study_plan`, creates a first "assess every topic" study plan.
 
-Class invites (migration `0010_course_invites.sql`): `GET /api/v1/courses/{course_id}/invite` gives a
+Class invites (migration `0011_course_invites.sql`): `GET /api/v1/courses/{course_id}/invite` gives a
 member the course's 8-character invite `code` (made on first use) and a `url` to share, built from
 `INVITE_LINK_BASE` (default `studycoach://app/join`, so `studycoach://app/join/<code>`).
 `GET /api/v1/invites/{code}` shows which course a code opens, with `is_member` for the caller, and

@@ -1,4 +1,4 @@
--- 0010_course_invites.sql: class invite links (gap F28).
+-- 0011_course_invites.sql: class invite links (gap F28).
 -- Each course gets one shareable invite code. A member asks for it (it is made on first use),
 -- shares studycoach://app/join/<code> or the bare code, and a classmate who opens it joins the
 -- course. The API calls these functions with the service role after verifying the student's

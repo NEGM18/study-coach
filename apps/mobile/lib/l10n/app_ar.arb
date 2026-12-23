@@ -969,5 +969,15 @@
         "type": "int"
       }
     }
-  }
+  },
+  "topicLevelNow": "مستواك دلوقتي",
+  "topicChangeLine": "من {from}% لـ {to}% في {n} محاولات",
+  "@topicChangeLine": {"placeholders": {"from": {"type": "int"}, "to": {"type": "int"}, "n": {"type": "int"}}},
+  "topicCorrectLine": "{correct} صح من {n} إجابة",
+  "@topicCorrectLine": {"placeholders": {"correct": {"type": "int"}, "n": {"type": "int"}}},
+  "topicNoTries": "لسه ماجاوبتش أسئلة على الموضوع ده. خد كويز قصير وهتشوف مستواك.",
+  "topicFewTries": "جاوب كام سؤال كمان وهتشوف مستواك بيتغير إزاي.",
+  "topicPractice": "اتمرن على الموضوع ده",
+  "topicQuotesTitle": "من محاضراتك",
+  "topicNoQuotes": "مفيش محاضرة اتكلمت عن الموضوع ده لسه."
 }

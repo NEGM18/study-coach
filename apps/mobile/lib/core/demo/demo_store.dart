@@ -207,6 +207,57 @@ class DemoStore {
         },
   ];
 
+  /// One topic like `GET /courses/{cid}/topics/{tid}`: the smoothed accuracy
+  /// after each answer this session, and the sample lecture's lines on it.
+  Json topicDetail(int courseId, int topicId) {
+    final topic = demoTopics(courseId).firstWhere(
+      (row) => row['topic_id'] == topicId,
+      orElse: () => <String, Object?>{
+        'topic_id': topicId,
+        'course_id': courseId,
+        'name': '',
+      },
+    );
+    final answers = _answers[topicId] ?? const <bool>[];
+    final now = _clock().toUtc();
+    final history = <Json>[
+      for (var i = 1; i <= answers.length; i++)
+        <String, Object?>{
+          'mastery': (answers.take(i).where((a) => a).length + 1) / (i + 2),
+          'recorded_at': now
+              .subtract(Duration(hours: answers.length - i))
+              .toIso8601String(),
+        },
+    ];
+    return <String, Object?>{
+      ...topic,
+      'mastery': _mastery(topicId),
+      'history': history,
+      'change': history.isEmpty
+          ? null
+          : <String, Object?>{
+              'from': history.first['mastery'],
+              'to': history.last['mastery'],
+            },
+      'attempts': answers.length,
+      'correct': answers.where((a) => a).length,
+      'quotes': <Json>[
+        for (final chunk
+            in demoTranscript
+                .where((row) => row['topic_id'] == topicId)
+                .take(3))
+          <String, Object?>{
+            'chunk_id': chunk['chunk_id'],
+            'lecture_id': demoLectureId,
+            'lecture_title': 'Lecture 3: Binary Search Trees',
+            'text': chunk['text'],
+            'start_s': chunk['start_s'],
+            'slide_no': null,
+          },
+      ],
+    };
+  }
+
   /// Same rule as ml_core/knowledge/readiness.py: average of assessed
   /// topics, coverage reported separately, score null when none assessed.
   Json readiness(int courseId, List<int> topicIds) {

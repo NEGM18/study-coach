@@ -421,7 +421,9 @@ class _TopicsTab extends ConsumerWidget {
                       isArabic: isArabicContext(context),
                     ),
                     mastery: row.mastery,
-                    onTap: () => context.push('/quiz/start?course=$courseId'),
+                    onTap: () => context.push(
+                      '/courses/$courseId/topics/${row.topic.id}',
+                    ),
                   ),
               ],
             ),

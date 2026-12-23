@@ -650,5 +650,13 @@
   "uploadRefusedBody": "The server didn't accept the file. Check its type and size, then try again.",
   "uploadSecondsLeft": "about {n} s left",
   "uploadMinutesLeft": "about {n} min left",
-  "uploadStoppedAt": "Stopped at {percent}"
+  "uploadStoppedAt": "Stopped at {percent}",
+  "topicLevelNow": "Your level now",
+  "topicChangeLine": "{from}% → {to}% in {n} tries",
+  "topicCorrectLine": "{correct} of {n} answers right",
+  "topicNoTries": "No answers on this topic yet. Take a short quiz to see your level.",
+  "topicFewTries": "Answer a few more questions to see how your level changes.",
+  "topicPractice": "Practise this topic",
+  "topicQuotesTitle": "From your lectures",
+  "topicNoQuotes": "No lecture covers this topic yet."
 }

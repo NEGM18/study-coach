@@ -394,6 +394,15 @@ class StudyCoachApi {
     simulated: () => store.recordAttempt(attempt),
   );
 
+  /// One topic for the topic screen (`GET /courses/{cid}/topics/{tid}`):
+  /// `mastery`, `history` (oldest first), `change` (`from`, `to`),
+  /// `attempts`, `correct` and up to three lecture `quotes`.
+  Future<Json> getTopicDetail(int courseId, int topicId) => fallback.run(
+    operation: 'GET /courses/$courseId/topics/$topicId',
+    live: () => _getMap('/courses/$courseId/topics/$topicId'),
+    simulated: () => store.topicDetail(courseId, topicId),
+  );
+
   Future<List<Json>> getMastery(int courseId) => fallback.run(
     operation: 'GET /mastery',
     live: () =>

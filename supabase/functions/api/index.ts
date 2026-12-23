@@ -2227,6 +2227,62 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ topic detail
+
+import { historyChange, HISTORY_POINTS, pickQuotes, type QuoteChunk, quoteRow, trimHistory } from "./topic_detail.ts";
+
+const QUOTE_CANDIDATES = 200;
+
+/** `GET /courses/{cid}/topics/{tid}`: one topic's mastery history, tries and lecture quotes. */
+async function topicDetail(uid: string, courseId: number, topicId: number): Promise<Json> {
+  await requireMember(uid, courseId);
+  const topics = must(
+    await db.from("course_topics").select("topic_id,course_id,name,description").eq("topic_id", topicId)
+      .eq("course_id", courseId).limit(1),
+  ) as Json[];
+  if (!topics.length) throw new HttpError(404, "Topic not found");
+  const current = must(
+    await db.from("topic_mastery").select("mastery,updated_at").eq("user_id", uid).eq("topic_id", topicId).limit(1),
+  ) as Json[];
+  const history = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at", { ascending: false }).limit(HISTORY_POINTS * 10),
+  ) as { mastery: number; recorded_at: string }[];
+  const first = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at").limit(1),
+  ) as { mastery: number; recorded_at: string }[];
+  const tries = must(
+    await db.from("quiz_attempts").select("is_correct").eq("user_id", uid).eq("topic_id", topicId),
+  ) as Json[];
+  return {
+    ...topics[0],
+    mastery: current[0]?.mastery ?? null,
+    mastery_updated_at: current[0]?.updated_at ?? null,
+    history: trimHistory(history),
+    change: historyChange([...first, ...history]),
+    attempts: tries.length,
+    correct: tries.filter((t) => t.is_correct === true).length,
+    quotes: await topicQuotes(courseId, topicId),
+  };
+}
+
+/** A few lecture excerpts Model C tagged with the topic, from the course's finished lectures. */
+async function topicQuotes(courseId: number, topicId: number): Promise<Json[]> {
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,topic_confidence,start_s,slide_no")
+      .eq("course_id", courseId).eq("topic_id", topicId).limit(QUOTE_CANDIDATES),
+  ) as unknown as QuoteChunk[];
+  if (!chunks.length) return [];
+  const lectures = must(
+    await db.from("lectures").select("lecture_id,title").eq("status", "done")
+      .in("lecture_id", [...new Set(chunks.map((c) => c.lecture_id))]),
+  ) as Json[];
+  const titles = new Map(lectures.map((l) => [l.lecture_id as number, String(l.title ?? "")]));
+  return pickQuotes(chunks.filter((c) => titles.has(c.lecture_id)))
+    .map((c) => quoteRow(c, titles.get(c.lecture_id) ?? ""));
+}
+
 // ------------------------------------------------------------------ account deletion
 
 import { type AccountStore, deleteAccount, InvalidDeleteRequest, parseDeleteRequest } from "./account.ts";
@@ -2611,6 +2667,9 @@ async function route(req: Request): Promise<Response> {
   }
   if ((m = path.match(/^\/invites\/([^/]+)\/join$/)) && method === "POST") {
     return json(await joinByInvite(uid, m[1]));
+  }
+  if ((m = path.match(/^\/courses\/(\d+)\/topics\/(\d+)$/)) && method === "GET") {
+    return json(await topicDetail(uid, positiveInt(m[1], "course_id"), positiveInt(m[2], "topic_id")));
   }
   if ((m = path.match(/^\/courses\/(\d+)\/topics$/)) && method === "GET") {
     const courseId = positiveInt(m[1], "course_id");

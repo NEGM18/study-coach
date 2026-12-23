@@ -2096,6 +2096,91 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ flashcard reviews
+
+import { type CardReview, InvalidReview, nextReview, parseReviewPick, withReview } from "./card_reviews.ts";
+
+const REVIEW_FIELDS = "card_id,box,is_known,due_on,review_count";
+const DUE_CARDS_LIMIT = 60;
+
+/** The student's saved review of each of these cards. */
+async function cardReviews(uid: string, cardIds: number[]): Promise<Map<number, CardReview>> {
+  if (!cardIds.length) return new Map();
+  const rows = must(
+    await db.from("flashcard_reviews").select(REVIEW_FIELDS).eq("user_id", uid).in("card_id", cardIds),
+  ) as Json[];
+  return new Map(rows.map((r) => [r.card_id as number, r as unknown as CardReview]));
+}
+
+/** `GET /lectures/{id}/flashcards` for one student: the deck plus their review of each card. */
+async function studentFlashcards(uid: string, lectureId: number): Promise<Json[]> {
+  const cards = await lectureFlashcards(lectureId);
+  const reviews = await cardReviews(uid, cards.map((c) => c.card_id as number));
+  const today = studyToday();
+  return cards.map((c) => withReview(c, reviews.get(c.card_id as number), today));
+}
+
+/** `POST /flashcards/{id}/reviews`: keeps "I know it" / "review again" and when the card is due next. */
+async function reviewFlashcard(uid: string, cardId: number, body: Json): Promise<Json> {
+  let isKnown: boolean;
+  try {
+    isKnown = parseReviewPick(body);
+  } catch (error) {
+    if (error instanceof InvalidReview) throw new HttpError(422, error.message);
+    throw error;
+  }
+  const cards = must(await db.from("flashcards").select("card_id,lecture_id").eq("card_id", cardId).limit(1)) as Json[];
+  if (!cards.length) throw new HttpError(404, "Flashcard not found");
+  await visibleLecture(uid, cards[0].lecture_id as number).catch((error) => {
+    throw error instanceof HttpError && error.status === 404 ? new HttpError(404, "Flashcard not found") : error;
+  });
+  const previous = (await cardReviews(uid, [cardId])).get(cardId) ?? null;
+  const next = nextReview(previous, isKnown, studyToday());
+  must(
+    await db.from("flashcard_reviews").upsert(
+      { user_id: uid, card_id: cardId, lecture_id: cards[0].lecture_id, ...next, reviewed_at: now() },
+      { onConflict: "user_id,card_id" },
+    ),
+  );
+  return { card_id: cardId, lecture_id: cards[0].lecture_id, review: next, is_due: false };
+}
+
+/** `GET /flashcards/due`: cards due today or earlier from the student's courses, longest overdue first. */
+async function dueFlashcards(uid: string, courseId: number | null): Promise<Json[]> {
+  const today = studyToday();
+  const due = must(
+    await db.from("flashcard_reviews").select(`${REVIEW_FIELDS},lecture_id`).eq("user_id", uid)
+      .lte("due_on", today).order("due_on").order("card_id").limit(DUE_CARDS_LIMIT),
+  ) as Json[];
+  if (!due.length) return [];
+  const lectureIds = [...new Set(due.map((r) => r.lecture_id as number))];
+  const courses = new Set(
+    (must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[]).map((r) => r.course_id),
+  );
+  const lectures = (must(
+    await db.from("lectures").select("lecture_id,course_id,title").in("lecture_id", lectureIds),
+  ) as Json[]).filter((l) => courses.has(l.course_id) && (courseId === null || l.course_id === courseId));
+  const byLecture = new Map(lectures.map((l) => [l.lecture_id as number, l]));
+  const out: Json[] = [];
+  for (const lectureId of lectureIds.filter((id) => byLecture.has(id))) {
+    const lecture = byLecture.get(lectureId)!;
+    for (const card of await lectureFlashcards(lectureId)) {
+      const review = due.find((r) => r.card_id === card.card_id);
+      if (!review) continue;
+      out.push({
+        ...withReview(card, review as unknown as CardReview, today),
+        lecture_id: lectureId,
+        course_id: lecture.course_id,
+        lecture_title: lecture.title,
+      });
+    }
+  }
+  return out.sort((a, b) =>
+    String((a.review as Json).due_on).localeCompare(String((b.review as Json).due_on)) ||
+    (a.card_id as number) - (b.card_id as number)
+  );
+}
+
 // ------------------------------------------------------------------ week plan
 
 /**
@@ -2395,7 +2480,16 @@ async function route(req: Request): Promise<Response> {
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
-    return json(await lectureFlashcards(lecture.lecture_id as number));
+    return json(await studentFlashcards(uid, lecture.lecture_id as number));
+  }
+  if ((m = path.match(/^\/flashcards\/(\d+)\/reviews$/)) && method === "POST") {
+    return json(await reviewFlashcard(uid, positiveInt(m[1], "card_id"), await jsonBody(req)), 201);
+  }
+  if (path === "/flashcards/due" && method === "GET") {
+    const course = url.searchParams.get("course_id");
+    const courseId = course === null ? null : positiveInt(course, "course_id");
+    if (courseId !== null) await requireMember(uid, courseId);
+    return json(await dueFlashcards(uid, courseId));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "POST") {
     return json(await makeFlashcards(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));

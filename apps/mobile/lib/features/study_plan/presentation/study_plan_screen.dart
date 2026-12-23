@@ -11,6 +11,7 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/plan_change_text.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/flashcards/data/flashcards_repository.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 class StudyPlanScreen extends ConsumerStatefulWidget {
@@ -98,6 +99,8 @@ class _StudyPlanScreenState extends ConsumerState<StudyPlanScreen> {
                       selected: dayIndex,
                       onSelected: (index) => setState(() => _dayIndex = index),
                     ),
+                    const _DueCardsCard(),
+                    const SizedBox(height: 16),
                     if (dayIndex > 0)
                       _DayTasks(day: days[dayIndex])
                     else if (isAllDone)
@@ -495,6 +498,43 @@ class _CountdownCard extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Flashcards marked "review again" (or due again after "I know it") come
+/// back here on their day. Hidden when nothing is due or the count can't load.
+class _DueCardsCard extends ConsumerWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final due = ref.watch(dueFlashcardsProvider).value ?? const <Flashcard>[];
+    if (due.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 12),
+      child: GlassCard(
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.style_rounded, color: AppColors.warning),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                l10n.dueCardsTitle(due.length),
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+            AppButton(
+              label: l10n.dueCardsAction,
+              isExpanded: false,
+              onPressed: () => context.push('/flashcards/due'),
+            ),
+          ],
+        ),
       ),
     );
   }

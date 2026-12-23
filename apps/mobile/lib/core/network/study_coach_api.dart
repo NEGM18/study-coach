@@ -254,6 +254,33 @@ class StudyCoachApi {
     simulated: () => store.flashcards(lectureId),
   );
 
+  /// Keeps the student's "I know it" or "review again" pick on one card
+  /// (`POST /flashcards/{id}/reviews`). The answer's `review` has the card's
+  /// `box` and the `due_on` day it comes back. Always asks the real API in
+  /// fallback mode, so a pick that wasn't saved never looks saved.
+  Future<Json> reviewFlashcard(int cardId, {required bool isKnown}) =>
+      fallback.run(
+        operation: 'POST /flashcards/$cardId/reviews',
+        isLiveOnly: true,
+        live: () => _post(
+          '/flashcards/$cardId/reviews',
+          data: <String, Object?>{'is_known': isKnown},
+        ),
+        simulated: () => store.reviewFlashcard(cardId, isKnown: isKnown),
+      );
+
+  /// Cards due for review today or earlier across the student's courses
+  /// (`GET /flashcards/due`), longest overdue first, each with its
+  /// `lecture_id` and `lecture_title`.
+  Future<List<Json>> getDueFlashcards({int? courseId}) => fallback.run(
+    operation: 'GET /flashcards/due',
+    live: () => _getList(
+      '/flashcards/due',
+      query: courseId == null ? null : <String, dynamic>{'course_id': courseId},
+    ),
+    simulated: store.dueFlashcards,
+  );
+
   /// [attempt] has the `QuizAttemptRequest` fields: `question_id`,
   /// `attempt_order`, `selected_index`, and optionally `response_time_ms`,
   /// `attempt_count`, `hint_count`.

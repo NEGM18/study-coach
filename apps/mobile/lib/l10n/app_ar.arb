@@ -839,5 +839,43 @@
         "type": "String"
       }
     }
+  },
+  "contentAllTopics": "الكل · {count}",
+  "@contentAllTopics": {
+    "description": "First topic chip in a lecture's Content tab: every excerpt, with the count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCountChip": "{name} · {count}",
+  "@topicCountChip": {
+    "description": "A topic chip: the syllabus topic Model C tagged and how many excerpts carry it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicFilterLabel": "المواضيع في المحاضرة",
+  "slideNumber": "شريحة {number}",
+  "@slideNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageNumber": "صفحة {number}",
+  "@pageNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
   }
 }

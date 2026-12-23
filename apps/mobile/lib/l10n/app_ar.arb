@@ -388,6 +388,48 @@
   "recordInApp": "سجّل من التطبيق",
   "recordSoon": "التسجيل هيبقى متاح قريب",
   "reminderNote": "هنفكرك كل يوم الساعة ٨ بالليل.",
+  "reminderChannelDescription": "تذكير بخطة المذاكرة وبالامتحانات اللي جاية.",
+  "reminderChannelName": "تذكيرات المذاكرة",
+  "reminderDailyBody": "{minutes} دقيقة النهارده، هنبدأ بـ {topic}.",
+  "@reminderDailyBody": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderDailyBodyGeneric": "خطة مذاكرة النهارده جاهزة.",
+  "reminderDailyTitle": "وقت المذاكرة",
+  "reminderExamBody": "{days, plural, =1{امتحانك بكرة.} =2{فاضل يومين على امتحانك.} few{فاضل {days} أيام على امتحانك.} other{فاضل {days} يوم على امتحانك.}} كويز صغير دلوقتي هيفرق.",
+  "@reminderExamBody": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "reminderExamTitle": "امتحان {course} قرّب",
+  "@reminderExamTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderNoteAt": "هنفكرك كل يوم الساعة {time}.",
+  "@reminderNoteAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderNoteOff": "التذكير اليومي مقفول. تقدر تفتحه من هنا أو من صفحتك.",
+  "reminderTime": "ميعاد التذكير",
+  "remindersBlocked": "الإشعارات مقفولة لمدرب الدراسة. افتحها من إعدادات الموبايل.",
   "replyFlashcards": "عملتلك كروت مراجعة من آخر محاضرة:",
   "replyCoachOffline": "معرفتش أوصل للمدرّس دلوقتي، فمعنديش إجابة لسه. اتأكد من النت واسأل تاني.",
   "replyNoLecture": "لسه مفيش محاضرة جاهزة. ارفع واحدة وأنا هلخصهالك.",

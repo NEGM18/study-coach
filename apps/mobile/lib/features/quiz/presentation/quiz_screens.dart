@@ -13,6 +13,8 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/quiz/data/quiz_progress_store.dart';
+import 'package:study_coach/features/quiz/domain/quiz_progress.dart';
 import 'package:study_coach/features/quiz/presentation/explanation_choice.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -183,6 +185,21 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   Timer? _tick;
   Map<int, double>? _masteryBefore;
 
+  /// Saved progress for this lecture, loaded once; applied when the
+  /// questions arrive and still fit.
+  late final Future<QuizProgress?> _saved = ref
+      .read(quizProgressStoreProvider)
+      .load(widget.lectureId);
+  bool _isRestoreChecked = false;
+
+  /// Time spent before a save and exit, added to the clock after resuming.
+  Duration _elapsedBefore = Duration.zero;
+
+  /// Question number the quiz was resumed at, for the banner; null otherwise.
+  int? _resumedAt;
+
+  Duration get _elapsed => _elapsedBefore + _clock.elapsed;
+
   @override
   void initState() {
     super.initState();
@@ -222,12 +239,105 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       _result = result;
       _answers.add(_Answer(question, selected, result));
     });
+    // Saved after every answer, so even a closed app resumes here.
+    unawaited(_saveProgress());
+  }
+
+  QuizProgress _progress() {
+    final lecture = ref.read(lectureProvider(widget.lectureId)).value;
+    final total = ref.read(questionsProvider(widget.lectureId)).value?.length;
+    final max = widget.maxQuestions;
+    return QuizProgress(
+      lectureId: widget.lectureId,
+      courseId: widget.courseId ?? lecture?.courseId,
+      maxQuestions: max,
+      lectureTitle: lecture?.title ?? '',
+      questionCount: max == null || total == null
+          ? total ?? 0
+          : (max < total ? max : total),
+      nextIndex: _answers.length,
+      answers: <SavedAnswer>[
+        for (final answer in _answers)
+          SavedAnswer(
+            questionId: answer.question.id,
+            selected: answer.selected,
+            isCorrect: answer.result.isCorrect,
+            correctIndex: answer.result.correctIndex,
+          ),
+      ],
+      elapsed: _elapsed,
+      savedAt: DateTime.now(),
+    );
+  }
+
+  Future<void> _saveProgress() async {
+    final store = ref.read(quizProgressStoreProvider);
+    if (_answers.isEmpty) {
+      await store.clear(widget.lectureId);
+    } else {
+      await store.save(_progress());
+    }
+    ref.invalidate(unfinishedQuizzesProvider);
+  }
+
+  Future<void> _clearProgress() async {
+    await ref.read(quizProgressStoreProvider).clear(widget.lectureId);
+    ref.invalidate(unfinishedQuizzesProvider);
+  }
+
+  /// Puts back a saved quiz: the answers so far, the next question and the
+  /// time spent. Ignored when the lecture's questions changed since.
+  Future<void> _restore(List<QuizQuestion> rows) async {
+    final saved = await _saved;
+    if (!mounted || saved == null || _answers.isNotEmpty) {
+      return;
+    }
+    if (!saved.fits(<int>[for (final row in rows) row.id])) {
+      await _clearProgress();
+      return;
+    }
+    setState(() {
+      for (final (index, answer) in saved.answers.indexed) {
+        _answers.add(
+          _Answer(
+            rows[index],
+            answer.selected,
+            AnswerResult(
+              isCorrect: answer.isCorrect,
+              correctIndex: answer.correctIndex,
+            ),
+          ),
+        );
+      }
+      _index = saved.nextIndex;
+      _elapsedBefore = saved.elapsed;
+      _resumedAt = saved.nextIndex + 1;
+      _clock
+        ..reset()
+        ..start();
+    });
+  }
+
+  void _startOver() {
+    unawaited(_clearProgress());
+    setState(() {
+      _index = 0;
+      _selected = null;
+      _result = null;
+      _resumedAt = null;
+      _answers.clear();
+      _elapsedBefore = Duration.zero;
+      _clock
+        ..reset()
+        ..start();
+    });
   }
 
   void _next(List<QuizQuestion> questions, Lecture? lecture) {
     if (_index + 1 >= questions.length) {
       _tick?.cancel();
       _clock.stop();
+      unawaited(_clearProgress());
       unawaited(
         ref
             .read(profileSyncProvider)
@@ -239,7 +349,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                 total: _answers.length,
                 finishedAt: DateTime.now(),
               ),
-              elapsed: _clock.elapsed,
+              elapsed: _elapsed,
               lectureId: lecture?.id,
             ),
       );
@@ -248,6 +358,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       _index++;
       _selected = null;
       _result = null;
+      _resumedAt = null;
     });
   }
 
@@ -298,6 +409,16 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       ),
     );
     if ((shouldLeave ?? false) && mounted) {
+      await _saveProgress();
+      if (!mounted) {
+        return;
+      }
+      if (_answers.isNotEmpty) {
+        showAppSnack(
+          context,
+          AppLocalizations.of(context).quizSavedForLater(_answers.length + 1),
+        );
+      }
       context.canPop() ? context.pop() : context.go('/');
     }
   }
@@ -321,18 +442,16 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           final rows = max == null || max >= all.length
               ? all
               : all.take(max).toList();
+          if (!_isRestoreChecked) {
+            _isRestoreChecked = true;
+            unawaited(_restore(rows));
+          }
           if (_index >= rows.length) {
             return _QuizResults(
               answers: _answers,
               courseId: courseId,
               masteryBefore: _masteryBefore ?? const <int, double>{},
-              onRetake: () => setState(() {
-                _index = 0;
-                _answers.clear();
-                _clock
-                  ..reset()
-                  ..start();
-              }),
+              onRetake: _startOver,
             );
           }
           return _buildQuestion(context, rows, lecture, l10n);
@@ -350,7 +469,8 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     final question = rows[_index];
     final result = _result;
     final textTheme = Theme.of(context).textTheme;
-    final elapsed = _clock.elapsed.inSeconds.toDouble();
+    final elapsed = _elapsed.inSeconds.toDouble();
+    final resumedAt = _resumedAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -394,6 +514,14 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           child: ListView(
             padding: const EdgeInsetsDirectional.all(20),
             children: <Widget>[
+              if (resumedAt != null) ...<Widget>[
+                _ResumedBanner(
+                  questionNumber: resumedAt,
+                  total: rows.length,
+                  onStartOver: _startOver,
+                ),
+                const SizedBox(height: 14),
+              ],
               Text(question.stem, style: textTheme.titleLarge),
               if (question.answerCheck != AnswerCheck.unchecked) ...<Widget>[
                 const SizedBox(height: 8),
@@ -478,6 +606,41 @@ class _Feedback extends StatelessWidget {
           ? l10n.wrongFeedback
           : l10n.wrongWithAnswer(correctText),
       text: l10n.feedbackSource,
+    );
+  }
+}
+
+/// "Picked up where you left off: question 3 of 5", with a way to start over.
+class _ResumedBanner extends StatelessWidget {
+  const new({
+    required this.questionNumber,
+    required this.total,
+    required this.onStartOver,
+  });
+
+  final int questionNumber;
+  final int total;
+  final VoidCallback onStartOver;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        InfoBanner(
+          icon: Icons.history_rounded,
+          title: l10n.quizResumedTitle,
+          text: l10n.quizResumedBody(questionNumber, total),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            onPressed: onStartOver,
+            child: Text(l10n.quizStartOver),
+          ),
+        ),
+      ],
     );
   }
 }

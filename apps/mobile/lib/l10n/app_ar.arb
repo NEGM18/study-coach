@@ -580,6 +580,28 @@
   "removeDate": "امسح الميعاد",
   "saveFailed": "معرفناش نحفظ. اتأكد من النت وجرّب تاني.",
   "saveAndExit": "احفظ واخرج",
+  "quizSavedForLater": "اتحفظ. هتكمّل من سؤال {n}.",
+  "@quizSavedForLater": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "quizResumedTitle": "كمّلنا من مكان ما وقفت",
+  "quizResumedBody": "سؤال {n} من {total}. إجاباتك اللي فاتت محفوظة.",
+  "@quizResumedBody": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "quizStartOver": "ابدأ من الأول",
+  "unfinishedQuizzes": "اختبارات مكمّلتهاش",
   "searchCourses": "دوّر على مادة",
   "seeDetails": "التفاصيل",
   "seeResult": "شوف النتيجة",

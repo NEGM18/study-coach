@@ -235,6 +235,16 @@ class StudyCoachApi {
     simulated: () => store.questions(lectureId),
   );
 
+  /// The questions of a new quiz (`GET /quiz-questions`) by lecture, topic,
+  /// whole course or placement. [query] has `scope` and `course_id`,
+  /// `lecture_id`, `topic_id` (comma separated) and `count` as needed. The
+  /// answer has `questions`, plus `requested` and `available` counts.
+  Future<Json> getQuizQuestions(Map<String, dynamic> query) => fallback.run(
+    operation: 'GET /quiz-questions',
+    live: () => _getMap('/quiz-questions', query: query),
+    simulated: () => store.quizQuestions(query),
+  );
+
   /// The lecture's generated flashcards in order (`GET /lectures/{id}/flashcards`).
   /// Each row has `front`, `back`, and the `chunk_id`, `start_s` and
   /// `slide_no` of the excerpt its answer comes from. Empty until made.
@@ -258,6 +268,33 @@ class StudyCoachApi {
       options: Options(receiveTimeout: _makeCardsTimeout),
     ),
     simulated: () => store.flashcards(lectureId),
+  );
+
+  /// Keeps the student's "I know it" or "review again" pick on one card
+  /// (`POST /flashcards/{id}/reviews`). The answer's `review` has the card's
+  /// `box` and the `due_on` day it comes back. Always asks the real API in
+  /// fallback mode, so a pick that wasn't saved never looks saved.
+  Future<Json> reviewFlashcard(int cardId, {required bool isKnown}) =>
+      fallback.run(
+        operation: 'POST /flashcards/$cardId/reviews',
+        isLiveOnly: true,
+        live: () => _post(
+          '/flashcards/$cardId/reviews',
+          data: <String, Object?>{'is_known': isKnown},
+        ),
+        simulated: () => store.reviewFlashcard(cardId, isKnown: isKnown),
+      );
+
+  /// Cards due for review today or earlier across the student's courses
+  /// (`GET /flashcards/due`), longest overdue first, each with its
+  /// `lecture_id` and `lecture_title`.
+  Future<List<Json>> getDueFlashcards({int? courseId}) => fallback.run(
+    operation: 'GET /flashcards/due',
+    live: () => _getList(
+      '/flashcards/due',
+      query: courseId == null ? null : <String, dynamic>{'course_id': courseId},
+    ),
+    simulated: store.dueFlashcards,
   );
 
   /// [attempt] has the `QuizAttemptRequest` fields: `question_id`,
@@ -295,6 +332,24 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{},
   );
 
+  /// The plan as days (`GET /study-plan/week`): every course's plan spread
+  /// over the next 7 days up to its exam, inside the daily minutes, plus the
+  /// latest `change` and its reason (null when nothing changed lately). The
+  /// arguments are only for the simulated plan; the server reads its own.
+  Future<Json> getWeekPlan({
+    List<int> courseIds = const <int>[],
+    Map<int, DateTime> examDates = const <int, DateTime>{},
+    int dailyMinutes = 60,
+  }) => fallback.run(
+    operation: 'GET /study-plan/week',
+    live: () => _getMap('/study-plan/week'),
+    simulated: () => store.weekPlan(
+      courseIds: courseIds,
+      examDates: examDates,
+      dailyMinutes: dailyMinutes,
+    ),
+  );
+
   /// The student's profile, exam dates, streak and last 7 days' minutes.
   ///
   /// Always asks the real API in fallback mode: a simulated profile would
@@ -313,6 +368,18 @@ class StudyCoachApi {
     isLiveOnly: true,
     live: () => _send('PATCH', '/me', data: changes),
     simulated: () => <String, Object?>{},
+  );
+
+  /// Deletes the student's account on the server (`DELETE /me`): their
+  /// progress and the lectures only they can see. Lectures shared with a
+  /// class stay for classmates. Live only: a simulated "deleted" would claim
+  /// data was removed when it wasn't.
+  Future<Json> deleteAccount() => fallback.run(
+    operation: 'DELETE /me',
+    isLiveOnly: true,
+    live: () =>
+        _send('DELETE', '/me', data: <String, Object?>{'confirm': 'DELETE'}),
+    simulated: () => <String, Object?>{'deleted': true},
   );
 
   /// Saves the final exam day of [courseId] (`YYYY-MM-DD`).
@@ -372,6 +439,27 @@ class StudyCoachApi {
       query: <String, dynamic>{'source': source, 'source_key': sourceKey},
     ),
     simulated: () => <String, Object?>{},
+  );
+
+  /// The student's notices, newest first, with `unread_count`. The server
+  /// writes them (lecture ready or failed, plan updated, exam soon).
+  Future<Json> getNotifications({int limit = 50}) => fallback.run(
+    operation: 'GET /notifications',
+    live: () =>
+        _getMap('/notifications', query: <String, dynamic>{'limit': limit}),
+    simulated: store.notifications,
+  );
+
+  /// Marks [ids] read, or every notice when null; returns `unread_count`.
+  Future<Json> markNotificationsRead([List<int>? ids]) => fallback.run(
+    operation: 'POST /notifications/read',
+    live: () => _post(
+      '/notifications/read',
+      data: ids == null
+          ? <String, Object?>{}
+          : <String, Object?>{'notification_ids': ids},
+    ),
+    simulated: () => store.markNoticesRead(ids),
   );
 
   Future<List<Json>> _getList(

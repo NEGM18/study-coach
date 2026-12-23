@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/audio/lecture_player.dart';
+import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
@@ -333,7 +334,7 @@ class _WeakTopicsReply extends ConsumerWidget {
         card: AppButton(
           label: l10n.placementQuiz,
           icon: Icons.checklist_rounded,
-          onPressed: () => context.push('/quiz/start?course=$courseId'),
+          onPressed: () => context.push(placementQuizLocation(courseId)),
         ),
       );
     }
@@ -363,7 +364,14 @@ class _WeakTopicsReply extends ConsumerWidget {
               child: AppButton(
                 label: l10n.practiceThem,
                 icon: Icons.checklist_rounded,
-                onPressed: () => context.push('/quiz/start?course=$courseId'),
+                onPressed: () => context.push(
+                  QuizRequest(
+                    scope: QuizScope.topic,
+                    courseId: courseId,
+                    topicIds: <int>[for (final row in weakest) row.topic.id],
+                    count: quizCountChoices[1],
+                  ).location,
+                ),
               ),
             ),
           ],

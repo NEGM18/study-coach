@@ -1,51 +1,90 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
+import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
-import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/data/week_plan.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/plan_change_text.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/quiz/data/quiz_set_repository.dart';
 import 'package:study_coach/features/quiz/presentation/explanation_choice.dart';
+import 'package:study_coach/features/quiz/presentation/quiz_feedback_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
-/// The lecture a course quiz draws from: the newest finished lecture of the
-/// course, else the sample lecture so the flow always has questions.
-final FutureProviderFamily<int, int> quizLectureProvider =
-    FutureProvider.family<int, int>((ref, courseId) async {
-      final lecture = await ref.watch(latestLectureProvider(courseId).future);
-      return lecture?.id ?? demoLectureId;
-    });
-
-/// Start: choose topic or lecture and how many questions.
+/// Start: choose a topic, a lecture or the whole course, and how many
+/// questions (5, 10 or 15).
 class QuizStartScreen extends ConsumerStatefulWidget {
-  const new({required this.courseId, super.key});
+  const new({required this.courseId, this.initialTopicId, super.key});
 
   final int courseId;
+
+  /// Preselected topic, e.g. when the student tapped a topic row.
+  final int? initialTopicId;
 
   @override
   ConsumerState<QuizStartScreen> createState() => _QuizStartScreenState();
 }
 
 class _QuizStartScreenState extends ConsumerState<QuizStartScreen> {
-  int _count = 5;
-  int? _topicId;
+  int _count = quizCountChoices.first;
+  QuizScope _scope = QuizScope.topic;
+  late int? _topicId = widget.initialTopicId;
+  int? _lectureId;
+
+  QuizRequest? _request(List<TopicProgress>? topics, List<Lecture> lectures) {
+    switch (_scope) {
+      case QuizScope.topic:
+        final topicId = _topicId ?? topics?.firstOrNull?.topic.id;
+        return topicId == null
+            ? null
+            : QuizRequest(
+                scope: QuizScope.topic,
+                courseId: widget.courseId,
+                topicIds: <int>[topicId],
+                count: _count,
+              );
+      case QuizScope.lecture:
+        final lectureId = _lectureId ?? lectures.firstOrNull?.id;
+        return lectureId == null
+            ? null
+            : QuizRequest(
+                scope: QuizScope.lecture,
+                courseId: widget.courseId,
+                lectureId: lectureId,
+                count: _count,
+              );
+      case QuizScope.course:
+      case QuizScope.placement:
+        return QuizRequest(
+          scope: _scope,
+          courseId: widget.courseId,
+          count: _count,
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final course = ref.watch(courseProvider(widget.courseId)).value;
     final topics = ref.watch(topicProgressProvider(widget.courseId)).value;
-    final lectureId = ref.watch(quizLectureProvider(widget.courseId)).value;
+    final lectures = <Lecture>[
+      for (final lecture
+          in ref.watch(lecturesProvider(widget.courseId)).value ??
+              const <Lecture>[])
+        if (lecture.status == LectureStatus.done) lecture,
+    ];
     final isArabic = isArabicContext(context);
     final textTheme = Theme.of(context).textTheme;
+    final request = _request(topics, lectures);
     return AppScaffold(
       body: Column(
         children: <Widget>[
@@ -69,36 +108,44 @@ class _QuizStartScreenState extends ConsumerState<QuizStartScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Text(l10n.topicLabel, style: textTheme.labelLarge),
+                Text(l10n.quizOnLabel, style: textTheme.labelLarge),
                 const SizedBox(height: 8),
-                GlassCard(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-                  child: RadioGroup<int>(
-                    groupValue: _topicId ?? topics?.first.topic.id,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    for (final (scope, label) in <(QuizScope, String)>[
+                      (QuizScope.topic, l10n.quizScopeTopic),
+                      (QuizScope.lecture, l10n.quizScopeLecture),
+                      (QuizScope.course, l10n.quizScopeCourse),
+                    ])
+                      AppChip(
+                        label: label,
+                        isSelected: _scope == scope,
+                        onTap: () => setState(() => _scope = scope),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_scope == QuizScope.topic)
+                  _TopicChoice(
+                    topics: topics ?? const <TopicProgress>[],
+                    selected: _topicId ?? topics?.firstOrNull?.topic.id,
                     onChanged: (value) => setState(() => _topicId = value),
-                    child: Column(
-                      children: <Widget>[
-                        for (final row in topics ?? const <TopicProgress>[])
-                          RadioListTile<int>(
-                            value: row.topic.id,
-                            activeColor: AppColors.primary,
-                            title: Text(
-                              row.topic.displayName(isArabic: isArabic),
-                              style: textTheme.labelLarge,
-                            ),
-                            secondary: Text(
-                              row.mastery == null
-                                  ? l10n.levelNotStarted
-                                  : percent(row.mastery ?? 0),
-                              style: textTheme.bodySmall?.copyWith(
-                                color: masteryColor(row.mastery),
-                              ),
-                            ),
-                          ),
-                      ],
+                  )
+                else if (_scope == QuizScope.lecture)
+                  _LectureChoice(
+                    lectures: lectures,
+                    selected: _lectureId ?? lectures.firstOrNull?.id,
+                    onChanged: (value) => setState(() => _lectureId = value),
+                  )
+                else
+                  Text(
+                    l10n.courseQuizHint,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
                     ),
                   ),
-                ),
                 const SizedBox(height: 20),
                 Row(
                   children: <Widget>[
@@ -115,7 +162,7 @@ class _QuizStartScreenState extends ConsumerState<QuizStartScreen> {
                 const SizedBox(height: 8),
                 Row(
                   children: <Widget>[
-                    for (final count in <int>[5, 10, 15]) ...<Widget>[
+                    for (final count in quizCountChoices) ...<Widget>[
                       AppChip(
                         label: '$count',
                         isSelected: _count == count,
@@ -133,14 +180,104 @@ class _QuizStartScreenState extends ConsumerState<QuizStartScreen> {
             child: AppButton(
               label: l10n.startQuiz,
               icon: Icons.play_arrow_rounded,
-              onPressed: lectureId == null
+              onPressed: request == null
                   ? null
-                  : () => context.pushReplacement(
-                      '/quiz/$lectureId?course=${widget.courseId}',
-                    ),
+                  : () => context.pushReplacement(request.location),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TopicChoice extends StatelessWidget {
+  const new({
+    required this.topics,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<TopicProgress> topics;
+  final int? selected;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isArabic = isArabicContext(context);
+    final textTheme = Theme.of(context).textTheme;
+    return GlassCard(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+      child: RadioGroup<int>(
+        groupValue: selected,
+        onChanged: onChanged,
+        child: Column(
+          children: <Widget>[
+            for (final row in topics)
+              RadioListTile<int>(
+                value: row.topic.id,
+                activeColor: AppColors.primary,
+                title: Text(
+                  row.topic.displayName(isArabic: isArabic),
+                  style: textTheme.labelLarge,
+                ),
+                secondary: Text(
+                  row.mastery == null
+                      ? l10n.levelNotStarted
+                      : percent(row.mastery ?? 0),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: masteryColor(row.mastery),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LectureChoice extends StatelessWidget {
+  const new({
+    required this.lectures,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<Lecture> lectures;
+  final int? selected;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isArabic = isArabicContext(context);
+    final textTheme = Theme.of(context).textTheme;
+    if (lectures.isEmpty) {
+      return Text(
+        l10n.noFinishedLectures,
+        style: textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+      );
+    }
+    return GlassCard(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+      child: RadioGroup<int>(
+        groupValue: selected,
+        onChanged: onChanged,
+        child: Column(
+          children: <Widget>[
+            for (final lecture in lectures)
+              RadioListTile<int>(
+                value: lecture.id,
+                activeColor: AppColors.primary,
+                title: Text(
+                  lecture.displayTitle(isArabic: isArabic),
+                  style: textTheme.labelLarge,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -156,15 +293,10 @@ class _Answer {
 
 /// Question → feedback → next, then the results.
 class QuizScreen extends ConsumerStatefulWidget {
-  const new({
-    required this.lectureId,
-    this.courseId,
-    this.maxQuestions,
-    super.key,
-  });
+  const new({required this.request, this.maxQuestions, super.key});
 
-  final int lectureId;
-  final int? courseId;
+  /// What the quiz asks about: a lecture, topics, the course or placement.
+  final QuizRequest request;
 
   /// Caps the quiz length, e.g. 3 questions for a 2-minute watch session.
   final int? maxQuestions;
@@ -178,10 +310,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   int? _selected;
   AnswerResult? _result;
   bool _isSubmitting = false;
+  int _hintCount = 0;
   final List<_Answer> _answers = <_Answer>[];
   final Stopwatch _clock = Stopwatch()..start();
   Timer? _tick;
   Map<int, double>? _masteryBefore;
+
+  /// The plan's latest change before this quiz (0 for none, null while
+  /// loading), so the results show only a change this quiz caused.
+  int? _changeBefore;
 
   @override
   void initState() {
@@ -199,7 +336,8 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     super.dispose();
   }
 
-  int _courseId(Lecture? lecture) => widget.courseId ?? lecture?.courseId ?? 1;
+  int _courseId(Lecture? lecture) =>
+      widget.request.courseId ?? lecture?.courseId ?? 1;
 
   Future<void> _confirm(QuizQuestion question) async {
     final selected = _selected;
@@ -213,6 +351,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           question: question,
           selectedIndex: selected,
           attemptOrder: _index + 1,
+          hintCount: _hintCount,
         );
     if (!mounted) {
       return;
@@ -228,19 +367,21 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     if (_index + 1 >= questions.length) {
       _tick?.cancel();
       _clock.stop();
+      // The plan is rebuilt once, for the whole quiz, so its reason names it.
+      ref.invalidate(weekPlanProvider);
       unawaited(
         ref
             .read(profileSyncProvider)
             .finishQuiz(
               QuizRecord(
                 courseId: _courseId(lecture),
-                title: lecture?.title ?? '',
+                title: _historyTitle(lecture),
                 correct: _answers.where((a) => a.result.isCorrect).length,
                 total: _answers.length,
                 finishedAt: DateTime.now(),
               ),
               elapsed: _clock.elapsed,
-              lectureId: lecture?.id,
+              lectureId: widget.request.lectureId,
             ),
       );
     }
@@ -248,7 +389,45 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       _index++;
       _selected = null;
       _result = null;
+      _hintCount = 0;
     });
+  }
+
+  /// The quiz's name in the quiz history, in English as before.
+  String _historyTitle(Lecture? lecture) {
+    if (lecture != null) {
+      return lecture.title;
+    }
+    final course = ref.read(courseProvider(_courseId(lecture))).value;
+    return course?.name ?? '';
+  }
+
+  /// The header: the lecture, the topic, the course, or "Placement quiz".
+  String _title(AppLocalizations l10n, Lecture? lecture) {
+    final isArabic = isArabicContext(context);
+    if (lecture != null) {
+      return l10n.quizOf(lecture.displayTitle(isArabic: isArabic));
+    }
+    final courseId = _courseId(lecture);
+    final course = ref.watch(courseProvider(courseId)).value;
+    final courseName = course?.displayName(isArabic: isArabic) ?? '';
+    switch (widget.request.scope) {
+      case QuizScope.placement:
+        return l10n.placementQuiz;
+      case QuizScope.course:
+        return l10n.courseQuizOf(courseName);
+      case QuizScope.topic:
+        final topics =
+            ref.watch(topicsProvider(courseId)).value ?? const <Topic>[];
+        final names = <String>[
+          for (final topic in topics)
+            if (widget.request.topicIds.contains(topic.id))
+              topic.displayName(isArabic: isArabic),
+        ];
+        return names.isEmpty ? l10n.quiz : l10n.quizOf(names.join('، '));
+      case QuizScope.lecture:
+        return l10n.quiz;
+    }
   }
 
   Future<void> _confirmLeave() async {
@@ -305,37 +484,63 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final questions = ref.watch(questionsProvider(widget.lectureId));
-    final lecture = ref.watch(lectureProvider(widget.lectureId)).value;
+    final quiz = ref.watch(quizSetProvider(widget.request));
+    final lectureId = widget.request.lectureId;
+    final lecture = lectureId == null
+        ? null
+        : ref.watch(lectureProvider(lectureId)).value;
     final courseId = _courseId(lecture);
     final mastery = ref.watch(masteryProvider(courseId)).value;
     _masteryBefore ??= mastery;
+    final week = ref.watch(weekPlanProvider);
+    if (_changeBefore == null && _index == 0 && week.hasValue) {
+      _changeBefore = week.value?.change?.id ?? 0;
+    }
     return AppScaffold(
-      body: questions.when(
+      body: quiz.when(
         loading: () => const LoadingView(),
         error: (_, _) => ErrorView(
-          onRetry: () => ref.invalidate(questionsProvider(widget.lectureId)),
+          onRetry: () => ref.invalidate(quizSetProvider(widget.request)),
         ),
-        data: (all) {
+        data: (set) {
           final max = widget.maxQuestions;
+          final all = set.questions;
           final rows = max == null || max >= all.length
               ? all
               : all.take(max).toList();
+          if (rows.isEmpty) {
+            return _EmptyQuiz(courseId: courseId);
+          }
           if (_index >= rows.length) {
             return _QuizResults(
               answers: _answers,
               courseId: courseId,
               masteryBefore: _masteryBefore ?? const <int, double>{},
-              onRetake: () => setState(() {
-                _index = 0;
-                _answers.clear();
-                _clock
-                  ..reset()
-                  ..start();
-              }),
+              changeBefore: _changeBefore,
+              onRetake: () {
+                // A sampled quiz draws new questions; a lecture's stays.
+                ref.invalidate(quizSetProvider(widget.request));
+                setState(() {
+                  _index = 0;
+                  _answers.clear();
+                  _masteryBefore = null;
+                  _changeBefore = null;
+                  _clock
+                    ..reset()
+                    ..start();
+                });
+              },
             );
           }
-          return _buildQuestion(context, rows, lecture, l10n);
+          return _buildQuestion(
+            context,
+            rows,
+            lecture,
+            l10n,
+            shortNote: _index == 0 && set.isShort && max == null
+                ? l10n.quizShortNote(rows.length)
+                : null,
+          );
         },
       ),
     );
@@ -345,8 +550,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     BuildContext context,
     List<QuizQuestion> rows,
     Lecture? lecture,
-    AppLocalizations l10n,
-  ) {
+    AppLocalizations l10n, {
+    String? shortNote,
+  }) {
     final question = rows[_index];
     final result = _result;
     final textTheme = Theme.of(context).textTheme;
@@ -355,11 +561,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         ScreenHeader(
-          title: lecture == null
-              ? l10n.quiz
-              : l10n.quizOf(
-                  lecture.displayTitle(isArabic: isArabicContext(context)),
-                ),
+          title: _title(l10n, lecture),
           backIcon: Icons.close_rounded,
           onBack: _confirmLeave,
           trailing: Row(
@@ -387,6 +589,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
               ),
               const SizedBox(height: 8),
               ThinBar(value: (_index + 1) / rows.length, height: 4),
+              if (shortNote != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  shortNote,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -415,8 +626,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                         : null,
                   ),
                 ),
-              if (result != null) _Feedback(result: result, question: question),
-              if (result != null) ExplanationChoice(questionId: question.id),
+              if (result != null)
+                QuizFeedbackCard(result: result, question: question),
+              if (result != null)
+                ExplanationChoice(
+                  questionId: question.id,
+                  // A stored explanation is already shown above; the server
+                  // may still ask which of two explanations is clearer.
+                  showSingle: result.explanation == null,
+                ),
             ],
           ),
         ),
@@ -430,7 +648,10 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                       kind: AppButtonKind.ghost,
                       isExpanded: false,
                       icon: Icons.lightbulb_outline_rounded,
-                      onPressed: () => showAppSnack(context, l10n.hintText),
+                      onPressed: () {
+                        setState(() => _hintCount++);
+                        showAppSnack(context, question.hint ?? l10n.hintText);
+                      },
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -456,28 +677,33 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   }
 }
 
-class _Feedback extends StatelessWidget {
-  const new({required this.result, required this.question});
+/// The topic or course has no questions yet: they come from lectures.
+class _EmptyQuiz extends StatelessWidget {
+  const new({required this.courseId});
 
-  final AnswerResult result;
-  final QuizQuestion question;
+  final int courseId;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final correctIndex = result.correctIndex;
-    final correctText = correctIndex == null
-        ? null
-        : question.choices[correctIndex];
-    return InfoBanner(
-      color: result.isCorrect ? AppColors.success : AppColors.danger,
-      icon: result.isCorrect ? Icons.check_rounded : Icons.close_rounded,
-      title: result.isCorrect
-          ? l10n.correctFeedback
-          : correctText == null
-          ? l10n.wrongFeedback
-          : l10n.wrongWithAnswer(correctText),
-      text: l10n.feedbackSource,
+    return Column(
+      children: <Widget>[
+        ScreenHeader(title: l10n.quiz),
+        Expanded(
+          child: EmptyState(
+            icon: Icons.quiz_outlined,
+            title: l10n.quizEmptyTitle,
+            body: l10n.quizEmptyBody,
+            action: AppButton(
+              label: l10n.uploadLecture,
+              icon: Icons.upload_rounded,
+              isExpanded: false,
+              onPressed: () =>
+                  context.pushReplacement('/upload?course=$courseId'),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -487,12 +713,14 @@ class _QuizResults extends ConsumerWidget {
     required this.answers,
     required this.courseId,
     required this.masteryBefore,
+    required this.changeBefore,
     required this.onRetake,
   });
 
   final List<_Answer> answers;
   final int courseId;
   final Map<int, double> masteryBefore;
+  final int? changeBefore;
   final VoidCallback onRetake;
 
   @override
@@ -570,11 +798,7 @@ class _QuizResults extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 14),
-        InfoBanner(
-          title: l10n.planUpdatedTitle,
-          text: l10n.planUpdatedAfterQuiz,
-          icon: Icons.sync_rounded,
-        ),
+        _PlanChangeBanner(changeBefore: changeBefore),
         SectionTitle(l10n.reviewAnswers),
         for (final (index, answer) in answers.indexed)
           Padding(
@@ -630,6 +854,33 @@ class _QuizResults extends ConsumerWidget {
           onPressed: onRetake,
         ),
       ],
+    );
+  }
+}
+
+/// "Plan updated: you got 2/5 in Deadlocks, so we added 15 min…" when this
+/// quiz changed the plan, else "your plan stays the same".
+class _PlanChangeBanner extends ConsumerWidget {
+  const new({required this.changeBefore});
+
+  final int? changeBefore;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final week = ref.watch(weekPlanProvider);
+    if (week.isLoading || week.hasError || !week.hasValue) {
+      return const SizedBox.shrink();
+    }
+    final plan = week.requireValue;
+    final change = plan.change;
+    final text = change == null || change.id == (changeBefore ?? 0)
+        ? null
+        : planChangeTextFor(context, ref, change, today: plan.today);
+    return InfoBanner(
+      title: text == null ? null : l10n.planUpdatedTitle,
+      text: text ?? l10n.planNoChangeAfterQuiz,
+      icon: Icons.sync_rounded,
     );
   }
 }

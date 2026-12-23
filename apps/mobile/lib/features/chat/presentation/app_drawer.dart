@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/today_plan.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/chat/presentation/chat_controller.dart';
+import 'package:study_coach/features/notifications/presentation/notifications_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Marks the drawer item that starts a fresh chat instead of navigating.
@@ -33,7 +36,7 @@ class AppDrawer extends ConsumerWidget {
         Icons.notifications_none_rounded,
         l10n.notifications,
         '/notifications',
-        session.unreadNotifications,
+        ref.watch(unreadNoticeCountProvider),
       ),
       (Icons.settings_outlined, l10n.navProfile, '/profile', 0),
     ];
@@ -116,41 +119,66 @@ class AppDrawer extends ConsumerWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(16),
-              child: GlassCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        const Icon(
-                          Icons.local_fire_department_rounded,
-                          color: AppColors.warning,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          l10n.streakDays(session.streakDays),
-                          style: textTheme.labelLarge,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const ThinBar(value: 0.66),
-                    const SizedBox(height: 8),
-                    Text(
-                      l10n.minutesLeftToday(20),
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            const Padding(
+              padding: EdgeInsetsDirectional.all(16),
+              child: _TodayGoalCard(),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Streak and today's goal: the minutes left in today's plan, the same plan
+/// and done tasks the plan screen shows. No minutes line until the plan has
+/// loaded, and none when there is no plan for today.
+class _TodayGoalCard extends ConsumerWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final session = ref.watch(sessionProvider);
+    final plans = ref.watch(todayPlanProvider(isArabicContext(context))).value;
+    final progress = plans == null
+        ? null
+        : TodayProgress.of(plans, session.doneTaskKeys);
+    final secondary = textTheme.bodySmall?.copyWith(
+      color: AppColors.textSecondary,
+    );
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Icon(
+                Icons.local_fire_department_rounded,
+                color: AppColors.warning,
+                size: 18,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                l10n.streakDays(session.streakDays),
+                style: textTheme.labelLarge,
+              ),
+            ],
+          ),
+          if (progress != null && progress.hasPlan) ...<Widget>[
+            const SizedBox(height: 10),
+            ThinBar(value: progress.share),
+            const SizedBox(height: 8),
+            Text(
+              progress.isDone
+                  ? l10n.todayGoalDone
+                  : l10n.minutesLeftToday(progress.minutesLeft),
+              key: const ValueKey<String>('drawer-minutes-left'),
+              style: secondary,
+            ),
+          ],
+        ],
       ),
     );
   }

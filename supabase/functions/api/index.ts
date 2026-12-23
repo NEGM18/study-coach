@@ -18,6 +18,7 @@
 // and WORKER_SECRET are set as Edge Function secrets. Nothing here is a client secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
+import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 
@@ -1475,6 +1476,7 @@ async function chat(uid: string, body: Json): Promise<Json> {
     }
     context += `[${c.chunk_id}] ${chunkLabel(c)} ${c.text.replace(/\s+/g, " ")}\n`;
   }
+  const styleLine = await prefs.coachStyle(preferenceStore, uid);
   const history = (Array.isArray(body.history) ? body.history as Json[] : []).slice(-8)
     .map((h) => `${h.is_user ? "Student" : "Coach"}: ${String(h.text ?? "").slice(0, 500)}`).join("\n");
   const prompt = [
@@ -1493,6 +1495,7 @@ async function chat(uid: string, body: Json): Promise<Json> {
     "- When several lectures cover it, prefer the ones uploaded by this student (their own recordings) and quote at least one of them.",
     "- The lecture list above is complete and current. Trust it over anything the coach said earlier in this conversation (for example an earlier reply saying a lecture was missing).",
     "- Only if no lecture covers it: set is_grounded false, give no quotes, start by saying it is not in their lectures yet, then teach it from your own knowledge at university level.",
+    styleLine,
     "- Interpret abbreviations in the context of this course (in an AI course 'LM' means language model, 'LLM' large language model).",
     "- Structure: a one-line direct answer, then the explanation, then a short example if useful, then one short check-your-understanding question.",
     "- Reply in the same language and dialect the student used (Egyptian Arabic, English, or a natural mix; keep technical terms in English).",
@@ -1603,6 +1606,79 @@ function cairoTime(value: unknown): string {
 function clampTime(seconds: number | null, duration: number | null): number | null {
   if (seconds == null) return null;
   return duration ? Math.min(seconds, Math.max(0, duration - 1)) : seconds;
+}
+
+// ------------------------------------------------------------------ clearer explanation (F20)
+
+const PICKS_PER_STUDENT = 200;
+const CLASS_PICKS = 2000;
+
+const preferenceStore: prefs.PreferenceStore = {
+  async question(questionId) {
+    const rows = must(
+      await db.from("quiz_questions").select("question_id,course_id,lecture_id,topic_id,stem,choices,answer_index")
+        .eq("question_id", questionId).limit(1),
+    ) as Json[];
+    return rows.length ? { ...rows[0], choices: ((rows[0].choices as unknown[]) ?? []).map(String) } as prefs.Question : null;
+  },
+  requireMember,
+  async hasAnswered(uid, questionId) {
+    const rows = must(
+      await db.from("quiz_attempts").select("attempt_id").eq("user_id", uid).eq("question_id", questionId).limit(1),
+    ) as Json[];
+    return rows.length > 0;
+  },
+  async explanations(questionId, lang) {
+    return must(
+      await db.from("quiz_explanations").select("explanation_id,question_id,style,lang,text,chunk_id")
+        .eq("question_id", questionId).eq("lang", lang),
+    ) as prefs.Explanation[];
+  },
+  async saveExplanations(rows) {
+    must(await db.from("quiz_explanations").upsert(rows, { onConflict: "question_id,style,lang", ignoreDuplicates: true }));
+    return await preferenceStore.explanations(rows[0].question_id, rows[0].lang);
+  },
+  async chunks(lectureId) {
+    return must(
+      await db.from("lecture_chunks").select("chunk_id,text,slide_no,topic_id").eq("lecture_id", lectureId).order("chunk_id"),
+    ) as prefs.Chunk[];
+  },
+  async lectureTitle(lectureId) {
+    const rows = must(await db.from("lectures").select("title").eq("lecture_id", lectureId).limit(1)) as Json[];
+    return rows.length ? String(rows[0].title ?? "") || null : null;
+  },
+  async picks(uid) {
+    return must(
+      await db.from("explanation_preferences").select("question_id,chosen_style,rejected_style").eq("user_id", uid)
+        .order("created_at", { ascending: false }).limit(PICKS_PER_STUDENT),
+    ) as prefs.Pick[];
+  },
+  async classPicks(uid) {
+    return must(
+      await db.from("explanation_preferences").select("question_id,chosen_style,rejected_style").neq("user_id", uid)
+        .order("created_at", { ascending: false }).limit(CLASS_PICKS),
+    ) as prefs.Pick[];
+  },
+  async savePick(uid, row) {
+    must(await db.from("explanation_preferences").upsert({
+      user_id: uid, question_id: row.question_id,
+      chosen_id: row.chosen.explanation_id, rejected_id: row.rejected.explanation_id,
+      chosen_style: row.chosen.style, rejected_style: row.rejected.style, created_at: now(),
+    }, { onConflict: "user_id,question_id" }));
+  },
+};
+
+const explanationLlm: prefs.Llm = (prompt, schema, temperature) =>
+  gemini([{ text: prompt }], schema, temperature, { maxTokens: 2048, timeoutMs: 40_000 });
+
+/** Runs a preferences handler and turns its errors into the API's HTTP errors. */
+async function preferenceCall(run: () => Promise<Json>, status = 200): Promise<Response> {
+  try {
+    return json(await run(), status);
+  } catch (error) {
+    if (error instanceof prefs.PreferenceError) throw new HttpError(error.status, error.message);
+    throw error;
+  }
 }
 
 // ------------------------------------------------------------------ voice
@@ -1750,6 +1826,18 @@ async function route(req: Request): Promise<Response> {
   if (path === "/chat" && method === "POST") return json(await chat(uid, await req.json()));
   if (path === "/chat/transcribe" && method === "POST") return json(await transcribeQuestion(req, uid, url));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
+  if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
+    const questionId = positiveInt(m[1], "question_id");
+    const body = await req.json().catch(() => ({}));
+    return await preferenceCall(() => prefs.explainAnswer(preferenceStore, explanationLlm, uid, questionId, body));
+  }
+  if (path === "/explanation-preferences" && method === "POST") {
+    const body = await req.json();
+    return await preferenceCall(() => prefs.recordPreference(preferenceStore, uid, body), 201);
+  }
+  if (path === "/explanation-preferences" && method === "GET") {
+    return await preferenceCall(() => prefs.preferenceSummary(preferenceStore, uid));
+  }
   if (path === "/mastery" && method === "GET") {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
     await requireMember(uid, courseId);

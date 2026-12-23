@@ -163,7 +163,13 @@ async def course_invite(course_id: Annotated[int, Path(gt=0, le=DB_ID_MAX)], use
     if not isinstance(code, str):
         raise HTTPException(502, "Invalid response from backend")
     base = user.backend.settings.invite_link_base
-    return {"course_id": course_id, "code": code, "url": f"{base}/{code}"}
+    # expires_at is missing until migration 0023 is applied.
+    return {
+        "course_id": course_id,
+        "code": code,
+        "url": f"{base}/{code}",
+        "expires_at": invite.get("expires_at"),
+    }
 
 
 async def invite_course_row(code: str, user: Caller) -> dict:

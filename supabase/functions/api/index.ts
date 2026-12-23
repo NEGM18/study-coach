@@ -197,13 +197,17 @@ async function courseInvite(uid: string, courseId: number): Promise<Json> {
   if (error?.code === "PT403") throw new HttpError(403, "Course membership required");
   const code = must({ data, error }) as Json | null;
   if (typeof code?.code !== "string") throw new HttpError(502, "Invalid response from backend");
-  return { course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}` };
+  // expires_at is null until migration 0023 is applied.
+  return {
+    course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}`, expires_at: code.expires_at ?? null,
+  };
 }
 
 async function inviteCourse(code: string): Promise<Json> {
   if (!INVITE_CODE.test(code)) throw new HttpError(422, "Invalid invite code");
   const { data, error } = await db.rpc("api_invite_course", { p_code: code });
   if (error?.code === "PT404") throw new HttpError(404, "Invite not found");
+  if (error?.code === "PT410") throw new HttpError(410, "Invite expired");
   return must({ data, error }) as Json;
 }
 

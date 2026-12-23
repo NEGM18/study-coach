@@ -961,6 +961,11 @@
   "joinFailed": "معرفناش نضمّك للمادة. اتأكد من النت وجرّب تاني.",
   "joinDone": "انضميت لمادة {course}",
   "joinSignInFirst": "سجّل دخول عشان تنضم للمادة اللي اتدعيت لها.",
+  "joinInviteExpiredTitle": "الدعوة دي انتهت",
+  "joinInviteExpiredBody": "لينكات الدعوة بتشتغل ٧ أيام. اطلب من حد زميلك في المادة يبعتلك لينك جديد.",
+  "inviteStudents": "{count, plural, =0{مفيش طلاب} =1{طالب واحد} =2{طالبين} few{{count} طلاب} other{{count} طالب}}",
+  "inviteLectures": "{count, plural, =0{مفيش محاضرات} =1{محاضرة واحدة} =2{محاضرتين} few{{count} محاضرات} other{{count} محاضرة}}",
+  "inviteWorksUntil": "اللينك ده شغال لحد {date}",
   "@inviteSheetTitle": {
     "placeholders": {
       "course": {

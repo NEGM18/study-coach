@@ -459,6 +459,11 @@
   "joinFailed": "Couldn't join the course. Check your internet and try again.",
   "joinDone": "You joined {course}",
   "joinSignInFirst": "Sign in to join the course you were invited to.",
+  "joinInviteExpiredTitle": "This invite expired",
+  "joinInviteExpiredBody": "Invite links work for 7 days. Ask a classmate in the course to share a new one.",
+  "inviteStudents": "{count, plural, =1{1 student} other{{count} students}}",
+  "inviteLectures": "{count, plural, =1{1 lecture} other{{count} lectures}}",
+  "inviteWorksUntil": "This link works until {date}",
   "@inviteSheetTitle": {
     "placeholders": {
       "course": {

@@ -21,6 +21,18 @@ import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
 import {
+  buildWeek,
+  type ChangeReason,
+  type CoursePlanInput,
+  diffWeeks,
+  type ExamChange,
+  hasCause,
+  isRecent,
+  type PlanItemRow,
+  quizResults,
+  type WeekDay,
+} from "./plan_week.ts";
+import {
   type Candidate,
   InvalidQuizRequest,
   parseQuizRequest,
@@ -2047,6 +2059,121 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ week plan
+
+/**
+ * `GET /study-plan/week`: every course's plan spread over the next 7 days up to its exam,
+ * and the latest change to it with its reason (plan_week.ts).
+ */
+async function weekPlan(uid: string): Promise<Json> {
+  const today = studyToday();
+  const memberRows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  const courseIds = memberRows.map((row) => row.course_id as number);
+  const [topicRows, examRows, userRows] = await Promise.all([
+    courseIds.length
+      ? db.from("course_topics").select("topic_id,course_id").in("course_id", courseIds)
+      : Promise.resolve({ data: [], error: null }),
+    db.from("exam_dates").select("course_id,exam_on").eq("user_id", uid),
+    db.from("users").select("daily_minutes").eq("user_id", uid).limit(1),
+  ]);
+  const courseOfTopic = new Map((must(topicRows) as Json[]).map((r) => [r.topic_id as number, r.course_id as number]));
+  const exams: Record<string, string> = {};
+  for (const row of must(examRows) as Json[]) {
+    if (courseIds.includes(row.course_id as number)) exams[String(row.course_id)] = String(row.exam_on);
+  }
+  const dailyMinutes = ((must(userRows) as Json[])[0]?.daily_minutes as number | undefined) ?? 60;
+  const items = courseOfTopic.size
+    ? must(
+      await db.from("study_plan_items").select("topic_id,position,action,minutes,mastery").eq("user_id", uid)
+        .in("topic_id", [...courseOfTopic.keys()]),
+    ) as unknown as PlanItemRow[]
+    : [];
+  const courses: CoursePlanInput[] = courseIds.map((courseId) => ({
+    course_id: courseId,
+    exam_on: exams[String(courseId)] ?? null,
+    items: items.filter((item) => courseOfTopic.get(item.topic_id) === courseId),
+  })).filter((course) => course.items.length);
+  const days = buildWeek(courses, today, dailyMinutes);
+  const change = await trackPlanChange(uid, today, dailyMinutes, exams, days, courseOfTopic);
+  return { today, daily_minutes: dailyMinutes, days, change };
+}
+
+/** A quiz counts as the reason for a change only within this window. */
+const QUIZ_REASON_WINDOW_MS = 12 * 3_600_000;
+
+/** The later of [since] and [windowMs] ago, as an ISO time. */
+function latest(since: string, windowMs: number): string {
+  const floor = Date.now() - windowMs;
+  return new Date(Math.max(new Date(since).getTime(), floor)).toISOString();
+}
+
+function examChanges(before: Record<string, string>, after: Record<string, string>): ExamChange[] {
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...ids].filter((id) => before[id] !== after[id])
+    .map((id) => ({ course_id: Number(id), exam_on: after[id] ?? null }));
+}
+
+/**
+ * Compares the week with the one the student saw last, saves the new one, and records a
+ * change when something the student did explains it. Never fails the request: before
+ * migration 0017 is applied the plan simply comes without a change.
+ */
+async function trackPlanChange(
+  uid: string, today: string, dailyMinutes: number, exams: Record<string, string>, days: WeekDay[],
+  courseOfTopic: Map<number, number>,
+): Promise<Json | null> {
+  try {
+    const saved = { computed_on: today, daily_minutes: dailyMinutes, exam_dates: exams, days, updated_at: now() };
+    const prevRows = must(
+      await db.from("study_plan_weeks").select("computed_on,daily_minutes,exam_dates,days,updated_at").eq("user_id", uid)
+        .limit(1),
+    ) as Json[];
+    if (!prevRows.length) {
+      must(await db.from("study_plan_weeks").upsert({ user_id: uid, ...saved }, { onConflict: "user_id", ignoreDuplicates: true }));
+      return await latestPlanChange(uid);
+    }
+    const prev = prevRows[0];
+    const items = diffWeeks(prev.days as WeekDay[], days, today);
+    const attempts = courseOfTopic.size
+      ? must(
+        await db.from("quiz_attempts").select("topic_id,is_correct").eq("user_id", uid)
+          .gt("created_at", latest(prev.updated_at as string, QUIZ_REASON_WINDOW_MS))
+          .in("topic_id", [...courseOfTopic.keys()]).limit(500),
+      ) as { topic_id: number; is_correct: boolean }[]
+      : [];
+    const before = prev.daily_minutes as number;
+    const reason: ChangeReason = {
+      quiz_results: quizResults(attempts, courseOfTopic),
+      exam_changes: examChanges((prev.exam_dates ?? {}) as Record<string, string>, exams),
+      daily_minutes: before !== dailyMinutes ? { from: before, to: dailyMinutes } : null,
+    };
+    // Quiz answers that changed nothing yet are kept: the worker may still be updating the plan.
+    if (items.length || prev.computed_on !== today || reason.exam_changes.length || reason.daily_minutes) {
+      // Only the request that replaced the week it read records the change, so two
+      // requests at once don't record it twice.
+      const updated = must(
+        await db.from("study_plan_weeks").update(saved).eq("user_id", uid).eq("updated_at", prev.updated_at)
+          .select("user_id"),
+      ) as Json[];
+      if (updated.length && items.length && hasCause(reason)) {
+        must(await db.from("study_plan_changes").insert({ user_id: uid, reason, items }));
+      }
+    }
+    return await latestPlanChange(uid);
+  } catch (error) {
+    console.error("plan change tracking skipped", error);
+    return null;
+  }
+}
+
+async function latestPlanChange(uid: string): Promise<Json | null> {
+  const rows = must(
+    await db.from("study_plan_changes").select("change_id,reason,items,created_at").eq("user_id", uid)
+      .order("created_at", { ascending: false }).limit(1),
+  ) as Json[];
+  return rows.length && isRecent(rows[0].created_at as string, new Date()) ? rows[0] : null;
+}
+
 // ------------------------------------------------------------------ notifications
 // Audit rows 2 and 3 (migration 0016). The database writes the notices; the rules are in
 // notifications.ts with their tests.
@@ -2275,6 +2402,7 @@ async function route(req: Request): Promise<Response> {
         .order("topic_id"),
     ));
   }
+  if (path === "/study-plan/week" && method === "GET") return json(await weekPlan(uid));
   if (path === "/study-plan" && method === "GET") {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
     await requireMember(uid, courseId);

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/demo/demo_banner.dart';
 import 'package:study_coach/core/l10n/locale_provider.dart';
+import 'package:study_coach/core/notifications/reminder_sync.dart';
 import 'package:study_coach/core/router/app_router.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
@@ -15,6 +16,8 @@ class StudyCoachApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(localeProvider);
     final router = ref.watch(appRouterProvider);
+    // Keeps the phone's study reminders in step with the plan.
+    ref.watch(reminderSyncProvider);
 
     return MaterialApp.router(
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,

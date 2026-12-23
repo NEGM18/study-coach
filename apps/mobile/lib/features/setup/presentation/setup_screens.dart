@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/course_membership.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/notifications/reminder_widgets.dart';
@@ -109,12 +110,27 @@ class _PickCoursesScreenState extends ConsumerState<PickCoursesScreen> {
           ),
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 0),
-            child: AppButton(
-              label: l10n.addSubject,
-              kind: AppButtonKind.ghost,
-              icon: Icons.add_rounded,
-              isLoading: _isCreating,
-              onPressed: _addSubject,
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: AppButton(
+                    label: l10n.addSubject,
+                    kind: AppButtonKind.ghost,
+                    icon: Icons.add_rounded,
+                    isLoading: _isCreating,
+                    onPressed: _addSubject,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppButton(
+                    label: l10n.joinWithCode,
+                    kind: AppButtonKind.ghost,
+                    icon: Icons.vpn_key_rounded,
+                    onPressed: () => context.push('/join'),
+                  ),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -230,7 +246,12 @@ class ExamDatesScreen extends ConsumerWidget {
         lastDate: now.add(const Duration(days: 365)),
       );
       if (date != null) {
-        ref.read(sessionProvider.notifier).setExamDate(course.id, date);
+        final isSaved = await ref
+            .read(profileSyncProvider)
+            .setExamDate(course.id, date);
+        if (!isSaved && context.mounted) {
+          showAppSnack(context, AppLocalizations.of(context).saveFailed);
+        }
       }
     }
 
@@ -366,9 +387,17 @@ class DailyTimeScreen extends ConsumerWidget {
                         color: option == minutes
                             ? const Color(0x268B5CF6)
                             : null,
-                        onTap: () => ref
-                            .read(sessionProvider.notifier)
-                            .setDailyMinutes(option),
+                        onTap: () async {
+                          final isSaved = await ref
+                              .read(profileSyncProvider)
+                              .setDailyMinutes(option);
+                          if (!isSaved && context.mounted) {
+                            showAppSnack(
+                              context,
+                              AppLocalizations.of(context).saveFailed,
+                            );
+                          }
+                        },
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: <Widget>[

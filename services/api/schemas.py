@@ -32,6 +32,16 @@ class CourseMembership(BaseModel):
     role: Literal["student", "admin"]
 
 
+class CourseInvite(BaseModel):
+    course_id: int
+    code: str
+    url: str
+
+
+class InviteCourse(Course):
+    invite_code: str
+
+
 class Topic(BaseModel):
     topic_id: int
     course_id: int

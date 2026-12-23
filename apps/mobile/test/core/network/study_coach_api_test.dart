@@ -172,4 +172,49 @@ void main() {
     expect(readiness['score'], isNotNull);
     verifyNever(() => adapter.fetch(any(), any(), any()));
   });
+
+  group('class invites', () {
+    RequestOptions? sent;
+
+    void answer(Object body, {int statusCode = 200}) {
+      when(() => adapter.fetch(any(), any(), any())).thenAnswer((invocation) {
+        sent = invocation.positionalArguments.first as RequestOptions;
+        return Future<ResponseBody>.syncValue(
+          _jsonResponse(body, statusCode: statusCode),
+        );
+      });
+    }
+
+    test('asks the server for the course invite', () async {
+      answer(<String, Object?>{
+        'course_id': 3,
+        'code': 'K7QM2XPA',
+        'url': 'studycoach://app/join/K7QM2XPA',
+      });
+      final invite = await build(DemoMode.off).getCourseInvite(3);
+      expect(sent?.method, 'GET');
+      expect(sent?.uri.path, '/api/v1/courses/3/invite');
+      expect(invite['code'], 'K7QM2XPA');
+    });
+
+    test('joins by code with a POST', () async {
+      answer(<String, Object?>{'course_id': 3, 'role': 'student'});
+      final joined = await build(DemoMode.off).joinByInvite('K7QM2XPA');
+      expect(sent?.method, 'POST');
+      expect(sent?.uri.path, '/api/v1/invites/K7QM2XPA/join');
+      expect(joined['course_id'], 3);
+    });
+
+    test('never makes up an invite when the server fails', () async {
+      answer(<String, Object?>{'detail': 'down'}, statusCode: 503);
+      await expectLater(
+        build(DemoMode.fallback).getCourseInvite(3),
+        throwsA(anything),
+      );
+      await expectLater(
+        build(DemoMode.fallback).getInvite('K7QM2XPA'),
+        throwsA(anything),
+      );
+    });
+  });
 }

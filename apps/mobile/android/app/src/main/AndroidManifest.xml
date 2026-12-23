@@ -40,6 +40,18 @@
                     android:host="app"
                     android:pathPrefix="/session"/>
             </intent-filter>
+            <!-- Class invite links: studycoach://app/join/<code> opens /join/<code>.
+                 An https invite domain (INVITE_LINK_BASE) also needs an
+                 android:autoVerify filter here and assetlinks.json on that domain. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="studycoach"
+                    android:host="app"
+                    android:pathPrefix="/join"/>
+            </intent-filter>
             <meta-data
                 android:name="flutter_deeplinking_enabled"
                 android:value="true"/>

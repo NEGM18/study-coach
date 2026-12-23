@@ -231,6 +231,10 @@
   "reviewTomorrow": "We'll review them tomorrow",
   "sampleLectureTitle": "Lecture 5 - Trees",
   "save": "Save",
+  "editName": "Edit name",
+  "yourName": "Your name",
+  "removeDate": "Remove date",
+  "saveFailed": "Couldn't save. Check your connection and try again.",
   "saveAndExit": "Save and exit",
   "searchCourses": "Search courses",
   "seeDetails": "See details",
@@ -384,5 +388,57 @@
     }
   },
   "quickSessionTitle": "Quick session",
-  "quickSessionPreparing": "Getting a few quick questions ready from the course that needs the most work…"
+  "quickSessionPreparing": "Getting a few quick questions ready from the course that needs the most work…",
+  "inviteClassmates": "Invite classmates",
+  "inviteSheetTitle": "Invite classmates to {course}",
+  "inviteSheetBody": "Anyone with this link or code can join this course and see its lectures.",
+  "inviteCodeLabel": "Invite code",
+  "inviteShare": "Share invite",
+  "inviteCopyCode": "Copy code",
+  "inviteCopied": "Invite code copied",
+  "inviteShareText": "Join my {course} class on AI Study Coach: {link}\nIf the link doesn't open, tap \"Join with a code\" in the app and type {code}.",
+  "inviteLoadFailed": "Couldn't get the invite. Check your internet and try again.",
+  "joinWithCode": "Join with a code",
+  "joinCodeTitle": "Join a course",
+  "joinCodeBody": "Type the code a classmate sent you, or paste their invite link.",
+  "joinCodeHint": "For example K7QM2XPA",
+  "joinCodeInvalid": "That doesn't look like an invite code. It has 8 letters and numbers.",
+  "joinContinue": "Continue",
+  "joinInviteTitle": "You're invited to join",
+  "joinInviteBody": "Join to see this course's lectures, quizzes and study plan.",
+  "joinCourseButton": "Join course",
+  "joinAlreadyMember": "You're already in this course.",
+  "joinOpenCourse": "Open course",
+  "joinInviteNotFound": "This invite doesn't work. Ask your classmate for a new link or code.",
+  "joinEnterCode": "Enter a code",
+  "joinFailed": "Couldn't join the course. Check your internet and try again.",
+  "joinDone": "You joined {course}",
+  "joinSignInFirst": "Sign in to join the course you were invited to.",
+  "@inviteSheetTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "@inviteShareText": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "link": {
+        "type": "String"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "@joinDone": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  }
 }

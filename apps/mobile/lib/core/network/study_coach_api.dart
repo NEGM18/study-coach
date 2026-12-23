@@ -59,6 +59,32 @@ class StudyCoachApi {
     },
   );
 
+  /// The course's invite code and link, for a member to share with
+  /// classmates. The server makes it on first use. Live only in fallback mode:
+  /// a made-up code shared with a classmate would not work.
+  Future<Json> getCourseInvite(int courseId) => fallback.run(
+    operation: 'GET /courses/$courseId/invite',
+    isLiveOnly: true,
+    live: () => _getMap('/courses/$courseId/invite'),
+    simulated: () => store.courseInvite(courseId),
+  );
+
+  /// The course an invite code opens, with `is_member` for the caller.
+  Future<Json> getInvite(String code) => fallback.run(
+    operation: 'GET /invites/$code',
+    isLiveOnly: true,
+    live: () => _getMap('/invites/${Uri.encodeComponent(code)}'),
+    simulated: () => store.inviteCourse(code),
+  );
+
+  /// Joins the course an invite code opens. Safe to repeat.
+  Future<Json> joinByInvite(String code) => fallback.run(
+    operation: 'POST /invites/$code/join',
+    isLiveOnly: true,
+    live: () => _post('/invites/${Uri.encodeComponent(code)}/join'),
+    simulated: () => store.joinByInvite(code),
+  );
+
   /// Asks the coach a free question about [courseId]. The server answers
   /// with Gemini, grounded in the course's lectures. Always asks the real
   /// API in fallback mode; on failure it throws and the chat says the coach
@@ -243,6 +269,85 @@ class StudyCoachApi {
     simulated: () => store.studyPlan(courseId),
   );
 
+  /// The student's profile, exam dates, streak and last 7 days' minutes.
+  ///
+  /// Always asks the real API in fallback mode: a simulated profile would
+  /// overwrite the student's own name and dates. Offline demo mode answers
+  /// with an empty map, which callers ignore.
+  Future<Json> getProfile() => fallback.run(
+    operation: 'GET /me',
+    isLiveOnly: true,
+    live: () => _getMap('/me'),
+    simulated: () => <String, Object?>{},
+  );
+
+  /// Changes `display_name`, `locale` or `daily_minutes`; returns the profile.
+  Future<Json> updateProfile(Json changes) => fallback.run(
+    operation: 'PATCH /me',
+    isLiveOnly: true,
+    live: () => _send('PATCH', '/me', data: changes),
+    simulated: () => <String, Object?>{},
+  );
+
+  /// Saves the final exam day of [courseId] (`YYYY-MM-DD`).
+  Future<Json> setExamDate(int courseId, String examOn) => fallback.run(
+    operation: 'PUT /exam-dates/$courseId',
+    isLiveOnly: true,
+    live: () => _send(
+      'PUT',
+      '/exam-dates/$courseId',
+      data: <String, Object?>{'exam_on': examOn},
+    ),
+    simulated: () => <String, Object?>{
+      'course_id': courseId,
+      'exam_on': examOn,
+    },
+  );
+
+  Future<Json> clearExamDate(int courseId) => fallback.run(
+    operation: 'DELETE /exam-dates/$courseId',
+    isLiveOnly: true,
+    live: () => _send('DELETE', '/exam-dates/$courseId'),
+    simulated: () => <String, Object?>{'course_id': courseId},
+  );
+
+  /// Counts something studied today (a plan task, quiz or lecture) toward
+  /// the streak; returns the new streak and week.
+  Future<Json> addStudySession({
+    required String source,
+    required String sourceKey,
+    int? courseId,
+    int minutes = 0,
+  }) => fallback.run(
+    operation: 'POST /study-sessions',
+    isLiveOnly: true,
+    live: () => _post(
+      '/study-sessions',
+      data: <String, Object?>{
+        'source': source,
+        'source_key': sourceKey,
+        'course_id': courseId,
+        'minutes': minutes,
+      },
+    ),
+    simulated: () => <String, Object?>{},
+  );
+
+  /// Takes back today's session with this key, such as an unchecked task.
+  Future<Json> removeStudySession({
+    required String source,
+    required String sourceKey,
+  }) => fallback.run(
+    operation: 'DELETE /study-sessions',
+    isLiveOnly: true,
+    live: () => _send(
+      'DELETE',
+      '/study-sessions',
+      query: <String, dynamic>{'source': source, 'source_key': sourceKey},
+    ),
+    simulated: () => <String, Object?>{},
+  );
+
   Future<List<Json>> _getList(
     String path, {
     Map<String, dynamic>? query,
@@ -287,6 +392,34 @@ class StudyCoachApi {
       queryParameters: query,
       options: options,
     );
+    return Map<String, Object?>.from(
+      response.data ?? const <String, Object?>{},
+    );
+  }
+
+  Future<Json> _send(
+    String method,
+    String path, {
+    Object? data,
+    Map<String, dynamic>? query,
+  }) async {
+    final response = switch (method) {
+      'PUT' => await client.put<Map<String, dynamic>>(
+        path,
+        data: data,
+        queryParameters: query,
+      ),
+      'PATCH' => await client.patch<Map<String, dynamic>>(
+        path,
+        data: data,
+        queryParameters: query,
+      ),
+      _ => await client.delete<Map<String, dynamic>>(
+        path,
+        data: data,
+        queryParameters: query,
+      ),
+    };
     return Map<String, Object?>.from(
       response.data ?? const <String, Object?>{},
     );

@@ -76,6 +76,26 @@ Choosing courses in setup joins them on the server (`POST /courses/{id}/join`),
 because the API shows a course's topics, lectures and plan only to members.
 Logging in restores the joined courses from `GET /courses` (`is_member`).
 
+## Class invite links
+
+On a course, the "invite classmates" button shows the course's invite code and
+shares a message with the link and the code (`share_plus`). Opening
+`studycoach://app/join/<code>` routes to `/join/<code>` (Android intent filter
+in `AndroidManifest.xml`, iOS `CFBundleURLTypes` in `Info.plist`), which shows
+the course and joins it. A student who isn't signed in signs in first and
+comes back to the invite. "Join with a code" (`/join`) takes the code or a
+pasted link, for chat apps that don't make a `studycoach://` link tappable.
+An https invite link (`INVITE_LINK_BASE` on the server) needs a domain that
+serves `assetlinks.json` and `apple-app-site-association`, plus an
+`autoVerify` intent filter and the Associated Domains entitlement.
+
+Test a link on a device or emulator:
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d "studycoach://app/join/K7QM2XPA"
+xcrun simctl openurl booted "studycoach://app/join/K7QM2XPA"
+```
+
 If "Confirm email" is on in the Supabase project (Authentication -> Sign In /
 Providers -> Email), sign-up asks the user to open the link before logging in.
 
@@ -124,6 +144,7 @@ answers in time is live. The simulated side (`lib/core/demo/demo_store.dart`,
 | Quiz | Five hand-written questions, graded on the device. |
 | Mastery (model A) | Smoothed accuracy, `(correct + 1) / (answered + 2)`, not the trained model. |
 | Readiness | Same rule as `ml_core/knowledge/readiness.py`; Data Structures starts with **no score yet** (`score: null`), Operating Systems has seeded answers. |
+| Invite codes | Offline mode only: `DEMO` plus the course id. In fallback mode invites always use the API, so a classmate never gets a made-up code. |
 | Study plan | Same ordering and actions as `ml_core/knowledge/study_plan.py` with `ml/knowledge/configs/study_plan.yaml` values. |
 
 None of the sample content came from a real student or a real recording.

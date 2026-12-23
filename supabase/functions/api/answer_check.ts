@@ -7,6 +7,8 @@
 // Pure logic only: the caller passes the function that asks the model, so tests
 // can use a fake one.
 
+import { TEMPERATURE } from "./prompts/mod.ts";
+
 export type QuizDraft = { stem: string; choices: string[]; answer_index: number; [key: string]: unknown };
 export type CheckedDraft = QuizDraft & { answer_agreement: number | null };
 export type SampleQuestion = { stem: string; choices: string[] };
@@ -15,7 +17,7 @@ export type AnswerSampler = (questions: SampleQuestion[], sample: number) => Pro
 export type AnswerCheckConfig = { samples: number; minAgreement: number; temperature: number };
 export type AnswerCheckResult = { kept: CheckedDraft[]; dropped: number; samplesAnswered: number };
 
-export const DEFAULT_CONFIG: AnswerCheckConfig = { samples: 3, minAgreement: 0.6, temperature: 0.7 };
+export const DEFAULT_CONFIG: AnswerCheckConfig = { samples: 3, minAgreement: 0.6, temperature: TEMPERATURE.answer_check };
 const SEED = 42;
 
 /** Reads ANSWER_CHECK_SAMPLES, ANSWER_CHECK_MIN_AGREEMENT and ANSWER_CHECK_TEMPERATURE. */

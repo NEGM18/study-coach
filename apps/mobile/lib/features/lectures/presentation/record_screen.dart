@@ -8,6 +8,7 @@ import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/mic_permission.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
@@ -48,14 +49,21 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
       showAppSnack(context, l10n.recordNeedsCourse);
       return;
     }
-    await _controller.start(
-      courseId,
-      notice: RecordingNotice(
-        channelName: l10n.recordNoticeChannel,
-        title: l10n.recordNoticeTitle,
-        body: l10n.recordNoticeBody,
-      ),
+    final notice = RecordingNotice(
+      channelName: l10n.recordNoticeChannel,
+      title: l10n.recordNoticeTitle,
+      body: l10n.recordNoticeBody,
     );
+    if (!await explainMicOnce(context, MicUse.record)) {
+      return;
+    }
+    await _controller.start(courseId, notice: notice);
+    final isDenied =
+        ref.read(recordingControllerProvider).issue ==
+        RecordingIssue.noPermission;
+    if (isDenied && mounted && await showMicDenied(context, MicUse.record)) {
+      await _controller.start(courseId, notice: notice);
+    }
   }
 
   Future<bool> _confirmDelete() async {

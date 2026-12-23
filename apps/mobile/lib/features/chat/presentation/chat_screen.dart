@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
@@ -9,6 +11,7 @@ import 'package:study_coach/features/chat/domain/chat_message.dart';
 import 'package:study_coach/features/chat/presentation/app_drawer.dart';
 import 'package:study_coach/features/chat/presentation/chat_cards.dart';
 import 'package:study_coach/features/chat/presentation/chat_controller.dart';
+import 'package:study_coach/features/chat/presentation/voice_controller.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Home: an AI chat with the study coach. Answers come as rich cards, and
@@ -18,6 +21,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 
   static const Key inputKey = ValueKey<String>('chat_input');
   static const Key newChatKey = ValueKey<String>('chat_new');
+  static const Key micKey = ValueKey<String>('chat_mic');
 
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
@@ -60,7 +64,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(chatControllerProvider, (_, _) => _scrollToEnd());
+    ref
+      ..listen(chatControllerProvider, (_, _) => _scrollToEnd())
+      ..listen(voiceControllerProvider, (previous, next) {
+        if (next.issue == VoiceIssue.none || previous?.issue == next.issue) {
+          return;
+        }
+        final l10n = AppLocalizations.of(context);
+        showAppSnack(context, switch (next.issue) {
+          VoiceIssue.noPermission => l10n.voiceMicPermission,
+          VoiceIssue.notHeard => l10n.voiceNotHeard,
+          VoiceIssue.failed || VoiceIssue.none => l10n.voiceFailed,
+        });
+        ref.read(voiceControllerProvider.notifier).clearIssue();
+      });
     final chat = ref.watch(chatControllerProvider);
     final l10n = AppLocalizations.of(context);
     return AppScaffold(
@@ -149,8 +166,10 @@ class _ChatHeader extends ConsumerWidget {
               key: ChatScreen.newChatKey,
               icon: Icons.add_comment_outlined,
               tooltip: l10n.newChat,
-              onPressed: () =>
-                  ref.read(chatControllerProvider.notifier).newChat(),
+              onPressed: () {
+                unawaited(ref.read(voiceControllerProvider.notifier).cancel());
+                ref.read(chatControllerProvider.notifier).newChat();
+              },
             ),
             const SizedBox(width: 8),
           ],
@@ -284,7 +303,28 @@ class _MessageView extends StatelessWidget {
                   BoxShadow(color: Color(0x4D8B5CF6), blurRadius: 16),
                 ],
               ),
-              child: Text(message.text, style: textTheme.bodyMedium),
+              child: message.isVoice
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Padding(
+                          padding: EdgeInsetsDirectional.only(top: 2, end: 6),
+                          child: Icon(
+                            Icons.mic_rounded,
+                            size: 16,
+                            color: Colors.white70,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            message.text,
+                            style: textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Text(message.text, style: textTheme.bodyMedium),
             ),
           ),
         ],
@@ -429,72 +469,143 @@ class _QuickActions extends StatelessWidget {
   }
 }
 
-class _Composer extends StatelessWidget {
+class _Composer extends ConsumerWidget {
   const new({required this.controller, required this.onSend});
 
   final TextEditingController controller;
   final VoidCallback onSend;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final voice = ref.watch(voiceControllerProvider);
+    final voiceLabel = _voiceLabel(l10n, voice);
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 20, 12),
-      child: Container(
-        padding: const EdgeInsetsDirectional.all(6),
-        decoration: BoxDecoration(
-          color: AppColors.glass,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          border: Border.all(color: AppColors.glassBorder),
-        ),
-        child: Row(
-          children: <Widget>[
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (context, value, _) {
-                final hasText = value.text.trim().isNotEmpty;
-                return _OrbButton(
-                  icon: hasText ? Icons.send_rounded : Icons.mic_none_rounded,
-                  tooltip: hasText ? l10n.send : l10n.voiceSoon,
-                  onPressed: hasText
-                      ? onSend
-                      : () => showAppSnack(context, l10n.voiceSoon),
-                );
-              },
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                key: ChatScreen.inputKey,
-                controller: controller,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => onSend(),
-                minLines: 1,
-                maxLines: 4,
-                decoration: InputDecoration(
-                  hintText: l10n.chatHint,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsetsDirectional.symmetric(
-                    vertical: 10,
-                  ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (voiceLabel != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 6),
+              child: Text(
+                voiceLabel,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: voice.phase == VoicePhase.recording
+                      ? AppColors.textPrimary
+                      : AppColors.textMuted,
                 ),
               ),
             ),
-            IconButton(
-              tooltip: l10n.uploadLecture,
-              onPressed: () => context.push('/upload'),
-              icon: const Icon(
-                Icons.attach_file_rounded,
-                color: AppColors.textSecondary,
-              ),
+          Container(
+            padding: const EdgeInsetsDirectional.all(6),
+            decoration: BoxDecoration(
+              color: AppColors.glass,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: AppColors.glassBorder),
             ),
-          ],
-        ),
+            child: Row(
+              children: <Widget>[
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) {
+                    final hasText = value.text.trim().isNotEmpty;
+                    if (hasText && voice.phase == VoicePhase.idle) {
+                      return _OrbButton(
+                        icon: Icons.send_rounded,
+                        tooltip: l10n.send,
+                        onPressed: onSend,
+                      );
+                    }
+                    return _OrbButton(
+                      key: ChatScreen.micKey,
+                      icon: switch (voice.phase) {
+                        VoicePhase.idle => Icons.mic_none_rounded,
+                        VoicePhase.recording => Icons.stop_rounded,
+                        VoicePhase.transcribing ||
+                        VoicePhase.thinking => Icons.more_horiz_rounded,
+                        VoicePhase.speaking => Icons.volume_off_rounded,
+                      },
+                      tooltip: switch (voice.phase) {
+                        VoicePhase.idle => l10n.voiceTalk,
+                        VoicePhase.recording => l10n.voiceSend,
+                        VoicePhase.transcribing ||
+                        VoicePhase.thinking => l10n.voiceWorking,
+                        VoicePhase.speaking => l10n.voiceStopSpeaking,
+                      },
+                      isActive: voice.phase == VoicePhase.recording,
+                      onPressed: voice.isBusy
+                          ? null
+                          : () {
+                              final notifier = ref.read(
+                                voiceControllerProvider.notifier,
+                              );
+                              unawaited(
+                                voice.phase == VoicePhase.speaking
+                                    ? notifier.stopSpeaking()
+                                    : notifier.toggle(),
+                              );
+                            },
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: ChatScreen.inputKey,
+                    controller: controller,
+                    enabled:
+                        voice.phase == VoicePhase.idle ||
+                        voice.phase == VoicePhase.speaking,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => onSend(),
+                    minLines: 1,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      hintText: l10n.chatHint,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      contentPadding: const EdgeInsetsDirectional.symmetric(
+                        vertical: 10,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: l10n.uploadLecture,
+                  onPressed: () => context.push('/upload'),
+                  icon: const Icon(
+                    Icons.attach_file_rounded,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  static String? _voiceLabel(AppLocalizations l10n, VoiceState voice) {
+    switch (voice.phase) {
+      case VoicePhase.idle:
+        return null;
+      case VoicePhase.recording:
+        final minutes = voice.seconds ~/ 60;
+        final seconds = (voice.seconds % 60).toString().padLeft(2, '0');
+        return l10n.voiceListening('$minutes:$seconds');
+      case VoicePhase.transcribing:
+        return l10n.voiceTranscribing;
+      case VoicePhase.thinking:
+        return null; // the typing bubble already shows this
+      case VoicePhase.speaking:
+        return l10n.voiceSpeaking;
+    }
   }
 }
 
@@ -503,23 +614,33 @@ class _OrbButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     required this.tooltip,
+    super.key,
+    this.isActive = false,
   });
 
   final IconData icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final String tooltip;
+
+  /// Red while recording, so it's clear the mic is on.
+  final bool isActive;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          center: Alignment(0, -0.3),
-          colors: <Color>[Color(0xFFA78BFA), AppColors.primaryStrong],
+          center: const Alignment(0, -0.3),
+          colors: isActive
+              ? const <Color>[Color(0xFFF87171), Color(0xFFDC2626)]
+              : const <Color>[Color(0xFFA78BFA), AppColors.primaryStrong],
         ),
         boxShadow: <BoxShadow>[
-          BoxShadow(color: Color(0x738B5CF6), blurRadius: 18),
+          BoxShadow(
+            color: isActive ? const Color(0x73DC2626) : const Color(0x738B5CF6),
+            blurRadius: 18,
+          ),
         ],
       ),
       child: IconButton(

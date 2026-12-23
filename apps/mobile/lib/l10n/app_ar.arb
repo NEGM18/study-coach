@@ -547,7 +547,6 @@
       }
     }
   },
-  "voiceSoon": "الرسايل الصوتية قريب",
   "weakestTopics": "أضعف {n} موضوعات",
   "@weakestTopics": {
     "placeholders": {
@@ -641,6 +640,23 @@
     "placeholders": {
       "number": {
         "type": "int"
+      }
+    }
+  },
+  "voiceTalk": "كلّم المدرب",
+  "voiceSend": "وقّف وابعت",
+  "voiceWorking": "لحظة…",
+  "voiceStopSpeaking": "وقّف الصوت",
+  "voiceListening": "بسمعك {time} · دوس علشان تبعت",
+  "voiceTranscribing": "بكتب سؤالك…",
+  "voiceSpeaking": "المدرب بيتكلم · دوس علشان توقفه",
+  "voiceMicPermission": "اسمح بالوصول للميكروفون علشان تكلم المدرب.",
+  "voiceNotHeard": "مسمعتش سؤال. جرب تاني وقرّب من الميكروفون.",
+  "voiceFailed": "معرفتش أبعت سؤالك الصوتي. اتأكد من النت وجرب تاني.",
+  "@voiceListening": {
+    "placeholders": {
+      "time": {
+        "type": "String"
       }
     }
   }

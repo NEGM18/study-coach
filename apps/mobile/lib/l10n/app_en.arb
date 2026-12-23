@@ -119,6 +119,7 @@
   "maxSize": "Max size {n} MB",
   "minutes": "minutes",
   "minutesLeftToday": "{n} min left today",
+  "todayGoalDone": "Today's goal done",
   "minutesProgress": "{done} of {total} min",
   "minutesShort": "{n} min",
   "minutesSuggested": "Suggested",

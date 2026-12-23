@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -40,7 +41,7 @@ IconData courseIcon(int courseId) => switch (courseId % 4) {
 };
 
 String planTaskKey(int courseId, PlanItem item) =>
-    '$courseId-${item.topicId}-${item.action.name}';
+    planTaskKeyFor(courseId, item);
 
 class CardHeader extends StatelessWidget {
   const new({
@@ -93,7 +94,7 @@ class PlanTaskTile extends ConsumerWidget {
     );
     final textTheme = Theme.of(context).textTheme;
     return InkWell(
-      onTap: () => ref.read(sessionProvider.notifier).toggleTask(key),
+      onTap: () => ref.read(profileSyncProvider).toggleTask(courseId, item),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
         child: Row(

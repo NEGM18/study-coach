@@ -11,6 +11,7 @@ self-consistency check (answer_check.py). Any of these failing is logged and doe
 Model versions come from the registry's env vars.
 """
 
+import hashlib
 import logging
 import os
 import tempfile
@@ -51,6 +52,7 @@ class Database(Protocol):
     def lecture(self, lecture_id: int) -> dict: ...
     def set_lecture_status(self, lecture_id: int, status: str) -> None: ...
     def download(self, storage_path: str) -> bytes: ...
+    def set_lecture_hash(self, lecture_id: int, content_sha256: str) -> None: ...
     def course_topics(self, course_id: int) -> list[Topic]: ...
     def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int: ...
     def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None: ...
@@ -113,7 +115,9 @@ def process_lecture(job: dict, db: Database, settings: dict, progress: Progress 
     progress("reading")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / f"upload{Path(lecture['storage_path']).suffix.lower()}"
-        path.write_bytes(db.download(lecture["storage_path"]))
+        data = db.download(lecture["storage_path"])
+        remember_hash(lecture, data, db)
+        path.write_bytes(data)
         if job["job_type"] == "lecture_audio":
             timed = audio_chunks(path, course_id, lecture_id, settings)
         else:
@@ -138,6 +142,17 @@ def process_lecture(job: dict, db: Database, settings: dict, progress: Progress 
         f"lecture {lecture_id}: {saved} chunks saved, {summarized} summary points, "
         f"{drafted} quiz questions drafted, {carded} flashcards"
     )
+
+
+def remember_hash(lecture: dict, data: bytes, db: Database) -> None:
+    """Save the file's SHA-256 on a lecture stored without one (before migration 0014, or by an older API),
+    so a classmate's later upload of the same file shares this lecture instead of processing it again."""
+    if lecture.get("content_sha256"):
+        return
+    try:
+        db.set_lecture_hash(int(lecture["lecture_id"]), hashlib.sha256(data).hexdigest())
+    except Exception:  # noqa: BLE001 - sharing is an extra; never fail a lecture over it
+        LOGGER.warning("lecture %s: could not save its file hash", lecture["lecture_id"], exc_info=True)
 
 
 def slide_chunks(path: Path, course_id: int, lecture_id: int, settings: dict) -> list[Chunk]:

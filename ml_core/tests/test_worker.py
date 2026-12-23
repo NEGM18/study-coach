@@ -37,6 +37,7 @@ class FakeDB:
         self.mastery: dict[tuple[str, int], float] = {}
         self.plans: dict[tuple[str, int], list[StudyPlanItem]] = {}
         self.history = [Attempt("u1", 1, 5, i, i % 2 == 0) for i in range(1, 5)]
+        self.hashes: dict[int, str] = {}
 
     def claim_job(self) -> dict | None:
         return self.jobs.pop(0) if self.jobs else None
@@ -58,6 +59,9 @@ class FakeDB:
 
     def download(self, storage_path: str) -> bytes:
         return b"%PDF fake"
+
+    def set_lecture_hash(self, lecture_id: int, content_sha256: str) -> None:
+        self.hashes[lecture_id] = content_sha256
 
     def course_topics(self, course_id: int) -> list[Topic]:
         return TOPICS

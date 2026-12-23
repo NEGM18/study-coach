@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
@@ -24,6 +25,10 @@ void main() {
     recorder.store = store;
     now = DateTime(2026, 12, 23, 9);
     opened = <String>[];
+    // The microphone was already explained once; see the explainer tests.
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'mic_permission_explained': true,
+    });
   });
 
   Future<void> pumpScreen(WidgetTester tester, Locale locale) async {
@@ -82,6 +87,7 @@ void main() {
 
     await tester.tap(find.text('Start recording'));
     await tester.pump();
+    await tester.pump();
     expect(find.text('Recording'), findsOneWidget);
     expect(recorder.notice?.title, 'Recording your lecture');
 
@@ -104,6 +110,41 @@ void main() {
     expect(opened.single, startsWith('/upload?course=1&recording='));
     final path = Uri.parse(opened.single).queryParameters['recording'];
     expect(path, endsWith(recordingFileName(1, DateTime(2026, 12, 23, 9))));
+  });
+
+  testWidgets('the first time, explains the microphone before asking', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await pumpScreen(tester, const Locale('en'));
+
+    await tester.tap(find.text('Start recording'));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow the microphone'), findsOneWidget);
+    expect(find.textContaining('records the lecture'), findsOneWidget);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Recording'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('mic_permission_explained'), isTrue);
+  });
+
+  testWidgets('a refused microphone shows how to allow it', (tester) async {
+    recorder.isAllowed = false;
+    await pumpScreen(tester, const Locale('en'));
+
+    await tester.tap(find.text('Start recording'));
+    await tester.pumpAndSettle();
+    expect(find.text('The microphone is off'), findsOneWidget);
+    expect(find.textContaining('Permissions, Microphone'), findsOneWidget);
+
+    recorder.isAllowed = true;
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Recording'), findsOneWidget);
   });
 
   testWidgets('reads in Arabic, right to left', (tester) async {

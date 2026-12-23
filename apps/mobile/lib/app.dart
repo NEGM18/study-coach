@@ -4,6 +4,7 @@ import 'package:study_coach/core/demo/demo_banner.dart';
 import 'package:study_coach/core/l10n/locale_provider.dart';
 import 'package:study_coach/core/notifications/reminder_sync.dart';
 import 'package:study_coach/core/router/app_router.dart';
+import 'package:study_coach/core/state/session_expiry.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/features/notifications/presentation/notice_alerts.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
@@ -17,8 +18,14 @@ class StudyCoachApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(localeProvider);
     final router = ref.watch(appRouterProvider);
-    // Keeps the phone's study reminders in step with the plan.
     ref
+      // The server stopped accepting this account's session (a 401).
+      ..listen<bool>(sessionExpiryProvider, (previous, isExpired) {
+        if (isExpired && previous != true) {
+          router.go('/session-expired');
+        }
+      })
+      // Keeps the phone's study reminders in step with the plan.
       ..watch(reminderSyncProvider)
       // Checks for new notices (lecture ready, plan updated) while open.
       ..watch(noticeWatcherProvider);

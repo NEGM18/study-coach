@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:study_coach/core/config/app_config.dart';
 import 'package:study_coach/core/network/api_exception.dart';
+import 'package:study_coach/core/state/session_expiry.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 export 'package:study_coach/core/network/api_exception.dart';
@@ -28,6 +29,7 @@ class ApiClient {
   new({
     required String apiBaseUrl,
     this.tokenGetter,
+    this.onUnauthorized,
     Dio? dio,
     HttpClientAdapter? httpClientAdapter,
   }) : _dio =
@@ -68,6 +70,9 @@ class ApiClient {
 
   final Dio _dio;
   final AccessTokenGetter? tokenGetter;
+
+  /// Called when the API answers 401: the account's session has ended.
+  final void Function()? onUnauthorized;
 
   String get baseUrl => _dio.options.baseUrl;
 
@@ -163,7 +168,11 @@ class ApiClient {
     try {
       return await request();
     } on DioException catch (error) {
-      throw ApiException.fromDioException(error);
+      final exception = ApiException.fromDioException(error);
+      if (exception.statusCode == 401) {
+        onUnauthorized?.call();
+      }
+      throw exception;
     }
   }
 }
@@ -183,5 +192,10 @@ final accessTokenGetterProvider = Provider<AccessTokenGetter>((ref) {
 final apiClientProvider = Provider<ApiClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final tokenGetter = ref.watch(accessTokenGetterProvider);
-  return ApiClient(apiBaseUrl: config.apiBaseUrl, tokenGetter: tokenGetter);
+  return ApiClient(
+    apiBaseUrl: config.apiBaseUrl,
+    tokenGetter: tokenGetter,
+    onUnauthorized: () =>
+        unawaited(ref.read(sessionExpiryProvider.notifier).expire()),
+  );
 });

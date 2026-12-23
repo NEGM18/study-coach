@@ -154,10 +154,18 @@ class _Answer {
 
 /// Question → feedback → next, then the results.
 class QuizScreen extends ConsumerStatefulWidget {
-  const new({required this.lectureId, this.courseId, super.key});
+  const new({
+    required this.lectureId,
+    this.courseId,
+    this.maxQuestions,
+    super.key,
+  });
 
   final int lectureId;
   final int? courseId;
+
+  /// Caps the quiz length, e.g. 3 questions for a 2-minute watch session.
+  final int? maxQuestions;
 
   @override
   ConsumerState<QuizScreen> createState() => _QuizScreenState();
@@ -302,7 +310,11 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
         error: (_, _) => ErrorView(
           onRetry: () => ref.invalidate(questionsProvider(widget.lectureId)),
         ),
-        data: (rows) {
+        data: (all) {
+          final max = widget.maxQuestions;
+          final rows = max == null || max >= all.length
+              ? all
+              : all.take(max).toList();
           if (_index >= rows.length) {
             return _QuizResults(
               answers: _answers,

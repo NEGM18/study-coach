@@ -327,5 +327,7 @@
         "type": "int"
       }
     }
-  }
+  },
+  "quickSessionTitle": "Quick session",
+  "quickSessionPreparing": "Getting a few quick questions ready from the course that needs the most work…"
 }

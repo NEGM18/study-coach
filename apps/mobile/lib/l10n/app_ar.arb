@@ -643,5 +643,7 @@
         "type": "int"
       }
     }
-  }
+  },
+  "quickSessionTitle": "جلسة سريعة",
+  "quickSessionPreparing": "بنجهّز لك كام سؤال سريع من المادة اللي محتاجة شغل أكتر…"
 }

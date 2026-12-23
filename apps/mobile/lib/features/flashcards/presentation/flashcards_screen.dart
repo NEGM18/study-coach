@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/core/widgets/usage_limit_notice.dart';
 import 'package:study_coach/features/flashcards/data/flashcards_repository.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -71,12 +73,18 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
       if (made.isNotEmpty) {
         ref.invalidate(flashcardsProvider(widget.lectureId));
       }
-    } on Object {
+    } on Object catch (error) {
       if (!mounted) {
         return;
       }
       setState(() => _isMaking = false);
-      showAppSnack(context, l10n.flashcardsMakeFailed);
+      final limit = UsageLimit.of(error);
+      showAppSnack(
+        context,
+        limit == null
+            ? l10n.flashcardsMakeFailed
+            : usageLimitMessage(context, limit),
+      );
     }
   }
 

@@ -468,5 +468,55 @@
   "recordDeleteConfirmBody": "It hasn't been sent yet, so it can't be brought back.",
   "recordLevelLabel": "Sound level",
   "recordTimeLeft": "{minutes} min left before the 50 MB limit",
-  "recordingOngoing": "Recording {time} · tap to open"
+  "recordingOngoing": "Recording {time} · tap to open",
+  "usageTitle": "This month's usage",
+  "usageLectureMinutes": "Lecture minutes",
+  "usageQuizGenerations": "Quizzes and flashcards made",
+  "usageCoachMessages": "Questions to the coach",
+  "usageOfLimit": "{used} of {limit}",
+  "@usageOfLimit": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "usageUnlimited": "{used} · no limit",
+  "@usageUnlimited": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "usageResetsOn": "Resets on {date}",
+  "@usageResetsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitTitle": "You've reached this month's limit",
+  "usageLimitBody": "{what}: you've used {used} of {limit} this month. Your allowance resets on {date}.",
+  "@usageLimitBody": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitBack": "Back"
 }

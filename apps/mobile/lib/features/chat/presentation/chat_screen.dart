@@ -74,6 +74,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         showAppSnack(context, switch (next.issue) {
           VoiceIssue.noPermission => l10n.voiceMicPermission,
           VoiceIssue.notHeard => l10n.voiceNotHeard,
+          VoiceIssue.limitReached => l10n.usageLimitTitle,
           VoiceIssue.failed || VoiceIssue.none => l10n.voiceFailed,
         });
         ref.read(voiceControllerProvider.notifier).clearIssue();

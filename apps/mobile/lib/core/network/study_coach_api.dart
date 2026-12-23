@@ -269,6 +269,16 @@ class StudyCoachApi {
     simulated: () => store.studyPlan(courseId),
   );
 
+  /// The student's plan and this month's fair-use usage (`GET /usage`):
+  /// `plan`, `resets_on` and `metrics` rows with `metric`, `used`, `limit`
+  /// (null for no limit) and `remaining`. Demo mode has no usage to show, so
+  /// it simulates an empty answer and the app hides the usage card.
+  Future<Json> getUsage() => fallback.run(
+    operation: 'GET /usage',
+    live: () => _getMap('/usage'),
+    simulated: () => <String, Object?>{},
+  );
+
   /// The student's profile, exam dates, streak and last 7 days' minutes.
   ///
   /// Always asks the real API in fallback mode: a simulated profile would

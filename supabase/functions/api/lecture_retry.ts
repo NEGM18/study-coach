@@ -29,6 +29,8 @@ export function retryJobUpdate(payload: Json | null | undefined, route: "worker"
   const kept = { ...(payload ?? {}) };
   delete kept.last_error;
   delete kept.fallbacks;
+  // A retried lecture writes its summary and quiz again (index.ts writeSummary steps).
+  delete kept.summary_written;
   return {
     status: route === "worker" ? "pending" : "running",
     error: null,

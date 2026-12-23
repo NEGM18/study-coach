@@ -422,7 +422,7 @@ class _SummaryReply extends ConsumerWidget {
             ),
             const Divider(height: 24),
             for (final point in summary.take(3)) ...<Widget>[
-              QuoteBlock(text: point.text, source: point.chunkId),
+              SummaryQuote(lecture: value, point: point),
               const SizedBox(height: 12),
             ],
             AppButton(

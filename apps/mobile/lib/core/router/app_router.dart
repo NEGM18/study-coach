@@ -4,6 +4,7 @@ import 'package:study_coach/features/auth/presentation/auth_screens.dart';
 import 'package:study_coach/features/chat/presentation/chat_screen.dart';
 import 'package:study_coach/features/courses/presentation/courses_screens.dart';
 import 'package:study_coach/features/flashcards/presentation/flashcards_screen.dart';
+import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
@@ -83,6 +84,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/courses/:id',
         builder: (context, state) =>
             CourseDetailScreen(courseId: _id(state, 'id')),
+      ),
+      // Class invites: studycoach://app/join/<code> and the https link from
+      // INVITE_LINK_BASE both open /join/<code>; /join is manual entry.
+      GoRoute(
+        path: '/join',
+        builder: (context, state) => const JoinCodeScreen(),
+      ),
+      GoRoute(
+        path: '/join/:code',
+        builder: (context, state) =>
+            JoinInviteScreen(code: state.pathParameters['code'] ?? ''),
       ),
       GoRoute(
         path: '/lectures/:id',

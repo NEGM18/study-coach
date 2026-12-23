@@ -8,6 +8,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/features/invites/presentation/invite_sheet.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 class CoursesScreen extends ConsumerWidget {
@@ -24,10 +25,21 @@ class CoursesScreen extends ConsumerWidget {
         children: <Widget>[
           ScreenHeader(
             title: l10n.navCourses,
-            trailing: RoundIconButton(
-              icon: Icons.add_rounded,
-              tooltip: l10n.addCourses,
-              onPressed: () => context.push('/setup/courses'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                RoundIconButton(
+                  icon: Icons.vpn_key_rounded,
+                  tooltip: l10n.joinWithCode,
+                  onPressed: () => context.push('/join'),
+                ),
+                const SizedBox(width: 8),
+                RoundIconButton(
+                  icon: Icons.add_rounded,
+                  tooltip: l10n.addCourses,
+                  onPressed: () => context.push('/setup/courses'),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -44,11 +56,24 @@ class CoursesScreen extends ConsumerWidget {
                     icon: Icons.menu_book_rounded,
                     title: l10n.noCoursesTitle,
                     body: l10n.noCoursesBody,
-                    action: AppButton(
-                      label: l10n.addCourses,
-                      icon: Icons.add_rounded,
-                      isExpanded: false,
-                      onPressed: () => context.push('/setup/courses'),
+                    action: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        AppButton(
+                          label: l10n.addCourses,
+                          icon: Icons.add_rounded,
+                          isExpanded: false,
+                          onPressed: () => context.push('/setup/courses'),
+                        ),
+                        const SizedBox(height: 10),
+                        AppButton(
+                          label: l10n.joinWithCode,
+                          icon: Icons.vpn_key_rounded,
+                          kind: AppButtonKind.ghost,
+                          isExpanded: false,
+                          onPressed: () => context.push('/join'),
+                        ),
+                      ],
                     ),
                   );
                 }
@@ -183,6 +208,14 @@ class CourseDetailScreen extends ConsumerWidget {
             ScreenHeader(
               title:
                   course?.displayName(isArabic: isArabicContext(context)) ?? '',
+              trailing: course == null
+                  ? null
+                  : RoundIconButton(
+                      key: const ValueKey<String>('invite-classmates'),
+                      icon: Icons.person_add_alt_1_rounded,
+                      tooltip: l10n.inviteClassmates,
+                      onPressed: () => showInviteSheet(context, course),
+                    ),
             ),
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 20),

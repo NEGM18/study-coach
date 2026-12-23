@@ -53,6 +53,23 @@ class CourseMembership {
     }
   }
 
+  /// Joins the course an invite code opens and selects it. Returns the
+  /// course id. Errors reach the caller, so the join screen can say why.
+  Future<int> joinByInvite(String code) async {
+    final row = await _ref.read(studyCoachApiProvider).joinByInvite(code);
+    final id = (row['course_id'] as num?)?.toInt();
+    if (id == null) {
+      throw StateError('The join response had no course id');
+    }
+    final selected = _ref.read(sessionProvider).selectedCourseIds;
+    _ref.read(sessionProvider.notifier).setSelectedCourses(<int>{
+      ...selected,
+      id,
+    });
+    _ref.invalidate(coursesProvider);
+    return id;
+  }
+
   /// After sign-in, uses the server's memberships as the selected courses.
   /// Keeps the local choice when the student has joined nothing yet.
   Future<void> loadFromServer() async {

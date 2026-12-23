@@ -22,6 +22,15 @@ ATTEMPT = {"question_id": 1, "attempt_order": 1, "selected_index": 0}
 LECTURE_RESULT = {"lecture_id": 1, "job_id": 2, "status": "pending"}
 ATTEMPT_RESULT = {**ATTEMPT, "attempt_id": 3, "topic_id": 1, "is_correct": True, "job_id": 4}
 CREATED_AT = "2026-11-29T12:00:00Z"
+INVITE_CODE = "K7QM2XPA"
+INVITE_ROW = {
+    "invite_code": INVITE_CODE,
+    "course_id": 1,
+    "code": "INTRO",
+    "name": "Intro",
+    "name_ar": "مقدمة",
+    "description": "",
+}
 
 
 class SupabaseStub:
@@ -31,6 +40,7 @@ class SupabaseStub:
         self.has_lecture = True
         self.enqueue_status = 200
         self.init_plan_status = 200
+        self.invite_status = 200
         self.course_topics: list[dict[str, object]] = [
             {"topic_id": 1, "course_id": 1, "name": "Basics", "description": ""}
         ]
@@ -93,6 +103,14 @@ class SupabaseStub:
                 return httpx.Response(200, json=ATTEMPT_RESULT)
             if path == "/rest/v1/rpc/api_init_study_plan":
                 return httpx.Response(self.init_plan_status, json=4)
+            if path == "/rest/v1/rpc/api_course_invite":
+                if not self.is_member:
+                    return httpx.Response(403, json={"code": "PT403"})
+                return httpx.Response(200, json={"course_id": 1, "code": INVITE_CODE})
+            if path == "/rest/v1/rpc/api_invite_course":
+                if json.loads(request.content)["p_code"].upper().replace("-", "") != INVITE_CODE:
+                    return httpx.Response(404, json={"code": "PT404"})
+                return httpx.Response(self.invite_status, json=INVITE_ROW)
             if request.method == "POST" and path.startswith("/storage/v1/object/lectures/"):
                 return httpx.Response(200, json={"Key": path.removeprefix("/storage/v1/object/")})
             if request.method == "DELETE" and path == "/storage/v1/object/lectures":
@@ -234,6 +252,90 @@ def test_join_course_adds_membership_and_first_plan(
     assert calls[-1] == ("POST", "/rest/v1/rpc/api_init_study_plan")
     joined = next(r for r in upstream.requests if r.url.path == "/rest/v1/course_members" and r.content)
     assert json.loads(joined.content) == {"course_id": 1, "user_id": USER_ID, "role": "student"}
+
+
+def test_member_gets_the_course_invite_link(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/courses/1/invite", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "course_id": 1,
+        "code": INVITE_CODE,
+        "url": f"studycoach://app/join/{INVITE_CODE}",
+    }
+    rpc = next(r for r in upstream.requests if r.url.path == "/rest/v1/rpc/api_course_invite")
+    assert json.loads(rpc.content) == {"p_user_id": USER_ID, "p_course_id": 1}
+
+
+def test_invite_link_uses_the_configured_base(upstream: SupabaseStub, settings: Settings) -> None:
+    configured = replace(settings, invite_link_base="https://coach.example.com/join")
+    app = create_app(settings=configured, transport=httpx.MockTransport(upstream))
+    with TestClient(app) as api:
+        response = api.get(f"{PREFIX}/courses/1/invite", headers=AUTH)
+
+    assert response.json()["url"] == f"https://coach.example.com/join/{INVITE_CODE}"
+
+
+@pytest.mark.parametrize(
+    "base", ["http://coach.example.com/join", "javascript:alert(1)", "https://a.b/join?x=1"]
+)
+def test_unsafe_invite_link_base_is_rejected(settings: Settings, base: str) -> None:
+    with pytest.raises(ValueError, match="INVITE_LINK_BASE"):
+        replace(settings, invite_link_base=base)
+
+
+def test_non_member_cannot_get_an_invite(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+
+    response = client.get(f"{PREFIX}/courses/1/invite", headers=AUTH)
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("code", [INVITE_CODE, INVITE_CODE.lower(), "K7QM-2XPA"])
+def test_invite_preview_shows_the_course(client: TestClient, upstream: SupabaseStub, code: str) -> None:
+    upstream.is_member = False
+
+    response = client.get(f"{PREFIX}/invites/{code}", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == {**INVITE_ROW, "is_member": False}
+
+
+def test_unknown_invite_returns_404(client: TestClient) -> None:
+    response = client.get(f"{PREFIX}/invites/NOPENOPE", headers=AUTH)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Invite not found"
+
+
+@pytest.mark.parametrize("code", ["abc", "K7QM2XPA%2F..", "K7QM2XPA;drop", "A" * 17])
+def test_malformed_invite_code_is_rejected_before_the_database(
+    client: TestClient, upstream: SupabaseStub, code: str
+) -> None:
+    response = client.get(f"{PREFIX}/invites/{code}", headers=AUTH)
+
+    assert response.status_code in {404, 422}
+    assert not any(r.url.path.startswith("/rest/v1/rpc/") for r in upstream.requests)
+
+
+def test_join_by_invite_adds_membership_and_first_plan(client: TestClient, upstream: SupabaseStub) -> None:
+    upstream.is_member = False
+
+    response = client.post(f"{PREFIX}/invites/{INVITE_CODE}/join", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == {"course_id": 1, "role": "student"}
+    calls = [(request.method, request.url.path) for request in upstream.requests]
+    assert ("POST", "/rest/v1/course_members") in calls
+    assert calls[-1] == ("POST", "/rest/v1/rpc/api_init_study_plan")
+
+
+def test_join_by_unknown_invite_adds_nothing(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.post(f"{PREFIX}/invites/NOPENOPE/join", headers=AUTH)
+
+    assert response.status_code == 404
+    assert not any(r.url.path == "/rest/v1/course_members" and r.method == "POST" for r in upstream.requests)
 
 
 def test_join_unknown_course_returns_404(client: TestClient, upstream: SupabaseStub) -> None:
@@ -420,6 +522,9 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
         f"{PREFIX}/health",
         f"{PREFIX}/courses",
         f"{PREFIX}/courses/{{course_id}}/topics",
+        f"{PREFIX}/courses/{{course_id}}/invite",
+        f"{PREFIX}/invites/{{code}}",
+        f"{PREFIX}/invites/{{code}}/join",
         f"{PREFIX}/courses/{{course_id}}/join",
         f"{PREFIX}/courses/{{course_id}}/readiness",
         f"{PREFIX}/lectures",
@@ -583,6 +688,9 @@ def test_study_plan_rejects_invalid_course_id(client: TestClient, upstream: Supa
         ("GET", "/courses"),
         ("GET", "/courses/1/topics"),
         ("POST", "/courses/1/join"),
+        ("GET", "/courses/1/invite"),
+        ("GET", "/invites/K7QM2XPA"),
+        ("POST", "/invites/K7QM2XPA/join"),
         ("GET", "/courses/1/readiness?topic_ids=1"),
         ("GET", "/lectures/1"),
         ("GET", "/lectures/1/summary"),

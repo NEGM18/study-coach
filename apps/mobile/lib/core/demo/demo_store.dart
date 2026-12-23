@@ -1,5 +1,6 @@
 // DEMO MODE: temporary. See lib/core/demo/demo_mode.dart.
 import 'package:study_coach/core/demo/demo_data.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 
 /// Target mastery and minutes per action, copied from ml/knowledge/configs/study_plan.yaml.
 const double demoTargetMastery = 0.75;
@@ -56,6 +57,36 @@ class DemoStore {
     _extraCourses.add(course);
     return course;
   }
+
+  /// SIMULATED invite codes (offline demo only): DEMO plus the course id.
+  Json courseInvite(int courseId) {
+    final code = 'DEMO${courseId.toString().padLeft(4, '0')}';
+    return <String, Object?>{
+      'course_id': courseId,
+      'code': code,
+      'url': 'studycoach://app/join/$code',
+    };
+  }
+
+  Json inviteCourse(String code) {
+    final normalized = code.toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+    for (final course in courses()) {
+      final courseId = course['course_id'] as int? ?? 0;
+      if (courseInvite(courseId)['code'] == normalized) {
+        return <String, Object?>{...course, 'invite_code': normalized};
+      }
+    }
+    throw const ApiException(
+      kind: ApiErrorKind.badResponse,
+      statusCode: 404,
+      message: 'Invite not found',
+    );
+  }
+
+  Json joinByInvite(String code) => <String, Object?>{
+    'course_id': inviteCourse(code)['course_id'],
+    'role': 'student',
+  };
 
   List<Json> topics(int courseId) => demoTopics(courseId);
 

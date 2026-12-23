@@ -29,6 +29,16 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Class invite links: studycoach://app/join/<code> opens /join/<code>.
+                 An https invite domain (INVITE_LINK_BASE) also needs an
+                 android:autoVerify filter here and assetlinks.json on that domain. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="studycoach" android:host="app" android:pathPrefix="/join"/>
+            </intent-filter>
         </activity>
         <!-- Study reminders (flutter_local_notifications): fire scheduled
              reminders and put them back after a reboot or app update. -->

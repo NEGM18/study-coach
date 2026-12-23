@@ -723,5 +723,57 @@
         "type": "String"
       }
     }
+  },
+  "inviteClassmates": "ادعُ زمايلك",
+  "inviteSheetTitle": "ادعُ زمايلك لمادة {course}",
+  "inviteSheetBody": "أي حد معاه اللينك أو الكود ده يقدر ينضم للمادة ويشوف محاضراتها.",
+  "inviteCodeLabel": "كود الدعوة",
+  "inviteShare": "ابعت الدعوة",
+  "inviteCopyCode": "انسخ الكود",
+  "inviteCopied": "اتنسخ كود الدعوة",
+  "inviteShareText": "انضم معايا لمادة {course} على مدرب الدراسة الذكي: {link}\nلو اللينك مفتحش، دوس على \"انضم بكود\" في التطبيق واكتب {code}.",
+  "inviteLoadFailed": "معرفناش نجيب الدعوة. اتأكد من النت وجرّب تاني.",
+  "joinWithCode": "انضم بكود",
+  "joinCodeTitle": "انضم لمادة",
+  "joinCodeBody": "اكتب الكود اللي زميلك بعتهولك، أو الصق لينك الدعوة.",
+  "joinCodeHint": "مثلًا K7QM2XPA",
+  "joinCodeInvalid": "ده مش شكل كود دعوة. الكود 8 حروف وأرقام.",
+  "joinContinue": "كمّل",
+  "joinInviteTitle": "اتدعيت تنضم لمادة",
+  "joinInviteBody": "انضم عشان تشوف محاضرات المادة وكويزاتها وخطة المذاكرة.",
+  "joinCourseButton": "انضم للمادة",
+  "joinAlreadyMember": "إنت أصلًا في المادة دي.",
+  "joinOpenCourse": "افتح المادة",
+  "joinInviteNotFound": "الدعوة دي مش شغالة. اطلب من زميلك لينك أو كود جديد.",
+  "joinEnterCode": "اكتب كود",
+  "joinFailed": "معرفناش نضمّك للمادة. اتأكد من النت وجرّب تاني.",
+  "joinDone": "انضميت لمادة {course}",
+  "joinSignInFirst": "سجّل دخول عشان تنضم للمادة اللي اتدعيت لها.",
+  "@inviteSheetTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "@inviteShareText": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      },
+      "link": {
+        "type": "String"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "@joinDone": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
   }
 }

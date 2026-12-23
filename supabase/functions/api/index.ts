@@ -73,7 +73,7 @@ class HttpError extends Error {
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
 };
 
 function json(body: unknown, status = 200): Response {
@@ -1765,6 +1765,142 @@ async function transcribeQuestion(req: Request, uid: string, url: URL): Promise<
   return { text, lang, duration_s: seconds };
 }
 
+// ------------------------------------------------------------------ profile, exam dates, streak
+// Gap F25. The rules (days, streak, checks) are in profile.ts with their tests.
+import {
+  addDays,
+  cleanProfilePatch,
+  cleanStudySession,
+  daysBetween,
+  DEFAULT_TIME_ZONE,
+  InvalidInput,
+  isTimeZone,
+  localDay,
+  parseExamDate,
+  STREAK_LOOKBACK_DAYS,
+  streakFrom,
+  studySessionKey,
+  WEEK_DAYS,
+  weeklyMinutes,
+} from "./profile.ts";
+
+
+const ZONE_SETTING = Deno.env.get("STUDY_TIME_ZONE") ?? DEFAULT_TIME_ZONE;
+const STUDY_TIME_ZONE = isTimeZone(ZONE_SETTING) ? ZONE_SETTING : DEFAULT_TIME_ZONE;
+const SESSION_CONFLICT = "user_id,source,source_key,studied_on";
+
+function studyToday(): string {
+  return localDay(new Date(), STUDY_TIME_ZONE);
+}
+
+/** Runs a profile.ts check and answers bad input with 422. */
+function checked<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidInput) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+async function jsonBody(req: Request): Promise<Json> {
+  try {
+    return await req.json();
+  } catch {
+    throw new HttpError(422, "Body must be JSON");
+  }
+}
+
+async function examDates(uid: string, today: string): Promise<Json[]> {
+  const rows = must(
+    await db.from("exam_dates").select("course_id,exam_on,updated_at").eq("user_id", uid).order("exam_on"),
+  ) as Json[];
+  return rows.map((row) => ({ ...row, days_left: daysBetween(today, row.exam_on as string) }));
+}
+
+/** The streak and the last 7 days' minutes, from study sessions and quiz answers. */
+async function studyStats(uid: string, today: string): Promise<Json> {
+  const [days, week] = await Promise.all([
+    db.rpc("api_study_days", {
+      p_user_id: uid,
+      p_since: addDays(today, -STREAK_LOOKBACK_DAYS),
+      p_time_zone: STUDY_TIME_ZONE,
+    }),
+    db.from("study_sessions").select("studied_on,minutes").eq("user_id", uid)
+      .gte("studied_on", addDays(today, -(WEEK_DAYS - 1))),
+  ]);
+  const dayRows = must(days) as Json[];
+  const weekRows = must(week) as { studied_on: string; minutes: number }[];
+  return {
+    ...streakFrom(dayRows.map((row) => String(row.studied_on).slice(0, 10)), today),
+    weekly_minutes: weeklyMinutes(weekRows, today),
+  };
+}
+
+async function profile(uid: string): Promise<Json> {
+  const today = studyToday();
+  const [users, exams, stats] = await Promise.all([
+    db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1),
+    examDates(uid, today),
+    studyStats(uid, today),
+  ]);
+  const user = (must(users) as Json[])[0] ?? { display_name: "", locale: "ar", daily_minutes: 60 };
+  return { user_id: uid, ...user, time_zone: STUDY_TIME_ZONE, today, ...stats, exam_dates: exams };
+}
+
+async function updateProfile(uid: string, body: Json): Promise<Json> {
+  const patch = checked(() => cleanProfilePatch(body));
+  must(
+    await db.from("users").upsert({ user_id: uid, ...patch, updated_at: now() }, { onConflict: "user_id" })
+      .select("user_id"),
+  );
+  return await profile(uid);
+}
+
+async function setExamDate(uid: string, courseId: number, body: Json): Promise<Json> {
+  await requireMember(uid, courseId);
+  for (const key of Object.keys(body ?? {})) if (key !== "exam_on") throw new HttpError(422, `Unknown field ${key}`);
+  const today = studyToday();
+  const examOn = checked(() => parseExamDate(body?.exam_on, today));
+  must(
+    await db.from("exam_dates").upsert(
+      { user_id: uid, course_id: courseId, exam_on: examOn, updated_at: now() },
+      { onConflict: "user_id,course_id" },
+    ).select("course_id"),
+  );
+  return { course_id: courseId, exam_on: examOn, days_left: daysBetween(today, examOn) };
+}
+
+async function clearExamDate(uid: string, courseId: number): Promise<Json> {
+  must(await db.from("exam_dates").delete().eq("user_id", uid).eq("course_id", courseId).select("course_id"));
+  return { course_id: courseId, exam_on: null, days_left: null };
+}
+
+/** Counts a checked plan task, a finished quiz or a read lecture toward today. */
+async function addStudySession(uid: string, body: Json): Promise<Json> {
+  const session = checked(() => cleanStudySession(body));
+  if (session.course_id !== null) await requireMember(uid, session.course_id);
+  const today = studyToday();
+  must(
+    await db.from("study_sessions").upsert(
+      { user_id: uid, ...session, studied_on: today },
+      { onConflict: SESSION_CONFLICT },
+    ).select("session_id"),
+  );
+  return { studied_on: today, ...(await studyStats(uid, today)) };
+}
+
+/** Takes back today's session, such as a plan task unchecked by mistake. */
+async function removeStudySession(uid: string, params: URLSearchParams): Promise<Json> {
+  const key = checked(() => studySessionKey(params));
+  const today = studyToday();
+  must(
+    await db.from("study_sessions").delete().eq("user_id", uid).eq("source", key.source)
+      .eq("source_key", key.source_key).eq("studied_on", today).select("session_id"),
+  );
+  return { studied_on: today, ...(await studyStats(uid, today)) };
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -1899,6 +2035,19 @@ async function route(req: Request): Promise<Response> {
         .in("topic_id", topics).order("position").order("topic_id"),
     ));
   }
+  if (path === "/me" && method === "GET") return json(await profile(uid));
+  if (path === "/me" && method === "PATCH") return json(await updateProfile(uid, await jsonBody(req)));
+  if (path === "/exam-dates" && method === "GET") return json(await examDates(uid, studyToday()));
+  if ((m = path.match(/^\/exam-dates\/(\d+)$/)) && method === "PUT") {
+    return json(await setExamDate(uid, positiveInt(m[1], "course_id"), await jsonBody(req)));
+  }
+  if ((m = path.match(/^\/exam-dates\/(\d+)$/)) && method === "DELETE") {
+    return json(await clearExamDate(uid, positiveInt(m[1], "course_id")));
+  }
+  if (path === "/study-sessions" && method === "POST") {
+    return json(await addStudySession(uid, await jsonBody(req)), 201);
+  }
+  if (path === "/study-sessions" && method === "DELETE") return json(await removeStudySession(uid, url.searchParams));
   throw new HttpError(404, "Not found");
 }
 

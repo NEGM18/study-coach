@@ -219,6 +219,16 @@ class StudyCoachApi {
     simulated: () => store.questions(lectureId),
   );
 
+  /// The questions of a new quiz (`GET /quiz-questions`) by lecture, topic,
+  /// whole course or placement. [query] has `scope` and `course_id`,
+  /// `lecture_id`, `topic_id` (comma separated) and `count` as needed. The
+  /// answer has `questions`, plus `requested` and `available` counts.
+  Future<Json> getQuizQuestions(Map<String, dynamic> query) => fallback.run(
+    operation: 'GET /quiz-questions',
+    live: () => _getMap('/quiz-questions', query: query),
+    simulated: () => store.quizQuestions(query),
+  );
+
   /// The lecture's generated flashcards in order (`GET /lectures/{id}/flashcards`).
   /// Each row has `front`, `back`, and the `chunk_id`, `start_s` and
   /// `slide_no` of the excerpt its answer comes from. Empty until made.
@@ -306,6 +316,24 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{},
   );
 
+  /// The plan as days (`GET /study-plan/week`): every course's plan spread
+  /// over the next 7 days up to its exam, inside the daily minutes, plus the
+  /// latest `change` and its reason (null when nothing changed lately). The
+  /// arguments are only for the simulated plan; the server reads its own.
+  Future<Json> getWeekPlan({
+    List<int> courseIds = const <int>[],
+    Map<int, DateTime> examDates = const <int, DateTime>{},
+    int dailyMinutes = 60,
+  }) => fallback.run(
+    operation: 'GET /study-plan/week',
+    live: () => _getMap('/study-plan/week'),
+    simulated: () => store.weekPlan(
+      courseIds: courseIds,
+      examDates: examDates,
+      dailyMinutes: dailyMinutes,
+    ),
+  );
+
   /// The student's profile, exam dates, streak and last 7 days' minutes.
   ///
   /// Always asks the real API in fallback mode: a simulated profile would
@@ -383,6 +411,27 @@ class StudyCoachApi {
       query: <String, dynamic>{'source': source, 'source_key': sourceKey},
     ),
     simulated: () => <String, Object?>{},
+  );
+
+  /// The student's notices, newest first, with `unread_count`. The server
+  /// writes them (lecture ready or failed, plan updated, exam soon).
+  Future<Json> getNotifications({int limit = 50}) => fallback.run(
+    operation: 'GET /notifications',
+    live: () =>
+        _getMap('/notifications', query: <String, dynamic>{'limit': limit}),
+    simulated: store.notifications,
+  );
+
+  /// Marks [ids] read, or every notice when null; returns `unread_count`.
+  Future<Json> markNotificationsRead([List<int>? ids]) => fallback.run(
+    operation: 'POST /notifications/read',
+    live: () => _post(
+      '/notifications/read',
+      data: ids == null
+          ? <String, Object?>{}
+          : <String, Object?>{'notification_ids': ids},
+    ),
+    simulated: () => store.markNoticesRead(ids),
   );
 
   Future<List<Json>> _getList(

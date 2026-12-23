@@ -15,9 +15,13 @@ import 'package:study_coach/l10n/generated/app_localizations.dart';
 /// and the coach's answers are written. Shows nothing if no explanation could
 /// be written, so a slow or missing backend never blocks the quiz.
 class ExplanationChoice extends ConsumerStatefulWidget {
-  const new({required this.questionId, super.key});
+  const new({required this.questionId, this.showSingle = true, super.key});
 
   final int questionId;
+
+  /// False when the "why" is already on screen (written with the question):
+  /// then only the "Which explanation is clearer?" choice is shown.
+  final bool showSingle;
 
   @override
   ConsumerState<ExplanationChoice> createState() => _ExplanationChoiceState();
@@ -72,7 +76,8 @@ class _ExplanationChoiceState extends ConsumerState<ExplanationChoice> {
       loading: () => const _Loading(),
       error: (_, _) => const SizedBox.shrink(),
       data: (value) {
-        if (value.isEmpty) {
+        if (value.isEmpty ||
+            (!value.isAskingPreference && !widget.showSingle)) {
           return const SizedBox.shrink();
         }
         return Padding(

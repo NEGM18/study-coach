@@ -20,7 +20,27 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
+import {
+  buildWeek,
+  type ChangeReason,
+  type CoursePlanInput,
+  diffWeeks,
+  type ExamChange,
+  hasCause,
+  isRecent,
+  type PlanItemRow,
+  quizResults,
+  type WeekDay,
+} from "./plan_week.ts";
+import {
+  type Candidate,
+  InvalidQuizRequest,
+  parseQuizRequest,
+  type QuizRequest,
+  selectQuestions,
+} from "./quiz_selection.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
+import { answerFeedback, draftFeedback, FEEDBACK_RULES, FEEDBACK_SCHEMA_PROPERTIES } from "./quiz_feedback.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
 } from "./fair_use.ts";
@@ -399,11 +419,112 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
     throw new HttpError(503, "Backend temporarily unavailable");
   }
   const result = data as Json;
+  // select("*"): before migration 0018 there is no hint, explanation or chunk_id column.
   const question = must(
-    await db.from("quiz_questions").select("course_id").eq("question_id", body.question_id).limit(1),
+    await db.from("quiz_questions").select("*").eq("question_id", body.question_id).limit(1),
   ) as Json[];
   const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
-  return { ...result, mastery_by: by };
+  return { ...result, mastery_by: by, ...(await feedbackFor(question[0])) };
+}
+
+/**
+ * A question as the app gets it before answering: the hint, but not the key,
+ * the explanation or the source excerpt (the explanation names the answer).
+ */
+function questionForStudent(q: Json): Json {
+  return {
+    question_id: q.question_id, topic_id: q.topic_id, stem: q.stem, choices: q.choices,
+    answer_agreement: q.answer_agreement ?? null, hint: q.hint ?? null, has_source: q.chunk_id != null,
+  };
+}
+
+/** The right choice, why, and the lecture part to read, sent after the answer is graded. */
+async function feedbackFor(question: Json): Promise<Json> {
+  const chunkId = question.chunk_id as string | null | undefined;
+  if (!chunkId) return answerFeedback(question, null, null);
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,start_s,end_s,slide_no").eq("chunk_id", chunkId).limit(1),
+  ) as Json[];
+  const lectures = chunks.length
+    ? must(
+      await db.from("lectures").select("lecture_id,title,source_type").eq("lecture_id", chunks[0].lecture_id).limit(1),
+    ) as Json[]
+    : [];
+  return answerFeedback(question, chunks[0], lectures[0]);
+}
+
+// ------------------------------------------------------------------ quiz questions
+
+const QUESTION_COLUMNS = "question_id,course_id,lecture_id,topic_id,stem,choices,answer_agreement";
+
+/**
+ * `GET /quiz-questions`: the questions of a new quiz by lecture, topic(s), the whole
+ * course or a 5-question placement quiz, sampled by quiz_selection.ts.
+ */
+async function quizQuestions(uid: string, params: URLSearchParams): Promise<Json> {
+  let request: QuizRequest;
+  try {
+    request = parseQuizRequest(params);
+  } catch (error) {
+    if (error instanceof InvalidQuizRequest) throw new HttpError(422, error.message);
+    throw error;
+  }
+  let courseId = request.courseId;
+  if (request.lectureId !== null) {
+    const lecture = await visibleLecture(uid, request.lectureId);
+    if (courseId !== null && lecture.course_id !== courseId) throw new HttpError(404, "Lecture not found");
+    courseId = lecture.course_id as number;
+  }
+  await requireMember(uid, courseId!);
+  const topics = await courseTopics(courseId!);
+  const topicOrder = topics.map((t) => t.topic_id as number);
+  const known = new Set(topicOrder);
+  if (request.topicIds.some((topicId) => !known.has(topicId))) {
+    throw new HttpError(422, "All topic_id values must belong to the course");
+  }
+  // deno-lint-ignore no-explicit-any
+  let query: any = db.from("quiz_questions").select(QUESTION_COLUMNS).eq("course_id", courseId);
+  if (request.lectureId !== null) query = query.eq("lecture_id", request.lectureId);
+  if (request.topicIds.length) query = query.in("topic_id", request.topicIds);
+  const candidates = (must(await query.order("question_id")) as Json[]).map((row) => {
+    const { course_id: _course, ...rest } = row;
+    return rest as unknown as Candidate;
+  });
+  const picked = selectQuestions(candidates, request, {
+    lastResult: await lastResults(uid, candidates.map((c) => c.question_id)),
+    mastery: await masteryMap(uid, topicOrder),
+    topicOrder,
+    random: Math.random,
+  });
+  return {
+    scope: request.scope,
+    course_id: courseId,
+    lecture_id: request.lectureId,
+    topic_ids: request.topicIds,
+    requested: request.count,
+    available: candidates.length,
+    questions: picked,
+  };
+}
+
+/** The student's latest result per question, newest attempt winning. */
+async function lastResults(uid: string, questionIds: number[]): Promise<Map<number, boolean>> {
+  const results = new Map<number, boolean>();
+  if (!questionIds.length) return results;
+  const rows = must(
+    await db.from("quiz_attempts").select("question_id,is_correct,attempt_order").eq("user_id", uid)
+      .in("question_id", questionIds).order("attempt_order"),
+  ) as Json[];
+  for (const row of rows) results.set(row.question_id as number, row.is_correct === true);
+  return results;
+}
+
+async function masteryMap(uid: string, topicIds: number[]): Promise<Map<number, number>> {
+  if (!topicIds.length) return new Map();
+  const rows = must(
+    await db.from("topic_mastery").select("topic_id,mastery").eq("user_id", uid).in("topic_id", topicIds),
+  ) as Json[];
+  return new Map(rows.map((row) => [row.topic_id as number, row.mastery as number]));
 }
 
 // ------------------------------------------------------------------ lectures
@@ -1097,6 +1218,7 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
       "a short recording gets a short summary.",
       "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
       `questions: up to ${QUESTIONS_PER_LECTURE + DRAFT_EXTRA} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests.`,
+      FEEDBACK_RULES,
       FLASHCARD_RULES,
       "Topics, one of:",
       usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
@@ -1109,11 +1231,11 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
   if (!points.length) throw new Error("No summary returned");
   await saveSummary(work, points);
   await saveFlashcardsSafely(work.lecture, cardRows(work.lecture, chunks, (out.flashcards as Json[]) ?? [], work.topics));
-  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? []) });
+  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? [], chunks) });
 }
 
-/** Well-formed drafts only, with a known topic_id, at most 10. */
-function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
+/** Well-formed drafts only, with a known topic_id, at most 10, each with its hint, explanation and source excerpt. */
+function validDrafts(work: Work, questions: Json[], chunks: Json[]): QuizDraft[] {
   const known = new Set(work.topics.map((t) => t.topic_id as number));
   const defaultTopic = (work.topics.find((t) => String(t.name).toLowerCase() !== "other") ?? work.topics[0])?.topic_id as number;
   return questions
@@ -1123,6 +1245,7 @@ function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
     .map((q) => ({
       topic_id: known.has(Number(q.topic_id)) ? Number(q.topic_id) : defaultTopic,
       stem: String(q.stem).trim(), choices: (q.choices as unknown[]).map(String), answer_index: q.answer_index as number,
+      ...draftFeedback(q, chunks),
     }));
 }
 
@@ -1135,12 +1258,18 @@ async function saveQuestions(work: Work, questions: QuizDraft[]): Promise<void> 
   const rows = questions.map((q) => ({
     course_id: work.lecture.course_id, lecture_id: lectureId, topic_id: q.topic_id,
     stem: q.stem, choices: q.choices, answer_index: q.answer_index, answer_agreement: q.answer_agreement ?? null,
+    hint: q.hint ?? null, explanation: q.explanation ?? null, chunk_id: q.chunk_id ?? null,
   }));
   if (!rows.length) return;
   // A resumed job may have saved questions already; keep any that students answered.
   await db.from("quiz_questions").delete().eq("lecture_id", lectureId);
   const existing = must(await db.from("quiz_questions").select("question_id").eq("lecture_id", lectureId).limit(1)) as Json[];
-  if (!existing.length) must(await db.from("quiz_questions").insert(rows));
+  if (existing.length) return;
+  const saved = await db.from("quiz_questions").insert(rows);
+  if (!saved.error) return;
+  // Before migration 0018 the table has no hint, explanation or chunk_id: keep the quiz without them.
+  console.warn(`lecture ${lectureId}: questions saved without feedback (${saved.error.message})`);
+  must(await db.from("quiz_questions").insert(rows.map(({ hint: _h, explanation: _e, chunk_id: _c, ...rest }) => rest)));
 }
 
 const ANSWER_SCHEMA = {
@@ -1203,6 +1332,7 @@ const SUMMARY_SCHEMA = {
           stem: { type: "string" },
           choices: { type: "array", items: { type: "string" } },
           answer_index: { type: "integer" },
+          ...FEEDBACK_SCHEMA_PROPERTIES,
         },
         required: ["topic_id", "stem", "choices", "answer_index"],
       },
@@ -2051,6 +2181,204 @@ async function dueFlashcards(uid: string, courseId: number | null): Promise<Json
   );
 }
 
+// ------------------------------------------------------------------ week plan
+
+/**
+ * `GET /study-plan/week`: every course's plan spread over the next 7 days up to its exam,
+ * and the latest change to it with its reason (plan_week.ts).
+ */
+async function weekPlan(uid: string): Promise<Json> {
+  const today = studyToday();
+  const memberRows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  const courseIds = memberRows.map((row) => row.course_id as number);
+  const [topicRows, examRows, userRows] = await Promise.all([
+    courseIds.length
+      ? db.from("course_topics").select("topic_id,course_id").in("course_id", courseIds)
+      : Promise.resolve({ data: [], error: null }),
+    db.from("exam_dates").select("course_id,exam_on").eq("user_id", uid),
+    db.from("users").select("daily_minutes").eq("user_id", uid).limit(1),
+  ]);
+  const courseOfTopic = new Map((must(topicRows) as Json[]).map((r) => [r.topic_id as number, r.course_id as number]));
+  const exams: Record<string, string> = {};
+  for (const row of must(examRows) as Json[]) {
+    if (courseIds.includes(row.course_id as number)) exams[String(row.course_id)] = String(row.exam_on);
+  }
+  const dailyMinutes = ((must(userRows) as Json[])[0]?.daily_minutes as number | undefined) ?? 60;
+  const items = courseOfTopic.size
+    ? must(
+      await db.from("study_plan_items").select("topic_id,position,action,minutes,mastery").eq("user_id", uid)
+        .in("topic_id", [...courseOfTopic.keys()]),
+    ) as unknown as PlanItemRow[]
+    : [];
+  const courses: CoursePlanInput[] = courseIds.map((courseId) => ({
+    course_id: courseId,
+    exam_on: exams[String(courseId)] ?? null,
+    items: items.filter((item) => courseOfTopic.get(item.topic_id) === courseId),
+  })).filter((course) => course.items.length);
+  const days = buildWeek(courses, today, dailyMinutes);
+  const change = await trackPlanChange(uid, today, dailyMinutes, exams, days, courseOfTopic);
+  return { today, daily_minutes: dailyMinutes, days, change };
+}
+
+/** A quiz counts as the reason for a change only within this window. */
+const QUIZ_REASON_WINDOW_MS = 12 * 3_600_000;
+
+/** The later of [since] and [windowMs] ago, as an ISO time. */
+function latest(since: string, windowMs: number): string {
+  const floor = Date.now() - windowMs;
+  return new Date(Math.max(new Date(since).getTime(), floor)).toISOString();
+}
+
+function examChanges(before: Record<string, string>, after: Record<string, string>): ExamChange[] {
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...ids].filter((id) => before[id] !== after[id])
+    .map((id) => ({ course_id: Number(id), exam_on: after[id] ?? null }));
+}
+
+/**
+ * Compares the week with the one the student saw last, saves the new one, and records a
+ * change when something the student did explains it. Never fails the request: before
+ * migration 0017 is applied the plan simply comes without a change.
+ */
+async function trackPlanChange(
+  uid: string, today: string, dailyMinutes: number, exams: Record<string, string>, days: WeekDay[],
+  courseOfTopic: Map<number, number>,
+): Promise<Json | null> {
+  try {
+    const saved = { computed_on: today, daily_minutes: dailyMinutes, exam_dates: exams, days, updated_at: now() };
+    const prevRows = must(
+      await db.from("study_plan_weeks").select("computed_on,daily_minutes,exam_dates,days,updated_at").eq("user_id", uid)
+        .limit(1),
+    ) as Json[];
+    if (!prevRows.length) {
+      must(await db.from("study_plan_weeks").upsert({ user_id: uid, ...saved }, { onConflict: "user_id", ignoreDuplicates: true }));
+      return await latestPlanChange(uid);
+    }
+    const prev = prevRows[0];
+    const items = diffWeeks(prev.days as WeekDay[], days, today);
+    const attempts = courseOfTopic.size
+      ? must(
+        await db.from("quiz_attempts").select("topic_id,is_correct").eq("user_id", uid)
+          .gt("created_at", latest(prev.updated_at as string, QUIZ_REASON_WINDOW_MS))
+          .in("topic_id", [...courseOfTopic.keys()]).limit(500),
+      ) as { topic_id: number; is_correct: boolean }[]
+      : [];
+    const before = prev.daily_minutes as number;
+    const reason: ChangeReason = {
+      quiz_results: quizResults(attempts, courseOfTopic),
+      exam_changes: examChanges((prev.exam_dates ?? {}) as Record<string, string>, exams),
+      daily_minutes: before !== dailyMinutes ? { from: before, to: dailyMinutes } : null,
+    };
+    // Quiz answers that changed nothing yet are kept: the worker may still be updating the plan.
+    if (items.length || prev.computed_on !== today || reason.exam_changes.length || reason.daily_minutes) {
+      // Only the request that replaced the week it read records the change, so two
+      // requests at once don't record it twice.
+      const updated = must(
+        await db.from("study_plan_weeks").update(saved).eq("user_id", uid).eq("updated_at", prev.updated_at)
+          .select("user_id"),
+      ) as Json[];
+      if (updated.length && items.length && hasCause(reason)) {
+        must(await db.from("study_plan_changes").insert({ user_id: uid, reason, items }));
+      }
+    }
+    return await latestPlanChange(uid);
+  } catch (error) {
+    console.error("plan change tracking skipped", error);
+    return null;
+  }
+}
+
+async function latestPlanChange(uid: string): Promise<Json | null> {
+  const rows = must(
+    await db.from("study_plan_changes").select("change_id,reason,items,created_at").eq("user_id", uid)
+      .order("created_at", { ascending: false }).limit(1),
+  ) as Json[];
+  return rows.length && isRecent(rows[0].created_at as string, new Date()) ? rows[0] : null;
+}
+
+// ------------------------------------------------------------------ notifications
+// Audit rows 2 and 3 (migration 0016). The database writes the notices; the rules are in
+// notifications.ts with their tests.
+import {
+  InvalidNoticeInput,
+  isMissingNotices,
+  NOTICE_COLUMNS,
+  noticeLimit,
+  noticeList,
+  readNoticeIds,
+  unavailableNoticeList,
+} from "./notifications.ts";
+
+const UNREAD_SCAN_LIMIT = 500;
+
+function noticeInput<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidNoticeInput) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+async function memberCourseIds(uid: string): Promise<Set<number>> {
+  const rows = must(await db.from("course_members").select("course_id").eq("user_id", uid)) as Json[];
+  return new Set(rows.map((row) => row.course_id as number));
+}
+
+/** Unread notices of courses the student is still in, as the list shows them. */
+async function unreadCount(uid: string, courseIds: Set<number>): Promise<number | null> {
+  const { data, error } = await db.from("notifications").select("course_id").eq("user_id", uid)
+    .is("read_at", null).limit(UNREAD_SCAN_LIMIT);
+  if (error) {
+    if (isMissingNotices(error)) return null;
+    must({ data, error });
+  }
+  return (data as Json[]).filter((row) => row.course_id === null || courseIds.has(row.course_id as number)).length;
+}
+
+/** The student's notices, newest first. Writes the exam notices due today first. */
+async function listNotifications(uid: string, params: URLSearchParams): Promise<Json> {
+  const limit = noticeInput(() => noticeLimit(params.get("limit")));
+  const sync = await db.rpc("api_sync_exam_notifications", { p_user_id: uid, p_today: studyToday() });
+  if (sync.error) {
+    if (isMissingNotices(sync.error)) return unavailableNoticeList();
+    console.error("exam notices failed", sync.error); // the list still works without today's exam notice
+  }
+  const courseIds = await memberCourseIds(uid);
+  const { data, error } = await db.from("notifications").select(NOTICE_COLUMNS).eq("user_id", uid)
+    .order("created_at", { ascending: false }).order("notification_id", { ascending: false }).limit(limit);
+  if (error) {
+    if (isMissingNotices(error)) return unavailableNoticeList();
+    must({ data, error });
+  }
+  const unread = await unreadCount(uid, courseIds);
+  return noticeList(data as Json[], courseIds, unread ?? 0);
+}
+
+/** Marks the listed notices read, or all of them; answers the new unread count. */
+async function markNotificationsRead(uid: string, body: unknown): Promise<Json> {
+  const ids = noticeInput(() => readNoticeIds(body));
+  let update = db.from("notifications").update({ read_at: now() }).eq("user_id", uid).is("read_at", null);
+  if (ids) update = update.in("notification_id", ids);
+  const { error } = await update.select("notification_id");
+  if (error) {
+    if (isMissingNotices(error)) return { unread_count: 0, is_available: false };
+    must({ data: null, error });
+  }
+  const unread = await unreadCount(uid, await memberCourseIds(uid));
+  return { unread_count: unread ?? 0, is_available: true };
+}
+
+async function optionalJsonBody(req: Request): Promise<unknown> {
+  const text = await req.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(422, "Body must be JSON");
+  }
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -2146,10 +2474,9 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/lectures\/(\d+)\/questions$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
     const rows = must(
-      await db.from("quiz_questions").select("question_id,topic_id,stem,choices,answer_agreement").eq("lecture_id", lecture.lecture_id)
-        .order("question_id"),
-    );
-    return json(rows);
+      await db.from("quiz_questions").select("*").eq("lecture_id", lecture.lecture_id).order("question_id"),
+    ) as Json[];
+    return json(rows.map(questionForStudent));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
@@ -2182,6 +2509,7 @@ async function route(req: Request): Promise<Response> {
     await fairUse.check(uid, "coach_messages"); // the question it turns into is charged by /chat
     return json(await transcribeQuestion(req, uid, url));
   }
+  if (path === "/quiz-questions" && method === "GET") return json(await quizQuestions(uid, url.searchParams));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
   if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
     const questionId = positiveInt(m[1], "question_id");
@@ -2204,6 +2532,7 @@ async function route(req: Request): Promise<Response> {
         .order("topic_id"),
     ));
   }
+  if (path === "/study-plan/week" && method === "GET") return json(await weekPlan(uid));
   if (path === "/study-plan" && method === "GET") {
     const courseId = positiveInt(url.searchParams.get("course_id"), "course_id");
     await requireMember(uid, courseId);
@@ -2226,6 +2555,10 @@ async function route(req: Request): Promise<Response> {
     return json(await addStudySession(uid, await jsonBody(req)), 201);
   }
   if (path === "/study-sessions" && method === "DELETE") return json(await removeStudySession(uid, url.searchParams));
+  if (path === "/notifications" && method === "GET") return json(await listNotifications(uid, url.searchParams));
+  if (path === "/notifications/read" && method === "POST") {
+    return json(await markNotificationsRead(uid, await optionalJsonBody(req)));
+  }
   throw new HttpError(404, "Not found");
 }
 

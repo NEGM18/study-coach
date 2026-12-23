@@ -493,7 +493,7 @@ class QuizzesScreen extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(
-                              '${session.quizHistory.length}',
+                              '${session.quizCount}',
                               style: textTheme.headlineMedium,
                             ),
                             Text(l10n.quizzesTaken, style: textTheme.bodySmall),

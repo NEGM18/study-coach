@@ -20,6 +20,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
+import { cleanQuizResult, historyLimit, historySummary, InvalidQuizResult } from "./quiz_history.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
@@ -1966,6 +1967,44 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
   return { studied_on: today, ...(await studyStats(uid, today)) };
 }
 
+// ------------------------------------------------------------------ quiz history
+
+function checkedQuiz<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidQuizResult) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+/** Saves a finished quiz once per source_key; answers with the new history totals. */
+async function saveQuizResult(uid: string, body: Json): Promise<Json> {
+  const row = checkedQuiz(() => cleanQuizResult(body));
+  await requireMember(uid, row.course_id);
+  must(
+    await db.from("quiz_results").upsert({ user_id: uid, ...row }, { onConflict: "user_id,source_key", ignoreDuplicates: true })
+      .select("result_id"),
+  );
+  return await quizHistory(uid, null, 1);
+}
+
+/** The summary ("14 quizzes · 71% correct") and the newest finished quizzes, optionally for one course. */
+async function quizHistory(uid: string, courseId: number | null, limit: number): Promise<Json> {
+  if (courseId !== null) await requireMember(uid, courseId);
+  const totals = await db.rpc("api_quiz_totals", { p_user_id: uid, p_course_id: courseId });
+  if (totals.error) {
+    console.error(totals.error);
+    throw new HttpError(503, "Backend temporarily unavailable");
+  }
+  let query = db.from("quiz_results")
+    .select("result_id,course_id,lecture_id,title,question_count,correct_count,elapsed_s,finished_at")
+    .eq("user_id", uid);
+  if (courseId !== null) query = query.eq("course_id", courseId);
+  const items = must(await query.order("finished_at", { ascending: false }).limit(limit)) as Json[];
+  return historySummary((totals.data as Json[] | null)?.[0], items);
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -2089,6 +2128,12 @@ async function route(req: Request): Promise<Response> {
     return json(await transcribeQuestion(req, uid, url));
   }
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
+  if (path === "/quiz-results" && method === "POST") return json(await saveQuizResult(uid, await jsonBody(req)), 201);
+  if (path === "/quiz-results" && method === "GET") {
+    const rawCourse = url.searchParams.get("course_id");
+    const courseId = rawCourse === null ? null : positiveInt(rawCourse, "course_id");
+    return json(await quizHistory(uid, courseId, checkedQuiz(() => historyLimit(url.searchParams.get("limit")))));
+  }
   if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
     const questionId = positiveInt(m[1], "question_id");
     const body = await req.json().catch(() => ({}));

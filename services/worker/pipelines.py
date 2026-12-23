@@ -14,6 +14,7 @@ Model versions come from the registry's env vars.
 import logging
 import os
 import tempfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -31,6 +32,7 @@ from services.worker.lecture_summary import LectureSummaryError, generate_lectur
 from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
 
 LOGGER = logging.getLogger(__name__)
+Progress = Callable[[str], None]
 WORKER_ONLY_KEYS = ("professor_mapping_path", "cleaning_log", "cleaning_log_path")
 
 
@@ -50,13 +52,21 @@ class Database(Protocol):
     ) -> int: ...
 
 
-def process_job(job: dict, db: Database, settings: dict) -> str:
-    """Run one claimed job; returns a one-line summary. Raises on failure."""
+def _no_progress(stage: str) -> None:
+    return None
+
+
+def process_job(job: dict, db: Database, settings: dict, progress: Progress = _no_progress) -> str:
+    """Run one claimed job; returns a one-line summary. Raises on failure.
+
+    `progress(stage)` is called as a lecture moves through reading -> topics -> summary, so the app can show
+    the same stages it shows for the Edge Function's own processing.
+    """
     if job["job_type"] == "quiz_attempt":
         return update_mastery(job, db, settings["study_plan"])
     if job["job_type"] not in {"lecture_audio", "lecture_slides"}:
         raise ValueError(f"unknown job type {job['job_type']!r}")
-    return process_lecture(job, db, settings)
+    return process_lecture(job, db, settings, progress)
 
 
 def update_mastery(job: dict, db: Database, settings: StudyPlanSettings) -> str:
@@ -77,13 +87,14 @@ def update_mastery(job: dict, db: Database, settings: StudyPlanSettings) -> str:
     return f"mastery {score:.3f} for topic {topic_id} from {len(history)} attempts, {count} study plan items"
 
 
-def process_lecture(job: dict, db: Database, settings: dict) -> str:
+def process_lecture(job: dict, db: Database, settings: dict, progress: Progress = _no_progress) -> str:
     lecture = db.lecture(int(job["lecture_id"]))
     lecture_id, course_id = int(lecture["lecture_id"]), int(lecture["course_id"])
     db.set_lecture_status(lecture_id, "processing")
     topics = db.course_topics(course_id)
     if not topics:
         raise ValueError(f"course {course_id} has no topics to tag chunks with")
+    progress("reading")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / f"upload{Path(lecture['storage_path']).suffix.lower()}"
         path.write_bytes(db.download(lecture["storage_path"]))
@@ -93,10 +104,16 @@ def process_lecture(job: dict, db: Database, settings: dict) -> str:
             timed = [TimedChunk(c, None, None) for c in slide_chunks(path, course_id, lecture_id, settings)]
     if not timed:
         raise ValueError("no lecture text found in the upload")
+    progress("topics")
     predictions = classify_chunks([t.chunk for t in timed], topics)
     saved = db.save_lecture_chunks(lecture_id, chunk_rows(timed, predictions))
+    # worker_save_lecture_chunks marks the lecture done; keep it processing until the summary and quiz exist,
+    # so the app does not ask for a summary that is still being written.
+    db.set_lecture_status(lecture_id, "processing")
+    progress("summary")
     summarized = store_summary(timed, db, lecture_id)
     drafted = draft_questions(timed, predictions, settings, db, lecture_id)
+    db.set_lecture_status(lecture_id, "done")
     return (
         f"lecture {lecture_id}: {saved} chunks saved, {summarized} summary points, "
         f"{drafted} quiz questions drafted"

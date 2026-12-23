@@ -8,7 +8,8 @@
 .ruff_cache
 .dvc/cache
 .dvc/tmp
-ml/data
+ml/data/**
+!ml/data/models/*.dvc
 apps
 docs
 evals

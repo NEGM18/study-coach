@@ -58,6 +58,25 @@ class ChatController extends Notifier<ChatState> {
   /// Sends [text] as the user and answers with a [reply] card. A
   /// [CoachReplyKind.grounded] reply asks the AI coach on the server first.
   void ask(String text, CoachReplyKind reply) {
+    unawaited(_ask(text, reply));
+  }
+
+  /// Sends a spoken question, already transcribed, to the AI coach and
+  /// completes with the coach's reply so it can be read aloud. Null when the
+  /// user started a new chat before the reply came.
+  Future<ChatMessage?> askByVoice(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      return Future<ChatMessage?>.value();
+    }
+    return _ask(trimmed, CoachReplyKind.grounded, isVoice: true);
+  }
+
+  Future<ChatMessage?> _ask(
+    String text,
+    CoachReplyKind reply, {
+    bool isVoice = false,
+  }) {
     final courseId = ref.read(sessionProvider).focusCourseId;
     final conversation = _conversation;
     final history = <Json>[
@@ -74,15 +93,16 @@ class ChatController extends Notifier<ChatState> {
           id: _nextId++,
           isUser: true,
           text: text,
+          isVoice: isVoice,
           sentAt: DateTime.now(),
         ),
       ],
       isCoachTyping: true,
     );
-    unawaited(_reply(text, reply, courseId, conversation, history));
+    return _reply(text, reply, courseId, conversation, history);
   }
 
-  Future<void> _reply(
+  Future<ChatMessage?> _reply(
     String text,
     CoachReplyKind reply,
     int courseId,
@@ -116,26 +136,25 @@ class ChatController extends Notifier<ChatState> {
       await Future<void>.delayed(typingDelay);
     }
     if (!ref.mounted || conversation != _conversation) {
-      return;
+      return null;
     }
+    final message = ChatMessage(
+      id: _nextId++,
+      isUser: false,
+      reply: reply,
+      courseId: courseId,
+      query: text,
+      answer: answer,
+      lectureId: lectureId,
+      isGrounded: isGrounded,
+      quotes: quotes,
+      sentAt: DateTime.now(),
+    );
     state = state.copyWith(
-      messages: <ChatMessage>[
-        ...state.messages,
-        ChatMessage(
-          id: _nextId++,
-          isUser: false,
-          reply: reply,
-          courseId: courseId,
-          query: text,
-          answer: answer,
-          lectureId: lectureId,
-          isGrounded: isGrounded,
-          quotes: quotes,
-          sentAt: DateTime.now(),
-        ),
-      ],
+      messages: <ChatMessage>[...state.messages, message],
       isCoachTyping: false,
     );
+    return message;
   }
 }
 

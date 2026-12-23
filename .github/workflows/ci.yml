@@ -25,15 +25,15 @@ jobs:
       - uses: astral-sh/setup-uv@v3
       - run: uv run --locked --python 3.12 --extra api --extra dev python -m pytest -q services/api/tests
 
-  edge:
+  edge-function:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno test --no-prompt supabase/functions/api/
-      - run: deno check supabase/functions/api/index.ts
+      - run: deno check supabase/functions/api/index.ts supabase/functions/api/worker_client.ts
+      - run: deno test --allow-net supabase/functions/api/
 
   mobile:
     runs-on: ubuntu-latest

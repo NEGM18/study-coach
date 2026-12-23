@@ -117,7 +117,8 @@ def test_slide_job_writes_tagged_chunks_and_ends_done() -> None:
     assert [r["chunk_id"] for r in rows] == ["l10_s001", "l10_s002"]
     assert [r["topic_id"] for r in rows] == [1, 2]
     assert rows[0]["slide_no"] == 1 and rows[0]["start_s"] is None
-    assert db.lecture_status == [(10, "processing")]  # 'done' is set by worker_save_lecture_chunks
+    # worker_save_lecture_chunks marks it done; the worker keeps it processing until summary and quiz exist.
+    assert db.lecture_status == [(10, "processing"), (10, "processing"), (10, "done")]
     assert db.questions == []  # no GEMINI_API_KEY: no drafts
     assert db.summaries == {}  # and no summary
 

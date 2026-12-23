@@ -14,9 +14,13 @@ import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Lecture: Summary and Content tabs, plus quick starts for cards and quiz.
 class LectureScreen extends ConsumerStatefulWidget {
-  const new({required this.lectureId, super.key});
+  const new({required this.lectureId, this.startAt, super.key});
 
   final int lectureId;
+
+  /// Seconds into the recording to play from when the screen opens, e.g.
+  /// from a quiz answer's "read this part, 27:15". Null opens it normally.
+  final double? startAt;
 
   @override
   ConsumerState<LectureScreen> createState() => _LectureScreenState();
@@ -31,6 +35,23 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
   @override
   void initState() {
     super.initState();
+    final startAt = widget.startAt;
+    if (startAt != null && startAt >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          return;
+        }
+        final isPlaying = await ref
+            .read(lecturePlayerProvider(lectureId))
+            .playFrom(startAt);
+        if (!isPlaying && mounted) {
+          showAppSnack(
+            context,
+            AppLocalizations.of(context).recordingUnavailable,
+          );
+        }
+      });
+    }
     // Re-reads the status while the server works, so the tracker moves and
     // the screen switches to the summary as soon as processing is done.
     _poll = Timer.periodic(_pollEvery, (_) {
@@ -52,6 +73,10 @@ class _LectureScreenState extends ConsumerState<LectureScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (widget.startAt != null) {
+      // Keeps the player alive for the start-at playback.
+      ref.watch(lecturePlayerProvider(lectureId));
+    }
     ref.listen<AsyncValue<Lecture>>(lectureProvider(lectureId), (
       previous,
       next,

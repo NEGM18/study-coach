@@ -77,11 +77,15 @@ void main() {
   test('questions never expose the correct answer', () {
     final store = DemoStore();
     for (final question in store.questions(demoLectureId)) {
+      // The hint is sent before answering; the key, explanation and source
+      // only come back with the graded answer.
       expect(question.keys, <String>[
         'question_id',
         'topic_id',
         'stem',
         'choices',
+        'hint',
+        'has_source',
       ]);
     }
   });

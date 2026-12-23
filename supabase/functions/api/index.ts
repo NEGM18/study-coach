@@ -40,6 +40,7 @@ import {
   selectQuestions,
 } from "./quiz_selection.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
+import { answerFeedback, draftFeedback, FEEDBACK_RULES, FEEDBACK_SCHEMA_PROPERTIES } from "./quiz_feedback.ts";
 import {
   FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
 } from "./fair_use.ts";
@@ -418,11 +419,38 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
     throw new HttpError(503, "Backend temporarily unavailable");
   }
   const result = data as Json;
+  // select("*"): before migration 0018 there is no hint, explanation or chunk_id column.
   const question = must(
-    await db.from("quiz_questions").select("course_id").eq("question_id", body.question_id).limit(1),
+    await db.from("quiz_questions").select("*").eq("question_id", body.question_id).limit(1),
   ) as Json[];
   const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
-  return { ...result, mastery_by: by };
+  return { ...result, mastery_by: by, ...(await feedbackFor(question[0])) };
+}
+
+/**
+ * A question as the app gets it before answering: the hint, but not the key,
+ * the explanation or the source excerpt (the explanation names the answer).
+ */
+function questionForStudent(q: Json): Json {
+  return {
+    question_id: q.question_id, topic_id: q.topic_id, stem: q.stem, choices: q.choices,
+    answer_agreement: q.answer_agreement ?? null, hint: q.hint ?? null, has_source: q.chunk_id != null,
+  };
+}
+
+/** The right choice, why, and the lecture part to read, sent after the answer is graded. */
+async function feedbackFor(question: Json): Promise<Json> {
+  const chunkId = question.chunk_id as string | null | undefined;
+  if (!chunkId) return answerFeedback(question, null, null);
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,start_s,end_s,slide_no").eq("chunk_id", chunkId).limit(1),
+  ) as Json[];
+  const lectures = chunks.length
+    ? must(
+      await db.from("lectures").select("lecture_id,title,source_type").eq("lecture_id", chunks[0].lecture_id).limit(1),
+    ) as Json[]
+    : [];
+  return answerFeedback(question, chunks[0], lectures[0]);
 }
 
 // ------------------------------------------------------------------ quiz questions
@@ -1190,6 +1218,7 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
       "a short recording gets a short summary.",
       "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
       `questions: up to ${QUESTIONS_PER_LECTURE + DRAFT_EXTRA} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests.`,
+      FEEDBACK_RULES,
       FLASHCARD_RULES,
       "Topics, one of:",
       usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
@@ -1202,11 +1231,11 @@ async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
   if (!points.length) throw new Error("No summary returned");
   await saveSummary(work, points);
   await saveFlashcardsSafely(work.lecture, cardRows(work.lecture, chunks, (out.flashcards as Json[]) ?? [], work.topics));
-  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? []) });
+  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? [], chunks) });
 }
 
-/** Well-formed drafts only, with a known topic_id, at most 10. */
-function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
+/** Well-formed drafts only, with a known topic_id, at most 10, each with its hint, explanation and source excerpt. */
+function validDrafts(work: Work, questions: Json[], chunks: Json[]): QuizDraft[] {
   const known = new Set(work.topics.map((t) => t.topic_id as number));
   const defaultTopic = (work.topics.find((t) => String(t.name).toLowerCase() !== "other") ?? work.topics[0])?.topic_id as number;
   return questions
@@ -1216,6 +1245,7 @@ function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
     .map((q) => ({
       topic_id: known.has(Number(q.topic_id)) ? Number(q.topic_id) : defaultTopic,
       stem: String(q.stem).trim(), choices: (q.choices as unknown[]).map(String), answer_index: q.answer_index as number,
+      ...draftFeedback(q, chunks),
     }));
 }
 
@@ -1228,12 +1258,18 @@ async function saveQuestions(work: Work, questions: QuizDraft[]): Promise<void> 
   const rows = questions.map((q) => ({
     course_id: work.lecture.course_id, lecture_id: lectureId, topic_id: q.topic_id,
     stem: q.stem, choices: q.choices, answer_index: q.answer_index, answer_agreement: q.answer_agreement ?? null,
+    hint: q.hint ?? null, explanation: q.explanation ?? null, chunk_id: q.chunk_id ?? null,
   }));
   if (!rows.length) return;
   // A resumed job may have saved questions already; keep any that students answered.
   await db.from("quiz_questions").delete().eq("lecture_id", lectureId);
   const existing = must(await db.from("quiz_questions").select("question_id").eq("lecture_id", lectureId).limit(1)) as Json[];
-  if (!existing.length) must(await db.from("quiz_questions").insert(rows));
+  if (existing.length) return;
+  const saved = await db.from("quiz_questions").insert(rows);
+  if (!saved.error) return;
+  // Before migration 0018 the table has no hint, explanation or chunk_id: keep the quiz without them.
+  console.warn(`lecture ${lectureId}: questions saved without feedback (${saved.error.message})`);
+  must(await db.from("quiz_questions").insert(rows.map(({ hint: _h, explanation: _e, chunk_id: _c, ...rest }) => rest)));
 }
 
 const ANSWER_SCHEMA = {
@@ -1296,6 +1332,7 @@ const SUMMARY_SCHEMA = {
           stem: { type: "string" },
           choices: { type: "array", items: { type: "string" } },
           answer_index: { type: "integer" },
+          ...FEEDBACK_SCHEMA_PROPERTIES,
         },
         required: ["topic_id", "stem", "choices", "answer_index"],
       },
@@ -2352,10 +2389,9 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/lectures\/(\d+)\/questions$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
     const rows = must(
-      await db.from("quiz_questions").select("question_id,topic_id,stem,choices,answer_agreement").eq("lecture_id", lecture.lecture_id)
-        .order("question_id"),
-    );
-    return json(rows);
+      await db.from("quiz_questions").select("*").eq("lecture_id", lecture.lecture_id).order("question_id"),
+    ) as Json[];
+    return json(rows.map(questionForStudent));
   }
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));

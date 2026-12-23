@@ -145,6 +145,15 @@
   },
   "examReadiness": "الجاهزية للامتحان",
   "feedbackSource": "من المحاضرة: الإجابة الصح متشرحة في الملخص.",
+  "quizReadThisPart": "اقرا الجزء ده: {place}",
+  "@quizReadThisPart": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "quizSourceBelow": "ارجع للجزء ده من المحاضرة تحت.",
   "explanationWhy": "ليه دي الإجابة",
   "explanationLoading": "بكتب لك الشرح…",
   "clearerQuestion": "أنهي شرح أوضح؟",

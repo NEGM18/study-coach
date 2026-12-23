@@ -315,6 +315,9 @@ class DemoQuestion {
     required this.stem,
     required this.choices,
     required this.correctIndex,
+    this.hint,
+    this.explanation,
+    this.sourceStartS,
   });
 
   final int questionId;
@@ -322,13 +325,47 @@ class DemoQuestion {
   final String stem;
   final List<String> choices;
   final int correctIndex;
+  final String? hint;
+  final String? explanation;
 
+  /// Where in the sample recording ([demoTranscript]) the answer is said.
+  final double? sourceStartS;
+
+  /// What `GET /lectures/{id}/questions` sends: no key and no explanation.
   Json toJson() => <String, Object?>{
     'question_id': questionId,
     'topic_id': topicId,
     'stem': stem,
     'choices': choices,
+    'hint': hint,
+    'has_source': sourceStartS != null,
   };
+
+  /// The part of `POST /quiz-attempts` sent after the answer.
+  Json feedbackJson() {
+    final start = sourceStartS;
+    Json? source;
+    if (start != null) {
+      final segment = demoTranscript.firstWhere(
+        (row) => row['start_s'] == start,
+        orElse: () => demoTranscript.first,
+      );
+      source = <String, Object?>{
+        'lecture_id': demoLectureId,
+        'lecture_title': 'Lecture 3: Binary Search Trees',
+        'text': segment['text'],
+        'start_s': start,
+        'end_s': segment['end_s'],
+        'slide_no': null,
+        'has_audio': true,
+      };
+    }
+    return <String, Object?>{
+      'correct_index': correctIndex,
+      'explanation': explanation,
+      'source': source,
+    };
+  }
 }
 
 const List<DemoQuestion> demoQuestions = <DemoQuestion>[
@@ -338,6 +375,11 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
     stem: 'What is the worst-case time to search a BST with n keys?',
     choices: <String>['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
     correctIndex: 2,
+    hint: 'Think about what the tree looks like when the keys come in order.',
+    explanation:
+        'Search takes time proportional to the height. Inserted in order, the '
+        'tree becomes a linked list of height n, so the worst case is O(n).',
+    sourceStartS: 49,
   ),
   DemoQuestion(
     questionId: 1002,
@@ -350,6 +392,11 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
       'Complete tree',
     ],
     correctIndex: 1,
+    hint: 'كل رقم جديد أكبر من اللي قبله، فهيروح فين؟',
+    explanation:
+        'كل رقم أكبر من اللي قبله فبيتحط على اليمين، فالشجرة بتبقى زي '
+        'linked list ناحية اليمين.',
+    sourceStartS: 40.5,
   ),
   DemoQuestion(
     questionId: 1003,
@@ -362,6 +409,11 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
       'Any leaf',
     ],
     correctIndex: 2,
+    hint: 'The professor lists three cases for delete; look at the last one.',
+    explanation:
+        'With two children, the node is replaced by its in-order successor, '
+        'the smallest key in its right subtree, so the order stays correct.',
+    sourceStartS: 75,
   ),
   DemoQuestion(
     questionId: 1004,
@@ -369,6 +421,10 @@ const List<DemoQuestion> demoQuestions = <DemoQuestion>[
     stem: 'Which traversal of a BST prints the keys in ascending order?',
     choices: <String>['Pre-order', 'In-order', 'Post-order', 'Level-order'],
     correctIndex: 1,
+    hint: 'Left subtree, then the node, then the right subtree.',
+    explanation:
+        'In-order visits the left subtree, the node, then the right subtree, '
+        'and in a BST that is smallest to largest.',
   ),
   DemoQuestion(
     questionId: 1005,

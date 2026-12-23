@@ -16,6 +16,7 @@ import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/quiz/data/quiz_set_repository.dart';
 import 'package:study_coach/features/quiz/presentation/explanation_choice.dart';
+import 'package:study_coach/features/quiz/presentation/quiz_feedback_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Start: choose a topic, a lecture or the whole course, and how many
@@ -309,6 +310,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   int? _selected;
   AnswerResult? _result;
   bool _isSubmitting = false;
+  int _hintCount = 0;
   final List<_Answer> _answers = <_Answer>[];
   final Stopwatch _clock = Stopwatch()..start();
   Timer? _tick;
@@ -349,6 +351,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           question: question,
           selectedIndex: selected,
           attemptOrder: _index + 1,
+          hintCount: _hintCount,
         );
     if (!mounted) {
       return;
@@ -386,6 +389,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       _index++;
       _selected = null;
       _result = null;
+      _hintCount = 0;
     });
   }
 
@@ -622,8 +626,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                         : null,
                   ),
                 ),
-              if (result != null) _Feedback(result: result, question: question),
-              if (result != null) ExplanationChoice(questionId: question.id),
+              if (result != null)
+                QuizFeedbackCard(result: result, question: question),
+              if (result != null)
+                ExplanationChoice(
+                  questionId: question.id,
+                  // A stored explanation is already shown above; the server
+                  // may still ask which of two explanations is clearer.
+                  showSingle: result.explanation == null,
+                ),
             ],
           ),
         ),
@@ -637,7 +648,10 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                       kind: AppButtonKind.ghost,
                       isExpanded: false,
                       icon: Icons.lightbulb_outline_rounded,
-                      onPressed: () => showAppSnack(context, l10n.hintText),
+                      onPressed: () {
+                        setState(() => _hintCount++);
+                        showAppSnack(context, question.hint ?? l10n.hintText);
+                      },
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -690,32 +704,6 @@ class _EmptyQuiz extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _Feedback extends StatelessWidget {
-  const new({required this.result, required this.question});
-
-  final AnswerResult result;
-  final QuizQuestion question;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final correctIndex = result.correctIndex;
-    final correctText = correctIndex == null
-        ? null
-        : question.choices[correctIndex];
-    return InfoBanner(
-      color: result.isCorrect ? AppColors.success : AppColors.danger,
-      icon: result.isCorrect ? Icons.check_rounded : Icons.close_rounded,
-      title: result.isCorrect
-          ? l10n.correctFeedback
-          : correctText == null
-          ? l10n.wrongFeedback
-          : l10n.wrongWithAnswer(correctText),
-      text: l10n.feedbackSource,
     );
   }
 }

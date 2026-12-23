@@ -253,6 +253,7 @@ class DemoStore {
       'attempt_order': request['attempt_order'],
       'is_correct': isCorrect,
       'job_id': _nextJobId++,
+      ...question.feedbackJson(),
     };
   }
 

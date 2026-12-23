@@ -35,6 +35,34 @@ Future<void> switchExamReminder(
   }
 }
 
+/// Turns "lecture ready" phone alerts on or off, like [switchDailyReminder].
+Future<void> switchLectureReadyAlerts(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool isOn,
+}) async {
+  final isDone = await ref
+      .read(reminderSettingsProvider.notifier)
+      .setLectureReadyOn(isOn: isOn);
+  if (!isDone && context.mounted) {
+    showAppSnack(context, AppLocalizations.of(context).remindersBlocked);
+  }
+}
+
+/// Turns "plan updated" phone alerts on or off, like [switchDailyReminder].
+Future<void> switchPlanUpdatedAlerts(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool isOn,
+}) async {
+  final isDone = await ref
+      .read(reminderSettingsProvider.notifier)
+      .setPlanUpdatedOn(isOn: isOn);
+  if (!isDone && context.mounted) {
+    showAppSnack(context, AppLocalizations.of(context).remindersBlocked);
+  }
+}
+
 /// Opens the time picker and saves the new reminder time.
 Future<void> pickReminderTime(BuildContext context, WidgetRef ref) async {
   final settings =

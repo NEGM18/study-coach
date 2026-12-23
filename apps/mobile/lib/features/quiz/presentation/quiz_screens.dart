@@ -8,12 +8,15 @@ import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/data/week_plan.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
+import 'package:study_coach/core/widgets/plan_change_text.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/quiz/data/quiz_set_repository.dart';
 import 'package:study_coach/features/quiz/presentation/explanation_choice.dart';
+import 'package:study_coach/features/quiz/presentation/quiz_feedback_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
 /// Start: choose a topic, a lecture or the whole course, and how many
@@ -307,10 +310,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   int? _selected;
   AnswerResult? _result;
   bool _isSubmitting = false;
+  int _hintCount = 0;
   final List<_Answer> _answers = <_Answer>[];
   final Stopwatch _clock = Stopwatch()..start();
   Timer? _tick;
   Map<int, double>? _masteryBefore;
+
+  /// The plan's latest change before this quiz (0 for none, null while
+  /// loading), so the results show only a change this quiz caused.
+  int? _changeBefore;
 
   @override
   void initState() {
@@ -343,6 +351,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           question: question,
           selectedIndex: selected,
           attemptOrder: _index + 1,
+          hintCount: _hintCount,
         );
     if (!mounted) {
       return;
@@ -358,6 +367,8 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     if (_index + 1 >= questions.length) {
       _tick?.cancel();
       _clock.stop();
+      // The plan is rebuilt once, for the whole quiz, so its reason names it.
+      ref.invalidate(weekPlanProvider);
       unawaited(
         ref
             .read(profileSyncProvider)
@@ -378,6 +389,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       _index++;
       _selected = null;
       _result = null;
+      _hintCount = 0;
     });
   }
 
@@ -480,6 +492,10 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     final courseId = _courseId(lecture);
     final mastery = ref.watch(masteryProvider(courseId)).value;
     _masteryBefore ??= mastery;
+    final week = ref.watch(weekPlanProvider);
+    if (_changeBefore == null && _index == 0 && week.hasValue) {
+      _changeBefore = week.value?.change?.id ?? 0;
+    }
     return AppScaffold(
       body: quiz.when(
         loading: () => const LoadingView(),
@@ -500,6 +516,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
               answers: _answers,
               courseId: courseId,
               masteryBefore: _masteryBefore ?? const <int, double>{},
+              changeBefore: _changeBefore,
               onRetake: () {
                 // A sampled quiz draws new questions; a lecture's stays.
                 ref.invalidate(quizSetProvider(widget.request));
@@ -507,6 +524,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                   _index = 0;
                   _answers.clear();
                   _masteryBefore = null;
+                  _changeBefore = null;
                   _clock
                     ..reset()
                     ..start();
@@ -608,8 +626,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                         : null,
                   ),
                 ),
-              if (result != null) _Feedback(result: result, question: question),
-              if (result != null) ExplanationChoice(questionId: question.id),
+              if (result != null)
+                QuizFeedbackCard(result: result, question: question),
+              if (result != null)
+                ExplanationChoice(
+                  questionId: question.id,
+                  // A stored explanation is already shown above; the server
+                  // may still ask which of two explanations is clearer.
+                  showSingle: result.explanation == null,
+                ),
             ],
           ),
         ),
@@ -623,7 +648,10 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                       kind: AppButtonKind.ghost,
                       isExpanded: false,
                       icon: Icons.lightbulb_outline_rounded,
-                      onPressed: () => showAppSnack(context, l10n.hintText),
+                      onPressed: () {
+                        setState(() => _hintCount++);
+                        showAppSnack(context, question.hint ?? l10n.hintText);
+                      },
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -680,43 +708,19 @@ class _EmptyQuiz extends StatelessWidget {
   }
 }
 
-class _Feedback extends StatelessWidget {
-  const new({required this.result, required this.question});
-
-  final AnswerResult result;
-  final QuizQuestion question;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final correctIndex = result.correctIndex;
-    final correctText = correctIndex == null
-        ? null
-        : question.choices[correctIndex];
-    return InfoBanner(
-      color: result.isCorrect ? AppColors.success : AppColors.danger,
-      icon: result.isCorrect ? Icons.check_rounded : Icons.close_rounded,
-      title: result.isCorrect
-          ? l10n.correctFeedback
-          : correctText == null
-          ? l10n.wrongFeedback
-          : l10n.wrongWithAnswer(correctText),
-      text: l10n.feedbackSource,
-    );
-  }
-}
-
 class _QuizResults extends ConsumerWidget {
   const new({
     required this.answers,
     required this.courseId,
     required this.masteryBefore,
+    required this.changeBefore,
     required this.onRetake,
   });
 
   final List<_Answer> answers;
   final int courseId;
   final Map<int, double> masteryBefore;
+  final int? changeBefore;
   final VoidCallback onRetake;
 
   @override
@@ -794,11 +798,7 @@ class _QuizResults extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 14),
-        InfoBanner(
-          title: l10n.planUpdatedTitle,
-          text: l10n.planUpdatedAfterQuiz,
-          icon: Icons.sync_rounded,
-        ),
+        _PlanChangeBanner(changeBefore: changeBefore),
         SectionTitle(l10n.reviewAnswers),
         for (final (index, answer) in answers.indexed)
           Padding(
@@ -854,6 +854,33 @@ class _QuizResults extends ConsumerWidget {
           onPressed: onRetake,
         ),
       ],
+    );
+  }
+}
+
+/// "Plan updated: you got 2/5 in Deadlocks, so we added 15 min…" when this
+/// quiz changed the plan, else "your plan stays the same".
+class _PlanChangeBanner extends ConsumerWidget {
+  const new({required this.changeBefore});
+
+  final int? changeBefore;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final week = ref.watch(weekPlanProvider);
+    if (week.isLoading || week.hasError || !week.hasValue) {
+      return const SizedBox.shrink();
+    }
+    final plan = week.requireValue;
+    final change = plan.change;
+    final text = change == null || change.id == (changeBefore ?? 0)
+        ? null
+        : planChangeTextFor(context, ref, change, today: plan.today);
+    return InfoBanner(
+      title: text == null ? null : l10n.planUpdatedTitle,
+      text: text ?? l10n.planNoChangeAfterQuiz,
+      icon: Icons.sync_rounded,
     );
   }
 }

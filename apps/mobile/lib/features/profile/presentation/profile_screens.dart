@@ -12,120 +12,9 @@ import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/auth/presentation/auth_controller.dart';
+import 'package:study_coach/features/profile/data/account_repository.dart';
 import 'package:study_coach/features/usage/presentation/usage_card.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
-
-class _Notice {
-  const new(this.icon, this.color, this.title, this.body, this.route);
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String body;
-  final String route;
-}
-
-/// Seeded notifications: lecture ready, plan updated, exam soon.
-class NotificationsScreen extends ConsumerWidget {
-  const new({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final session = ref.watch(sessionProvider);
-    final textTheme = Theme.of(context).textTheme;
-    final days = session.daysUntilExam(session.focusCourseId) ?? 12;
-    final notices = <_Notice>[
-      _Notice(
-        Icons.check_circle_rounded,
-        AppColors.success,
-        l10n.noticeLectureReadyTitle,
-        l10n.noticeLectureReadyBody,
-        '/lectures/101',
-      ),
-      _Notice(
-        Icons.sync_rounded,
-        AppColors.primary,
-        l10n.planUpdatedTitle,
-        l10n.noticePlanBody,
-        '/plan',
-      ),
-      _Notice(
-        Icons.event_rounded,
-        AppColors.warning,
-        l10n.noticeExamTitle(days),
-        l10n.noticeExamBody,
-        '/progress',
-      ),
-    ];
-    return AppScaffold(
-      body: Column(
-        children: <Widget>[
-          ScreenHeader(
-            title: l10n.notifications,
-            trailing: session.unreadNotifications == 0
-                ? null
-                : TextButton(
-                    onPressed: () => ref
-                        .read(sessionProvider.notifier)
-                        .markNotificationsRead(),
-                    child: Text(l10n.markAllRead),
-                  ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 20, 20),
-              children: <Widget>[
-                for (final (index, notice) in notices.indexed)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(bottom: 10),
-                    child: GlassCard(
-                      borderColor: index < session.unreadNotifications
-                          ? AppColors.primary.withValues(alpha: 0.5)
-                          : null,
-                      onTap: () => context.push(notice.route),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          IconTile(icon: notice.icon, color: notice.color),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(notice.title, style: textTheme.titleSmall),
-                                const SizedBox(height: 4),
-                                Text(
-                                  notice.body,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (index < session.unreadNotifications)
-                            Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsetsDirectional.only(top: 6),
-                              decoration: const BoxDecoration(
-                                color: AppColors.primary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// Profile & settings.
 class ProfileScreen extends ConsumerWidget {
@@ -135,30 +24,19 @@ class ProfileScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final isConfirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteAccountTitle),
-        content: Text(l10n.deleteAccountBody),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              l10n.deleteAccount,
-              style: const TextStyle(color: AppColors.danger),
-            ),
-          ),
-        ],
-      ),
+      builder: (context) => const DeleteAccountDialog(),
     );
-    if ((isConfirmed ?? false) && context.mounted) {
-      // Deleting the server account needs the API; for now this signs out.
-      await ref.read(authControllerProvider).signOut();
-      if (context.mounted) {
-        context.go('/welcome');
-      }
+    if (!(isConfirmed ?? false) || !context.mounted) {
+      return;
+    }
+    final isDeleted = await ref.read(accountRepositoryProvider).deleteAccount();
+    if (!context.mounted) {
+      return;
+    }
+    if (isDeleted) {
+      context.go('/welcome');
+    } else {
+      showAppSnack(context, l10n.deleteAccountFailed);
     }
   }
 
@@ -246,7 +124,7 @@ class ProfileScreen extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _Stat(
-                        value: '${session.quizHistory.length}',
+                        value: '${session.quizCount}',
                         label: l10n.quizzesTaken,
                       ),
                     ),
@@ -302,7 +180,8 @@ class ProfileScreen extends ConsumerWidget {
                               reminders.isDailyOn && reminders.isAllowed,
                             'examSoon' =>
                               reminders.isExamOn && reminders.isAllowed,
-                            _ => session.notificationPrefs[entry.key] ?? true,
+                            'lectureReady' => reminders.showsLectureAlerts,
+                            _ => reminders.showsPlanAlerts,
                           },
                           title: Text(entry.value, style: textTheme.labelLarge),
                           onChanged: (isOn) => switch (entry.key) {
@@ -316,10 +195,16 @@ class ProfileScreen extends ConsumerWidget {
                               ref,
                               isOn: isOn,
                             ),
-                            _ =>
-                              ref
-                                  .read(sessionProvider.notifier)
-                                  .setNotificationPref(entry.key, isOn: isOn),
+                            'lectureReady' => switchLectureReadyAlerts(
+                              context,
+                              ref,
+                              isOn: isOn,
+                            ),
+                            _ => switchPlanUpdatedAlerts(
+                              context,
+                              ref,
+                              isOn: isOn,
+                            ),
                           },
                         ),
                     ],
@@ -478,6 +363,70 @@ class _NameDialogState extends State<_NameDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(_name.text),
           child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asks the student to type the confirm word ("امسح" in Arabic) before the
+/// delete button works, so an account is never deleted by one stray tap.
+class DeleteAccountDialog extends StatefulWidget {
+  const new({super.key});
+
+  @override
+  State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
+  final TextEditingController _typed = TextEditingController();
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final word = l10n.deleteAccountConfirmWord;
+    return AlertDialog(
+      title: Text(l10n.deleteAccountTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(l10n.deleteAccountBody),
+          const SizedBox(height: 16),
+          Text(l10n.deleteAccountTypeToConfirm(word)),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey<String>('delete-account-confirm'),
+            controller: _typed,
+            autofocus: true,
+            decoration: InputDecoration(hintText: word),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: _typed.text.trim() == word
+              ? () => Navigator.of(context).pop(true)
+              : null,
+          child: Text(
+            l10n.deleteAccount,
+            style: TextStyle(
+              color: _typed.text.trim() == word
+                  ? AppColors.danger
+                  : AppColors.textMuted,
+            ),
+          ),
         ),
       ],
     );

@@ -4,11 +4,13 @@ import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/features/auth/presentation/auth_screens.dart';
 import 'package:study_coach/features/chat/presentation/chat_screen.dart';
 import 'package:study_coach/features/courses/presentation/courses_screens.dart';
+import 'package:study_coach/features/courses/presentation/topic_detail_screen.dart';
 import 'package:study_coach/features/flashcards/presentation/flashcards_screen.dart';
 import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
 import 'package:study_coach/features/lectures/presentation/record_screen.dart';
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
+import 'package:study_coach/features/notifications/presentation/notifications_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
 import 'package:study_coach/features/progress/presentation/progress_screen.dart';
@@ -89,6 +91,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) =>
             CourseDetailScreen(courseId: _id(state, 'id')),
       ),
+      GoRoute(
+        path: '/courses/:id/topics/:topicId',
+        builder: (context, state) => TopicDetailScreen(
+          courseId: _id(state, 'id'),
+          topicId: _id(state, 'topicId'),
+        ),
+      ),
       // Class invites: studycoach://app/join/<code> and the https link from
       // INVITE_LINK_BASE both open /join/<code>; /join is manual entry.
       GoRoute(
@@ -102,7 +111,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/lectures/:id',
-        builder: (context, state) => LectureScreen(lectureId: _id(state, 'id')),
+        builder: (context, state) => LectureScreen(
+          lectureId: _id(state, 'id'),
+          // Opened from a quiz source: play the recording from this second.
+          startAt: double.tryParse(state.uri.queryParameters['t'] ?? ''),
+        ),
       ),
       GoRoute(
         path: '/upload',
@@ -115,6 +128,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/record',
         builder: (context, state) =>
             RecordScreen(initialCourseId: _query(state, 'course')),
+      ),
+      GoRoute(
+        path: '/flashcards/due',
+        builder: (context, state) => const FlashcardsScreen(),
       ),
       GoRoute(
         path: '/flashcards/:lectureId',

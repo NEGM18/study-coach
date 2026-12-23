@@ -122,27 +122,36 @@ const List<Json> demoSeedLectures = <Json>[
 ];
 
 /// Transcript segments, written in the style model B produces: Egyptian
-/// Arabic with English terms kept in Latin script, lowercased.
+/// Arabic with English terms kept in Latin script, lowercased, each tagged
+/// with a syllabus topic the way model C does.
 const List<Json> demoTranscript = <Json>[
   {
+    'chunk_id': 'ds_lec03_c001',
+    'topic_id': 13,
     'start_s': 0.0,
     'end_s': 7.4,
     'text': 'طيب يا جماعه النهارده هنتكلم عن ال binary search tree',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c002',
+    'topic_id': 13,
     'start_s': 7.4,
     'end_s': 15.9,
     'text': 'الفكره ببساطه ان كل node ليها key وكل اللي على الشمال اصغر منه وكل اللي على اليمين اكبر منه',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c003',
+    'topic_id': 13,
     'start_s': 15.9,
     'end_s': 23.2,
     'text': 'فلو عايز اعمل search عن رقم ببدا من ال root واقارن',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c004',
+    'topic_id': 13,
     'start_s': 23.2,
     'end_s': 31.8,
     'text':
@@ -150,42 +159,56 @@ const List<Json> demoTranscript = <Json>[
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c005',
+    'topic_id': 13,
     'start_s': 31.8,
     'end_s': 40.5,
     'text': 'وده معناه ان ال search بياخد o of h حيث h هو ارتفاع الشجره',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c006',
+    'topic_id': 13,
     'start_s': 40.5,
     'end_s': 49.0,
     'text': 'لو الشجره balanced يبقى h حوالي log n لكن لو دخلت الارقام مترتبه الشجره هتبقى زي linked list',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c007',
+    'topic_id': 13,
     'start_s': 49.0,
     'end_s': 57.3,
     'text': 'وساعتها ال worst case يبقى o of n وده سؤال بيجي في الامتحان كتير',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c008',
+    'topic_id': 13,
     'start_s': 57.3,
     'end_s': 66.1,
     'text': 'ال insert نفس فكره ال search بالظبط بنمشي لحد ما نلاقي مكان فاضي ونحط ال node الجديده',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c009',
+    'topic_id': 13,
     'start_s': 66.1,
     'end_s': 75.0,
     'text': 'اما ال delete فليه تلات حالات node من غير اولاد او ليها ابن واحد او ليها ابنين',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c010',
+    'topic_id': 13,
     'start_s': 75.0,
     'end_s': 84.6,
     'text': 'في حاله الابنين بنستبدلها بال inorder successor يعني اصغر قيمه في ال right subtree',
     'has_english': true,
   },
   {
+    'chunk_id': 'ds_lec03_c011',
+    'topic_id': 14,
     'start_s': 84.6,
     'end_s': 92.0,
     'text':
@@ -202,7 +225,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 1,
     'front': 'يعني إيه binary search tree؟',
     'back': 'كل key على الشمال أصغر من ال node، وكل key على اليمين أكبر منها.',
-    'chunk_id': 'ds_lec03_c001',
+    'chunk_id': 'ds_lec03_c002',
     'start_s': 7.4,
   },
   {
@@ -210,7 +233,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 2,
     'front': 'ال search في BST بياخد وقت قد إيه؟',
     'back': 'O(h) حيث h ارتفاع الشجرة: log n لو balanced، و n في أسوأ حالة.',
-    'chunk_id': 'ds_lec03_c002',
+    'chunk_id': 'ds_lec03_c005',
     'start_s': 31.8,
   },
   {
@@ -218,7 +241,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 3,
     'front': 'إيه اللي يحصل لو دخلنا أرقام مترتبة؟',
     'back': 'الشجرة بتبقى زي linked list وال search يبقى O(n).',
-    'chunk_id': 'ds_lec03_c003',
+    'chunk_id': 'ds_lec03_c006',
     'start_s': 40.5,
   },
   {
@@ -226,7 +249,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 4,
     'front': 'إزاي بنعمل insert؟',
     'back': 'بنمشي نفس طريق ال search لحد أول مكان فاضي ونحط ال node هناك.',
-    'chunk_id': 'ds_lec03_c004',
+    'chunk_id': 'ds_lec03_c008',
     'start_s': 57.3,
   },
   {
@@ -234,7 +257,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 5,
     'front': 'إيه حالات ال delete؟',
     'back': 'node من غير أولاد، أو ليها ابن واحد، أو ليها ابنين.',
-    'chunk_id': 'ds_lec03_c005',
+    'chunk_id': 'ds_lec03_c009',
     'start_s': 66.1,
   },
   {
@@ -242,7 +265,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 6,
     'front': 'node ليها ابنين: بنستبدلها بإيه؟',
     'back': 'بال inorder successor: أصغر قيمة في ال right subtree.',
-    'chunk_id': 'ds_lec03_c005',
+    'chunk_id': 'ds_lec03_c010',
     'start_s': 75.0,
   },
   {
@@ -250,7 +273,7 @@ const List<Json> demoFlashcards = <Json>[
     'position': 7,
     'front': 'أنهي traversal بيطلع الأرقام مترتبة؟',
     'back': 'ال inorder traversal بيطلعها تصاعدي.',
-    'chunk_id': 'ds_lec03_c006',
+    'chunk_id': 'ds_lec03_c011',
     'start_s': 84.6,
   },
 ];
@@ -258,27 +281,27 @@ const List<Json> demoFlashcards = <Json>[
 /// Grounded summary points; each cites the chunk it came from.
 const List<Json> demoSummaryPoints = <Json>[
   {
-    'chunk_id': 'ds_lec03_c001',
+    'chunk_id': 'ds_lec03_c002',
     'text': 'In a binary search tree, every key in the left subtree is smaller than the node and every key in the right subtree is larger.',
   },
   {
-    'chunk_id': 'ds_lec03_c002',
+    'chunk_id': 'ds_lec03_c005',
     'text': 'Search starts at the root and moves left or right by comparison; it costs O(h), where h is the tree height.',
   },
   {
-    'chunk_id': 'ds_lec03_c003',
+    'chunk_id': 'ds_lec03_c006',
     'text': 'A balanced tree has h ≈ log n; inserting sorted keys degrades the tree to a linked list with O(n) search.',
   },
   {
-    'chunk_id': 'ds_lec03_c004',
+    'chunk_id': 'ds_lec03_c008',
     'text': 'Insert follows the search path and attaches the new node at the first empty child position.',
   },
   {
-    'chunk_id': 'ds_lec03_c005',
+    'chunk_id': 'ds_lec03_c009',
     'text': 'Delete has three cases: leaf, one child, two children; the two-child case swaps in the in-order successor.',
   },
   {
-    'chunk_id': 'ds_lec03_c006',
+    'chunk_id': 'ds_lec03_c011',
     'text': 'In-order traversal of any BST visits the keys in ascending order.',
   },
 ];

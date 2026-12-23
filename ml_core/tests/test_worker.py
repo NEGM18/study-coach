@@ -33,6 +33,7 @@ class FakeDB:
         self.questions: list[dict] = []
         self.summaries: dict[int, list[dict]] = {}
         self.flashcards: dict[int, list[Flashcard]] = {}
+        self.llm_calls: list[dict] = []
         self.mastery: dict[tuple[str, int], float] = {}
         self.plans: dict[tuple[str, int], list[StudyPlanItem]] = {}
         self.history = [Attempt("u1", 1, 5, i, i % 2 == 0) for i in range(1, 5)]
@@ -77,6 +78,9 @@ class FakeDB:
 
     def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None:
         self.flashcards[lecture_id] = cards
+
+    def record_llm_call(self, row: dict) -> None:
+        self.llm_calls.append(row)
 
     def attempts(self, user_id: str) -> list[Attempt]:
         return [row for row in self.history if row.user_id == user_id]
@@ -458,3 +462,60 @@ def test_insert_questions_raises_other_errors() -> None:
     db._call = fake_call  # type: ignore[method-assign]
     with pytest.raises(BackendError):
         db.insert_questions([{"stem": "?"}])
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        import json
+
+        return json.dumps(self.payload).encode("utf-8")
+
+
+def test_lecture_job_records_gemini_tokens_for_cost_tracking(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
+    monkeypatch.setattr(pipelines, "generate_quiz_question", _no_question)
+    monkeypatch.setattr(pipelines, "generate_flashcards", lambda chunks, max_cards: [])
+    payload = {
+        "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"points": []}'}]}}],
+        "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 120, "thoughtsTokenCount": 30},
+    }
+    monkeypatch.setattr(
+        "services.worker.gemini.urllib.request.urlopen", lambda request, timeout: _FakeResponse(payload)
+    )
+    db = FakeDB([{"job_id": 9, "job_type": "lecture_slides", "lecture_id": 14, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(9, "done", None)]
+    assert db.llm_calls == [
+        {
+            "model": "gemini-test",
+            "input_tokens": 900,
+            "output_tokens": 150,
+            "lecture_id": 14,
+            "feature": "lecture_processing",
+        }
+    ]
+
+
+def test_cost_tracking_failure_does_not_fail_the_lecture_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.worker import gemini
+
+    def broken(row: dict) -> None:
+        raise RuntimeError("llm_calls table missing")
+
+    with gemini.track_usage(broken):
+        gemini._report_usage("m", {"usageMetadata": {"promptTokenCount": 1}})
+    assert gemini.usage_row("m", {"usageMetadata": {"promptTokenCount": "x"}}) == {
+        "model": "m",
+        "input_tokens": 0,
+        "output_tokens": 0,
+    }

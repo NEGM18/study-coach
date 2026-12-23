@@ -1,18 +1,64 @@
 """Request and decode structured JSON from Gemini for worker tasks."""
 
 import json
+import logging
 import os
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
+LOGGER = logging.getLogger(__name__)
+
+UsageSink = Callable[[dict[str, object]], None]
+_usage_sink: ContextVar[UsageSink | None] = ContextVar("gemini_usage_sink", default=None)
+
+
 class GeminiError(RuntimeError):
     """Gemini did not supply a usable structured response."""
+
+
+@contextmanager
+def track_usage(sink: UsageSink) -> Iterator[None]:
+    """Send the token counts of every Gemini call made inside the block to `sink` (cost tracking)."""
+    token = _usage_sink.set(sink)
+    try:
+        yield
+    finally:
+        _usage_sink.reset(token)
+
+
+def usage_row(model: str, payload: Any) -> dict[str, object]:
+    """Model and token counts of one response, as a public.llm_calls row without its owner."""
+    meta = payload.get("usageMetadata") if isinstance(payload, dict) else None
+    meta = meta if isinstance(meta, dict) else {}
+
+    def count(key: str) -> int:
+        value = meta.get(key)
+        return int(value) if isinstance(value, int | float) and value > 0 else 0
+
+    return {
+        "model": model,
+        "input_tokens": count("promptTokenCount"),
+        "output_tokens": count("candidatesTokenCount") + count("thoughtsTokenCount"),
+    }
+
+
+def _report_usage(model: str, payload: Any) -> None:
+    sink = _usage_sink.get()
+    if sink is None:
+        return
+    try:
+        sink(usage_row(model, payload))
+    except Exception:  # noqa: BLE001 - cost tracking must never fail a lecture
+        LOGGER.warning("Gemini usage not recorded", exc_info=True)
 
 
 def generate_json(
@@ -57,6 +103,7 @@ def generate_json(
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise GeminiError("Gemini returned an invalid response") from exc
 
+    _report_usage(model, payload)
     return _decode_json(payload)
 
 

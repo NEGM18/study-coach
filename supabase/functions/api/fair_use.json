@@ -1,0 +1,27 @@
+{
+  "_comment": "Fair-use limits per student (deliverable 7). Limits count per calendar month in the time zone below. Billing is not built: every student is on default_plan unless a row in public.student_plans names another plan. A limit of null means no limit. The numbers are starting values for the pilot, to tune from real usage and Gemini cost.",
+  "period": "month",
+  "time_zone": "Africa/Cairo",
+  "default_plan": "pilot",
+  "metrics": ["lecture_minutes", "quiz_generations", "coach_messages"],
+  "plans": {
+    "pilot": {
+      "price_egp": 0,
+      "limits": { "lecture_minutes": 600, "quiz_generations": 40, "coach_messages": 300 }
+    },
+    "tier_100": {
+      "price_egp": 100,
+      "limits": { "lecture_minutes": 900, "quiz_generations": 60, "coach_messages": 500 }
+    },
+    "tier_200": {
+      "price_egp": 200,
+      "limits": { "lecture_minutes": 1800, "quiz_generations": 120, "coach_messages": 1000 }
+    },
+    "tier_300": {
+      "price_egp": 300,
+      "limits": { "lecture_minutes": 3600, "quiz_generations": 240, "coach_messages": 2000 }
+    }
+  },
+  "audio_bytes_per_minute_estimate": 960000,
+  "min_lecture_minutes": 1
+}

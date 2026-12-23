@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/lecture_topics.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/quiz_service.dart';
 import 'package:study_coach/core/data/study_models.dart';
+import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
@@ -380,6 +382,47 @@ ChoiceState choiceStateFor(int index, int? selected, AnswerResult? result) {
 }
 
 /// One answer option (A, B, C, D).
+/// "12:40" for a recording, "Slide 4" or "Page 4" for slides and PDFs.
+String excerptPlaceLabel(AppLocalizations l10n, ExcerptPlace place) =>
+    switch (place.kind) {
+      ExcerptPlaceKind.time => formatClock(place.seconds),
+      ExcerptPlaceKind.slide => l10n.slideNumber(place.number),
+      ExcerptPlaceKind.page => l10n.pageNumber(place.number),
+    };
+
+/// A summary point with its source: where in the lecture it comes from and
+/// the topic Model C tagged there, as in "12:40 · Deadlocks".
+class SummaryQuote extends ConsumerWidget {
+  const new({required this.lecture, required this.point, super.key});
+
+  final Lecture lecture;
+  final SummaryPoint point;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final segments =
+        ref.watch(transcriptProvider(lecture.id)).value ??
+        const <TranscriptSegment>[];
+    final topics =
+        ref.watch(topicsProvider(lecture.courseId)).value ?? const <Topic>[];
+    final source = summarySource(
+      point,
+      segments,
+      lecture.sourceType,
+      topicNames(topics, isArabic: isArabicContext(context)),
+    );
+    final place = source?.place;
+    final label = source == null
+        ? point.chunkId
+        : <String>[
+            if (place != null) excerptPlaceLabel(l10n, place),
+            ?source.topicName,
+          ].join(' · ');
+    return QuoteBlock(text: point.text, source: label);
+  }
+}
+
 class ChoiceTile extends StatelessWidget {
   const new({
     required this.letter,

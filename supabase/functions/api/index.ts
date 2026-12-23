@@ -23,6 +23,9 @@ import { WorkerClient } from "./worker_client.ts";
 import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 import { answerFeedback, draftFeedback, FEEDBACK_RULES, FEEDBACK_SCHEMA_PROPERTIES } from "./quiz_feedback.ts";
 import {
+  FAIR_USE_CONFIG, FairUse, featureOf, llmCallRow, llmContext, supabaseUsageStore, uploadCharges, UsageLimitError,
+} from "./fair_use.ts";
+import {
   isMissingFunction,
   lectureForStudent,
   newUploadResponse,
@@ -69,6 +72,8 @@ const INVITE_LINK_BASE = (Deno.env.get("INVITE_LINK_BASE") ?? "").trim().replace
 const INVITE_CODE = /^[A-Za-z0-9 -]{4,16}$/;
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+const usageStore = supabaseUsageStore(db);
+const fairUse = new FairUse(FAIR_USE_CONFIG, usageStore);
 
 type Json = Record<string, unknown>;
 
@@ -469,13 +474,25 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   const shared = await shareLecture(uid, courseId, sourceType, hash);
   if (shared) return await sharedUpload(shared);
   const path = `${courseId}/${crypto.randomUUID().replaceAll("-", "")}.${extension}`;
-  must(await db.storage.from(BUCKET).upload(path, bytes, { contentType: media, upsert: false }));
-  const queued = await enqueueLecture(uid, courseId, title, sourceType, path, hash);
+  // Fair use: charged to this student because this upload starts processing. Refunded if it doesn't start.
+  await fairUse.charge(uid, uploadCharges(FAIR_USE_CONFIG, sourceType, sourceType === "audio" ? audioDuration(bytes) : null, bytes.length), path);
+  const stored = await db.storage.from(BUCKET).upload(path, bytes, { contentType: media, upsert: false });
+  if (stored.error) await fairUse.release(uid, path);
+  must(stored);
+  let queued: Json;
+  try {
+    queued = await enqueueLecture(uid, courseId, title, sourceType, path, hash);
+  } catch (err) {
+    await fairUse.release(uid, path);
+    throw err;
+  }
   if (queued.is_shared === true) {
-    // A classmate's upload of the same file landed first: drop this copy and follow theirs.
+    // A classmate's upload of the same file landed first: drop this copy, follow theirs, and charge nothing.
     await db.storage.from(BUCKET).remove([path]);
+    await fairUse.release(uid, path);
     return await sharedUpload(queued);
   }
+  await fairUse.attachLecture(uid, path, queued.lecture_id as number);
   // Marked for the worker before anyone can poll it, so this function's own processing leaves it alone.
   const route = workerConfigured() ? "worker" : "gemini";
   await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now(), path: route } })
@@ -591,7 +608,12 @@ async function setStage(work: Work, stage: string, extra: Json = {}): Promise<vo
 }
 
 /** Runs the job from its current stage until done or out of time. Safe to call from any request. */
-async function runJob(lectureId: number, auth: string, bytes?: Uint8Array): Promise<void> {
+/** Runs a lecture job; its Gemini calls are tracked against the lecture (and so its uploader). */
+function runJob(lectureId: number, auth: string, bytes?: Uint8Array): Promise<void> {
+  return llmContext.run({ feature: "lecture_processing", lectureId }, () => runLectureJob(lectureId, auth, bytes));
+}
+
+async function runLectureJob(lectureId: number, auth: string, bytes?: Uint8Array): Promise<void> {
   const claimed = await claimJob(lectureId);
   if (!claimed) return;
   const lectureRows = must(
@@ -1043,6 +1065,9 @@ async function makeFlashcards(row: Json): Promise<Json[]> {
   const chunks = await lectureChunks(lecture.lecture_id);
   if (!chunks.length) return [];
   const topics = (await courseTopics(lecture.course_id)).filter((t) => String(t.name).toLowerCase() !== "other");
+  const uid = llmContext.getStore()?.userId;
+  const ref = `flashcards:${lecture.lecture_id}:${crypto.randomUUID()}`;
+  if (uid) await fairUse.charge(uid, [{ metric: "quiz_generations", amount: 1 }], ref);
   let out: Json;
   try {
     out = await gemini([{
@@ -1056,6 +1081,7 @@ async function makeFlashcards(row: Json): Promise<Json[]> {
     }], CARDS_SCHEMA);
   } catch (error) {
     console.error(`flashcards for lecture ${lecture.lecture_id}:`, error);
+    if (uid) await fairUse.release(uid, ref);
     throw new HttpError(502, "Could not make flashcards right now");
   }
   const rows = cardRows(lecture, chunks, (out.flashcards as Json[]) ?? [], topics);
@@ -1474,6 +1500,7 @@ async function gemini(parts: Json[], schema?: Json, temperature = 0.3, limits: G
         continue;
       }
       const body = await response.json();
+      await usageStore.recordLlmCall(llmCallRow(model, body, llmContext.getStore()));
       const text = body?.candidates?.[0]?.content?.parts?.map((p: Json) => p.text ?? "").join("") ?? "";
       return JSON.parse(text);
     } catch (error) {
@@ -1994,7 +2021,11 @@ async function route(req: Request): Promise<Response> {
   }
 
   const uid = await userId(req);
+  const llm = llmContext.getStore();
+  if (llm) Object.assign(llm, { userId: uid, feature: featureOf(path) });
   let m: RegExpMatchArray | null;
+
+  if (path === "/usage" && method === "GET") return json(await fairUse.summary(uid));
 
   if (path === "/courses" && method === "GET") return json(await listCourses(uid));
   if (path === "/courses" && method === "POST") return json(await createCourse(uid, await req.json()), 201);
@@ -2078,8 +2109,21 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "POST") {
     return json(await makeFlashcards(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));
   }
-  if (path === "/chat" && method === "POST") return json(await chat(uid, await req.json()));
-  if (path === "/chat/transcribe" && method === "POST") return json(await transcribeQuestion(req, uid, url));
+  if (path === "/chat" && method === "POST") {
+    const body = await req.json();
+    const ref = `chat:${crypto.randomUUID()}`;
+    await fairUse.charge(uid, [{ metric: "coach_messages", amount: 1 }], ref);
+    const answer = await chat(uid, body).catch(async (error) => {
+      await fairUse.release(uid, ref);
+      throw error;
+    });
+    if (answer.source === "unavailable") await fairUse.release(uid, ref); // no answer, no charge
+    return json(answer);
+  }
+  if (path === "/chat/transcribe" && method === "POST") {
+    await fairUse.check(uid, "coach_messages"); // the question it turns into is charged by /chat
+    return json(await transcribeQuestion(req, uid, url));
+  }
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
   if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
     const questionId = positiveInt(m[1], "question_id");
@@ -2129,9 +2173,10 @@ async function route(req: Request): Promise<Response> {
 
 Deno.serve(async (req) => {
   try {
-    return await route(req);
+    return await llmContext.run({ feature: "request" }, () => route(req));
   } catch (error) {
     if (error instanceof HttpError) return json({ detail: error.message }, error.status);
+    if (error instanceof UsageLimitError) return json({ detail: error.message, ...error.body }, error.status);
     console.error(error);
     return json({ detail: "Internal error" }, 500);
   }

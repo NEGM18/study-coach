@@ -78,6 +78,30 @@ class StudyCoachApi {
     simulated: () => <String, Object?>{'answer': ''},
   );
 
+  /// Turns a spoken question into text, with the same transcription rules
+  /// the server uses for lecture audio. Returns `text` (empty when nothing
+  /// was heard) and `lang` (`ar`, `en` or `mixed`). Always asks the real API
+  /// in fallback mode; a failure throws and the chat says so.
+  Future<Json> transcribeQuestion({
+    required int courseId,
+    required List<int> bytes,
+    required String contentType,
+  }) => fallback.run(
+    operation: 'POST /chat/transcribe',
+    timeout: const Duration(seconds: 45),
+    isLiveOnly: true,
+    live: () => _post(
+      '/chat/transcribe',
+      data: Stream<List<int>>.value(bytes),
+      query: <String, dynamic>{'course_id': courseId},
+      options: Options(
+        contentType: contentType,
+        headers: <String, Object>{Headers.contentLengthHeader: bytes.length},
+      ),
+    ),
+    simulated: () => <String, Object?>{'text': '', 'lang': 'mixed'},
+  );
+
   /// `score` is null when no topic is assessed: show "No score yet", not 0%.
   Future<Json> getReadiness(int courseId, List<int> topicIds) => fallback.run(
     operation: 'GET /courses/$courseId/readiness',

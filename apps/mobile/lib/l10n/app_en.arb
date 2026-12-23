@@ -273,7 +273,6 @@
   "uploadNewLecture": "Upload new lecture",
   "uploading": "Uploading…",
   "version": "Version {v}",
-  "voiceSoon": "Voice messages coming soon",
   "weakestTopics": "Your {n} weakest topics",
   "weeklyGoalNote": "Your goal is {n} min a day",
   "welcomeBack": "Welcome back",
@@ -336,6 +335,23 @@
     "placeholders": {
       "number": {
         "type": "int"
+      }
+    }
+  },
+  "voiceTalk": "Talk to the coach",
+  "voiceSend": "Stop and send",
+  "voiceWorking": "One moment…",
+  "voiceStopSpeaking": "Stop speaking",
+  "voiceListening": "Listening {time} · tap to send",
+  "voiceTranscribing": "Writing down your question…",
+  "voiceSpeaking": "The coach is speaking · tap to stop",
+  "voiceMicPermission": "Allow microphone access to talk with the coach.",
+  "voiceNotHeard": "I couldn't hear a question. Try again a bit closer to the mic.",
+  "voiceFailed": "Couldn't send your voice question. Check your internet and try again.",
+  "@voiceListening": {
+    "placeholders": {
+      "time": {
+        "type": "String"
       }
     }
   }

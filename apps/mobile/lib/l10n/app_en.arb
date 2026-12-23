@@ -631,5 +631,17 @@
   "dueCardsAction": "Review now",
   "deleteAccountConfirmWord": "DELETE",
   "deleteAccountTypeToConfirm": "Type \"{word}\" to confirm",
-  "deleteAccountFailed": "Couldn't delete the account right now. Try again."
+  "deleteAccountFailed": "Couldn't delete the account right now. Try again.",
+  "uploadSentOf": "{sent} of {total}",
+  "uploadWaitingNetwork": "No connection right now. The upload continues by itself when you're back online, from where it stopped.",
+  "uploadFinishing": "Almost done, putting the file together…",
+  "uploadCancel": "Cancel upload",
+  "uploadCancelled": "Upload cancelled",
+  "uploadKeepsGoing": "You can leave this screen. The upload keeps going, and if the connection drops it picks up where it stopped.",
+  "uploadBannerSending": "Uploading {title} · {percent}",
+  "uploadBannerWaiting": "{title}: waiting for a connection to finish uploading",
+  "uploadRefusedBody": "The server didn't accept the file. Check its type and size, then try again.",
+  "uploadSecondsLeft": "about {n} s left",
+  "uploadMinutesLeft": "about {n} min left",
+  "uploadStoppedAt": "Stopped at {percent}"
 }

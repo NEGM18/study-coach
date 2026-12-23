@@ -87,12 +87,14 @@ class ApiClient {
     );
   }
 
+  /// [onSendProgress] reports bytes sent so far and the total, for uploads.
   Future<Response<T>> post<T>(
     String path, {
     Object? data,
     Map<String, dynamic>? queryParameters,
     Options? options,
     CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
   }) {
     return _guard(
       () => _dio.post<T>(
@@ -101,16 +103,19 @@ class ApiClient {
         queryParameters: queryParameters,
         options: options,
         cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
       ),
     );
   }
 
+  /// [onSendProgress] reports bytes sent so far and the total, for uploads.
   Future<Response<T>> put<T>(
     String path, {
     Object? data,
     Map<String, dynamic>? queryParameters,
     Options? options,
     CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
   }) {
     return _guard(
       () => _dio.put<T>(
@@ -119,6 +124,7 @@ class ApiClient {
         queryParameters: queryParameters,
         options: options,
         cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
       ),
     );
   }

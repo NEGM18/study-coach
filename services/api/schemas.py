@@ -36,10 +36,14 @@ class CourseInvite(BaseModel):
     course_id: int
     code: str
     url: str
+    expires_at: datetime | None = None
 
 
 class InviteCourse(Course):
     invite_code: str
+    expires_at: datetime | None = None
+    student_count: int | None = None
+    lecture_count: int | None = None
 
 
 class Topic(BaseModel):

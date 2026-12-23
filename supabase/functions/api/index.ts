@@ -20,6 +20,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
 import * as prefs from "./preferences.ts";
 import { WorkerClient } from "./worker_client.ts";
+import { cleanQuizResult, historyLimit, historySummary, InvalidQuizResult } from "./quiz_history.ts";
 import * as uploads from "./resumable_uploads.ts";
 import {
   buildWeek,
@@ -196,13 +197,17 @@ async function courseInvite(uid: string, courseId: number): Promise<Json> {
   if (error?.code === "PT403") throw new HttpError(403, "Course membership required");
   const code = must({ data, error }) as Json | null;
   if (typeof code?.code !== "string") throw new HttpError(502, "Invalid response from backend");
-  return { course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}` };
+  // expires_at is null until migration 0023 is applied.
+  return {
+    course_id: courseId, code: code.code, url: `${INVITE_LINK_BASE}/${code.code}`, expires_at: code.expires_at ?? null,
+  };
 }
 
 async function inviteCourse(code: string): Promise<Json> {
   if (!INVITE_CODE.test(code)) throw new HttpError(422, "Invalid invite code");
   const { data, error } = await db.rpc("api_invite_course", { p_code: code });
   if (error?.code === "PT404") throw new HttpError(404, "Invite not found");
+  if (error?.code === "PT410") throw new HttpError(410, "Invite expired");
   return must({ data, error }) as Json;
 }
 
@@ -2163,14 +2168,24 @@ async function studyStats(uid: string, today: string): Promise<Json> {
   };
 }
 
+/** The student's own row; university and faculty read as "" until migration 0024 is applied. */
+async function profileRow(uid: string): Promise<Json | null> {
+  const full = await db.from("users").select("display_name,locale,daily_minutes,university,faculty")
+    .eq("user_id", uid).limit(1);
+  if (full.error?.code !== "42703") return (must(full) as Json[])[0] ?? null;
+  const old = await db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1);
+  const row = (must(old) as Json[])[0];
+  return row ? { ...row, university: "", faculty: "" } : null;
+}
+
 async function profile(uid: string): Promise<Json> {
   const today = studyToday();
   const [users, exams, stats] = await Promise.all([
-    db.from("users").select("display_name,locale,daily_minutes").eq("user_id", uid).limit(1),
+    profileRow(uid),
     examDates(uid, today),
     studyStats(uid, today),
   ]);
-  const user = (must(users) as Json[])[0] ?? { display_name: "", locale: "ar", daily_minutes: 60 };
+  const user = users ?? { display_name: "", locale: "ar", daily_minutes: 60, university: "", faculty: "" };
   return { user_id: uid, ...user, time_zone: STUDY_TIME_ZONE, today, ...stats, exam_dates: exams };
 }
 
@@ -2225,6 +2240,62 @@ async function removeStudySession(uid: string, params: URLSearchParams): Promise
       .eq("source_key", key.source_key).eq("studied_on", today).select("session_id"),
   );
   return { studied_on: today, ...(await studyStats(uid, today)) };
+}
+
+// ------------------------------------------------------------------ topic detail
+
+import { historyChange, HISTORY_POINTS, pickQuotes, type QuoteChunk, quoteRow, trimHistory } from "./topic_detail.ts";
+
+const QUOTE_CANDIDATES = 200;
+
+/** `GET /courses/{cid}/topics/{tid}`: one topic's mastery history, tries and lecture quotes. */
+async function topicDetail(uid: string, courseId: number, topicId: number): Promise<Json> {
+  await requireMember(uid, courseId);
+  const topics = must(
+    await db.from("course_topics").select("topic_id,course_id,name,description").eq("topic_id", topicId)
+      .eq("course_id", courseId).limit(1),
+  ) as Json[];
+  if (!topics.length) throw new HttpError(404, "Topic not found");
+  const current = must(
+    await db.from("topic_mastery").select("mastery,updated_at").eq("user_id", uid).eq("topic_id", topicId).limit(1),
+  ) as Json[];
+  const history = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at", { ascending: false }).limit(HISTORY_POINTS * 10),
+  ) as { mastery: number; recorded_at: string }[];
+  const first = must(
+    await db.from("topic_mastery_history").select("mastery,recorded_at").eq("user_id", uid).eq("topic_id", topicId)
+      .order("recorded_at").limit(1),
+  ) as { mastery: number; recorded_at: string }[];
+  const tries = must(
+    await db.from("quiz_attempts").select("is_correct").eq("user_id", uid).eq("topic_id", topicId),
+  ) as Json[];
+  return {
+    ...topics[0],
+    mastery: current[0]?.mastery ?? null,
+    mastery_updated_at: current[0]?.updated_at ?? null,
+    history: trimHistory(history),
+    change: historyChange([...first, ...history]),
+    attempts: tries.length,
+    correct: tries.filter((t) => t.is_correct === true).length,
+    quotes: await topicQuotes(courseId, topicId),
+  };
+}
+
+/** A few lecture excerpts Model C tagged with the topic, from the course's finished lectures. */
+async function topicQuotes(courseId: number, topicId: number): Promise<Json[]> {
+  const chunks = must(
+    await db.from("lecture_chunks").select("chunk_id,lecture_id,text,topic_confidence,start_s,slide_no")
+      .eq("course_id", courseId).eq("topic_id", topicId).limit(QUOTE_CANDIDATES),
+  ) as unknown as QuoteChunk[];
+  if (!chunks.length) return [];
+  const lectures = must(
+    await db.from("lectures").select("lecture_id,title").eq("status", "done")
+      .in("lecture_id", [...new Set(chunks.map((c) => c.lecture_id))]),
+  ) as Json[];
+  const titles = new Map(lectures.map((l) => [l.lecture_id as number, String(l.title ?? "")]));
+  return pickQuotes(chunks.filter((c) => titles.has(c.lecture_id)))
+    .map((c) => quoteRow(c, titles.get(c.lecture_id) ?? ""));
 }
 
 // ------------------------------------------------------------------ account deletion
@@ -2574,6 +2645,44 @@ async function optionalJsonBody(req: Request): Promise<unknown> {
   }
 }
 
+// ------------------------------------------------------------------ quiz history
+
+function checkedQuiz<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof InvalidQuizResult) throw new HttpError(422, error.message);
+    throw error;
+  }
+}
+
+/** Saves a finished quiz once per source_key; answers with the new history totals. */
+async function saveQuizResult(uid: string, body: Json): Promise<Json> {
+  const row = checkedQuiz(() => cleanQuizResult(body));
+  await requireMember(uid, row.course_id);
+  must(
+    await db.from("quiz_results").upsert({ user_id: uid, ...row }, { onConflict: "user_id,source_key", ignoreDuplicates: true })
+      .select("result_id"),
+  );
+  return await quizHistory(uid, null, 1);
+}
+
+/** The summary ("14 quizzes · 71% correct") and the newest finished quizzes, optionally for one course. */
+async function quizHistory(uid: string, courseId: number | null, limit: number): Promise<Json> {
+  if (courseId !== null) await requireMember(uid, courseId);
+  const totals = await db.rpc("api_quiz_totals", { p_user_id: uid, p_course_id: courseId });
+  if (totals.error) {
+    console.error(totals.error);
+    throw new HttpError(503, "Backend temporarily unavailable");
+  }
+  let query = db.from("quiz_results")
+    .select("result_id,course_id,lecture_id,title,question_count,correct_count,elapsed_s,finished_at")
+    .eq("user_id", uid);
+  if (courseId !== null) query = query.eq("course_id", courseId);
+  const items = must(await query.order("finished_at", { ascending: false }).limit(limit)) as Json[];
+  return historySummary((totals.data as Json[] | null)?.[0], items);
+}
+
 // ------------------------------------------------------------------ router
 
 async function route(req: Request): Promise<Response> {
@@ -2611,6 +2720,9 @@ async function route(req: Request): Promise<Response> {
   }
   if ((m = path.match(/^\/invites\/([^/]+)\/join$/)) && method === "POST") {
     return json(await joinByInvite(uid, m[1]));
+  }
+  if ((m = path.match(/^\/courses\/(\d+)\/topics\/(\d+)$/)) && method === "GET") {
+    return json(await topicDetail(uid, positiveInt(m[1], "course_id"), positiveInt(m[2], "topic_id")));
   }
   if ((m = path.match(/^\/courses\/(\d+)\/topics$/)) && method === "GET") {
     const courseId = positiveInt(m[1], "course_id");
@@ -2723,6 +2835,12 @@ async function route(req: Request): Promise<Response> {
   }
   if (path === "/quiz-questions" && method === "GET") return json(await quizQuestions(uid, url.searchParams));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);
+  if (path === "/quiz-results" && method === "POST") return json(await saveQuizResult(uid, await jsonBody(req)), 201);
+  if (path === "/quiz-results" && method === "GET") {
+    const rawCourse = url.searchParams.get("course_id");
+    const courseId = rawCourse === null ? null : positiveInt(rawCourse, "course_id");
+    return json(await quizHistory(uid, courseId, checkedQuiz(() => historyLimit(url.searchParams.get("limit")))));
+  }
   if ((m = path.match(/^\/quiz-questions\/(\d+)\/explanations$/)) && method === "POST") {
     const questionId = positiveInt(m[1], "question_id");
     const body = await req.json().catch(() => ({}));

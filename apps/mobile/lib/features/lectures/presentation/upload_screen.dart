@@ -13,6 +13,7 @@ import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/core/widgets/usage_limit_notice.dart';
 import 'package:study_coach/features/lectures/data/lecture_recorder.dart';
+import 'package:study_coach/features/lectures/data/slide_photos_pdf.dart';
 import 'package:study_coach/features/lectures/domain/lecture_recording.dart';
 import 'package:study_coach/features/lectures/domain/upload_outcome.dart';
 import 'package:study_coach/features/lectures/domain/upload_task.dart';
@@ -103,6 +104,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   SourceType _type = SourceType.pdf;
   _PickedFile? _file;
   int? _courseId;
+  bool _isBuildingPhotos = false;
 
   @override
   void initState() {
@@ -158,6 +160,57 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         _title.text = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
       }
     });
+  }
+
+  /// Picks photos of slides, in slide order, and turns them into one PDF
+  /// (one photo per page) that uploads as a slides lecture.
+  Future<void> _pickPhotos() async {
+    final l10n = AppLocalizations.of(context);
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    if (picked.isEmpty || !mounted) {
+      return;
+    }
+    if (picked.length > maxSlidePhotos) {
+      showAppSnack(context, l10n.slidePhotosTooMany(maxSlidePhotos));
+      return;
+    }
+    setState(() => _isBuildingPhotos = true);
+    final images = <PdfImage>[];
+    for (final photo in picked) {
+      final image = await slidePhotoImage(await photo.readAsBytes());
+      if (image != null) images.add(image);
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isBuildingPhotos = false);
+    if (images.isEmpty) {
+      showAppSnack(context, l10n.slidePhotosUnreadable);
+      return;
+    }
+    final pdf = buildImagePdf(images);
+    if (pdf.length > _maxUploadBytes) {
+      showAppSnack(context, l10n.maxSize(50));
+      return;
+    }
+    setState(() {
+      _type = SourceType.slides;
+      _file = _PickedFile(
+        l10n.slidePhotosName(images.length),
+        _sizeLabel(pdf.length),
+        'application/pdf',
+        pdf,
+      );
+      if (_title.text.trim().isEmpty) {
+        _title.text = l10n.slidePhotosTitle;
+      }
+    });
+    if (images.length < picked.length) {
+      showAppSnack(
+        context,
+        l10n.slidePhotosSkipped(picked.length - images.length),
+      );
+    }
   }
 
   /// Picks a lecture recorded on the record screen.
@@ -285,7 +338,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     final canUpload = file != null && _title.text.trim().isNotEmpty;
     final types = <(SourceType, String, String)>[
       (SourceType.audio, l10n.typeAudio, 'mp3 · m4a · mp4'),
-      (SourceType.slides, l10n.typeSlides, 'pptx'),
+      (SourceType.slides, l10n.typeSlides, 'pptx · jpg'),
       (SourceType.pdf, l10n.typePdf, 'pdf'),
     ];
     return ListView(
@@ -361,8 +414,39 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
                 ),
               ],
             ),
-          )
-        else
+          ),
+        if (file == null && _type == SourceType.slides) ...<Widget>[
+          const SizedBox(height: 10),
+          GlassCard(
+            onTap: _isBuildingPhotos ? null : _pickPhotos,
+            padding: const EdgeInsetsDirectional.all(18),
+            child: Column(
+              children: <Widget>[
+                if (_isBuildingPhotos)
+                  const SizedBox.square(
+                    dimension: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                else
+                  const Icon(
+                    Icons.photo_library_rounded,
+                    color: AppColors.accent,
+                    size: 28,
+                  ),
+                const SizedBox(height: 8),
+                Text(l10n.slidePhotos, style: textTheme.labelLarge),
+                Text(
+                  l10n.slidePhotosHint(maxSlidePhotos),
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (file != null)
           GlassCard(
             child: Row(
               children: <Widget>[

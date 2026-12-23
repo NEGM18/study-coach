@@ -519,5 +519,51 @@
       }
     }
   },
-  "usageLimitBack": "Back"
+  "usageLimitBack": "Back",
+  "contentAllTopics": "All · {count}",
+  "@contentAllTopics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicCountChip": "{name} · {count}",
+  "@topicCountChip": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicFilterLabel": "Topics in this lecture",
+  "slideNumber": "Slide {number}",
+  "@slideNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "pageNumber": "Page {number}",
+  "@pageNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "quizOnLabel": "Quiz on",
+  "quizScopeTopic": "A topic",
+  "quizScopeLecture": "A lecture",
+  "quizScopeCourse": "Whole course",
+  "courseQuizHint": "Questions from every topic, weakest first.",
+  "noFinishedLectures": "No finished lectures yet.",
+  "courseQuizOf": "Course quiz: {name}",
+  "quizShortNote": "Only {n} questions on this so far",
+  "quizEmptyTitle": "No questions here yet",
+  "quizEmptyBody": "Upload a lecture on this and I'll write questions from it."
 }

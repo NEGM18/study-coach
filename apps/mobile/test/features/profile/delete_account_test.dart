@@ -78,6 +78,9 @@ class _Auth implements AuthRepository {
   Future<void> sendPasswordReset(String email) async {}
 
   @override
+  Future<void> resendConfirmation(String email) async {}
+
+  @override
   Future<void> signOut() async => signOuts++;
 }
 

@@ -281,7 +281,7 @@ async def enqueue_lecture(backend: Supabase, arguments: dict, content_sha256: st
             "api_enqueue_lecture_shared", {**arguments, "p_content_sha256": content_sha256}
         )
     except HTTPException as exc:
-        # 404 only means the function is missing (migration 0011 not applied): enqueue the old way.
+        # 404 only means the function is missing (migration 0013 not applied): enqueue the old way.
         if exc.status_code != 404:
             raise
     return await backend.rpc("api_enqueue_lecture", arguments)

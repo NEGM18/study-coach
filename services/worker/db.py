@@ -82,7 +82,7 @@ class WorkerDB:
         self._call("PATCH", f"/rest/v1/jobs?job_id=eq.{int(job_id)}", body)
 
     def lecture(self, lecture_id: int) -> dict:
-        # select=* so this works whether or not migration 0011 (content_sha256) is applied yet.
+        # select=* so this works whether or not migration 0013 (content_sha256) is applied yet.
         query = f"lecture_id=eq.{int(lecture_id)}&select=*"
         rows = self._call("GET", f"/rest/v1/lectures?{query}")
         if not rows:
@@ -91,7 +91,7 @@ class WorkerDB:
         return {key: rows[0][key] for key in keep if key in rows[0]}
 
     def set_lecture_hash(self, lecture_id: int, content_sha256: str) -> None:
-        """Fill in a lecture's file hash once (migration 0011); never overwrites one."""
+        """Fill in a lecture's file hash once (migration 0013); never overwrites one."""
         body = {"p_lecture_id": int(lecture_id), "p_content_sha256": content_sha256}
         self._call("POST", "/rest/v1/rpc/worker_set_lecture_hash", body)
 

@@ -118,7 +118,7 @@ class Supabase:
         return result
 
     async def share_lecture(self, arguments: dict) -> dict | None:
-        """The class's lecture for this exact file (migration 0011), or None.
+        """The class's lecture for this exact file (migration 0013), or None.
 
         None too when the lookup fails or the function is missing (migration not applied), so an upload is
         never blocked by it: the file is then processed as a new lecture.

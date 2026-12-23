@@ -1,4 +1,4 @@
--- Shared processing for a class (0011): one lecture per file per course, progress kept per student.
+-- Shared processing for a class (0013): one lecture per file per course, progress kept per student.
 -- Runs in a transaction that is rolled back, so it leaves no rows behind.
 
 begin;

@@ -1,4 +1,4 @@
-// Shared processing for a class (gap F10, migration 0011).
+// Shared processing for a class (gap F10, migration 0013).
 //
 // When a student uploads a lecture file that a classmate in the same course already uploaded, the
 // API hands back the class's lecture instead of storing and processing the file again: it is ready at
@@ -14,7 +14,7 @@ export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string>
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** True when the database has no such function yet (migration 0011 not applied): fall back to the old call. */
+/** True when the database has no such function yet (migration 0013 not applied): fall back to the old call. */
 export function isMissingFunction(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
   if (error.code === "PGRST202" || error.code === "42883") return true;

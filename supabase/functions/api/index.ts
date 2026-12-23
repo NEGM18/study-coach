@@ -425,9 +425,9 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
   return newUploadResponse(queued);
 }
 
-// --- shared processing for a class (shared_lectures.ts, migration 0011)
+// --- shared processing for a class (shared_lectures.ts, migration 0013)
 
-/** The class's lecture for this exact file, or null. Null too when migration 0011 isn't applied yet. */
+/** The class's lecture for this exact file, or null. Null too when migration 0013 isn't applied yet. */
 async function shareLecture(uid: string, courseId: number, sourceType: string, hash: string): Promise<Json | null> {
   const { data, error } = await db.rpc("api_share_lecture", {
     p_user_id: uid, p_course_id: courseId, p_source_type: sourceType, p_content_sha256: hash,

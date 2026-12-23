@@ -74,7 +74,7 @@ class QueuedLecture(BaseModel):
     lecture_id: int
     job_id: int | None
     status: LectureStatus
-    # Shared processing for a class (migration 0011): true when a classmate in the course already
+    # Shared processing for a class (migration 0013): true when a classmate in the course already
     # uploaded this exact file, so the app gets their lecture (ready, or still processing), not a new one.
     is_shared: bool = False
     # With is_shared: true when the earlier upload was the student's own.

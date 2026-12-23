@@ -16,6 +16,7 @@ class ChatMessage {
     required this.isUser,
     required this.sentAt,
     this.text = '',
+    this.isVoice = false,
     this.reply,
     this.courseId,
     this.query,
@@ -31,6 +32,9 @@ class ChatMessage {
 
   /// The user's words. Coach messages build their text from [reply].
   final String text;
+
+  /// True when the user said [text] out loud and the server transcribed it.
+  final bool isVoice;
   final CoachReplyKind? reply;
 
   /// The course the reply is about.

@@ -186,6 +186,17 @@
   "recordInApp": "Record in app",
   "recordSoon": "Recording is coming soon",
   "reminderNote": "We'll remind you every day at 8 PM.",
+  "reminderChannelDescription": "Reminders for your study plan and coming exams.",
+  "reminderChannelName": "Study reminders",
+  "reminderDailyBody": "{minutes} min today, starting with {topic}.",
+  "reminderDailyBodyGeneric": "Your study plan for today is ready.",
+  "reminderDailyTitle": "Time to study",
+  "reminderExamBody": "{days, plural, =1{Your exam is tomorrow.} other{Your exam is in {days} days.}} A short quiz now helps.",
+  "reminderExamTitle": "{course} exam soon",
+  "reminderNoteAt": "We'll remind you every day at {time}.",
+  "reminderNoteOff": "The daily reminder is off. You can turn it on here or in your profile.",
+  "reminderTime": "Reminder time",
+  "remindersBlocked": "Notifications are off for Study Coach. Turn them on in your phone settings.",
   "replyFlashcards": "I made flashcards from your latest lecture:",
   "replyCoachOffline": "I couldn't reach the coach just now, so I have no answer yet. Check your internet and ask again.",
   "replyNoLecture": "No lecture is ready yet. Upload one and I'll summarise it.",
@@ -271,7 +282,6 @@
   "uploadNewLecture": "Upload new lecture",
   "uploading": "Uploading…",
   "version": "Version {v}",
-  "voiceSoon": "Voice messages coming soon",
   "weakestTopics": "Your {n} weakest topics",
   "weeklyGoalNote": "Your goal is {n} min a day",
   "welcomeBack": "Welcome back",
@@ -334,6 +344,23 @@
     "placeholders": {
       "number": {
         "type": "int"
+      }
+    }
+  },
+  "voiceTalk": "Talk to the coach",
+  "voiceSend": "Stop and send",
+  "voiceWorking": "One moment…",
+  "voiceStopSpeaking": "Stop speaking",
+  "voiceListening": "Listening {time} · tap to send",
+  "voiceTranscribing": "Writing down your question…",
+  "voiceSpeaking": "The coach is speaking · tap to stop",
+  "voiceMicPermission": "Allow microphone access to talk with the coach.",
+  "voiceNotHeard": "I couldn't hear a question. Try again a bit closer to the mic.",
+  "voiceFailed": "Couldn't send your voice question. Check your internet and try again.",
+  "@voiceListening": {
+    "placeholders": {
+      "time": {
+        "type": "String"
       }
     }
   }

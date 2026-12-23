@@ -14,6 +14,31 @@ Model versions come from `KNOWLEDGE_MODEL_VERSION`, `SPEECH_MODEL_VERSION` and `
 (`services/worker/config.yaml`), then it is `failed` with the error; the worker keeps running. Quiz drafts need
 `GEMINI_API_KEY` and are skipped without it; a draft that fails is skipped, not fatal.
 
+## Hand-off from the Edge Function (models on the app's path)
+
+The app talks to the Supabase Edge Function (`supabase/functions/api`). With `WORKER_URL` and `WORKER_SECRET`
+set there, and the same `WORKER_SECRET` set here, it hands every lecture and quiz job to this worker, so
+Models B and C read each lecture and Model A scores each quiz answer:
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /health` | `ok` or `degraded`, and for each model the version asked for, the version running and any missing weights |
+| `POST /jobs/<id>/run` | quiz job: claimed and run now, answers 200 when mastery is saved; lecture job: wakes the poll loop, answers 202 |
+
+The Edge Function falls back to its own Gemini processing (and the knowledge stub for mastery) only when the
+worker can't be reached, refuses the secret, gives up on a lecture, or stops beating for 3 minutes. Each job's
+`payload.path` (`worker` or `gemini`), `payload.models` and the lecture API's `processed_by` show which ran.
+
+Model weights: at start-up the worker checks each wanted version's weights (paths from the model YAMLs named in
+`config.yaml` under `model_configs`). With `GDRIVE_CREDENTIALS_DATA` set it first runs `dvc pull` for the missing
+ones. Whatever is still missing steps down (knowledge v2 -> v1 -> stub, speech and topics v1 -> stub), is logged
+at ERROR level and shows as `degraded` in `/health`.
+
+Railway: give the worker service a public domain (Settings -> Networking), set `WORKER_SECRET`,
+`GDRIVE_CREDENTIALS_DATA` and the three `*_MODEL_VERSION` variables, then on Supabase:
+`supabase secrets set WORKER_URL=https://<worker domain> WORKER_SECRET=<same secret>`. Check with
+`GET <edge function>/api/v1/health`, which reports whether the worker is reachable and which models it runs.
+
 ## Run locally
 
 Apply the files in `db/migrations/` to the Supabase dev project in order. Then, with the same `.env` as the API:

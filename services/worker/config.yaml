@@ -7,3 +7,14 @@ flashcards_per_lecture: 8  # study cards per processed lecture (needs GEMINI_API
 topics_config: ml/topics/configs/topics_config.yaml  # cleaning thresholds for slide text
 chunking_config: ml/speech/configs/chunking.yaml  # how lecture speech becomes chunks
 study_plan_config: ml/knowledge/configs/study_plan.yaml
+heartbeat_seconds: 30  # a running lecture job touches jobs.updated_at this often; the Edge Function takes over after ~3 min of silence
+# Where each trained version keeps its weights path (model_path / model_dir in these YAMLs). The worker checks the
+# weights at start-up and steps down when they are missing: knowledge v2 -> v1 -> stub, speech/topics v1 -> stub.
+model_configs:
+  knowledge:
+    v1: ml/knowledge/configs/predict.yaml
+    v2: ml/knowledge/configs/predict_v2.yaml
+  speech:
+    v1: ml/speech/configs/predict_v1.yaml
+  topics:
+    v1: ml/topics/configs/topics_config.yaml

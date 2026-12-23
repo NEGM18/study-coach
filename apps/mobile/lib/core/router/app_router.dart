@@ -4,6 +4,7 @@ import 'package:study_coach/core/data/quiz_request.dart';
 import 'package:study_coach/features/auth/presentation/auth_screens.dart';
 import 'package:study_coach/features/chat/presentation/chat_screen.dart';
 import 'package:study_coach/features/courses/presentation/courses_screens.dart';
+import 'package:study_coach/features/courses/presentation/topic_detail_screen.dart';
 import 'package:study_coach/features/flashcards/presentation/flashcards_screen.dart';
 import 'package:study_coach/features/invites/presentation/join_screens.dart';
 import 'package:study_coach/features/lectures/presentation/lecture_screen.dart';
@@ -12,6 +13,7 @@ import 'package:study_coach/features/lectures/presentation/saved_lectures_screen
 import 'package:study_coach/features/lectures/presentation/upload_screen.dart';
 import 'package:study_coach/features/notifications/presentation/notifications_screen.dart';
 import 'package:study_coach/features/onboarding/presentation/onboarding_screens.dart';
+import 'package:study_coach/features/profile/presentation/info_screens.dart';
 import 'package:study_coach/features/profile/presentation/profile_screens.dart';
 import 'package:study_coach/features/progress/presentation/progress_screen.dart';
 import 'package:study_coach/features/quick_session/domain/quick_session_plan.dart';
@@ -90,6 +92,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/courses/:id',
         builder: (context, state) =>
             CourseDetailScreen(courseId: _id(state, 'id')),
+      ),
+      GoRoute(
+        path: '/courses/:id/topics/:topicId',
+        builder: (context, state) => TopicDetailScreen(
+          courseId: _id(state, 'id'),
+          topicId: _id(state, 'topicId'),
+        ),
       ),
       // Class invites: studycoach://app/join/<code> and the https link from
       // INVITE_LINK_BASE both open /join/<code>; /join is manual entry.
@@ -179,6 +188,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/profile',
         builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(path: '/help', builder: (context, state) => const HelpScreen()),
+      GoRoute(
+        path: '/privacy',
+        builder: (context, state) => const PrivacyScreen(),
       ),
       GoRoute(
         path: '/settings/time',

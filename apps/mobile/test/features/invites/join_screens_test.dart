@@ -24,6 +24,7 @@ class _MockHttpClientAdapter extends Mock implements HttpClientAdapter;
 class _FakeRequestOptions extends Fake implements RequestOptions;
 
 const String _code = 'K7QM2XPA';
+const String _expiredCode = 'OLDC0DE9';
 
 /// Answers like the Study Coach API for one course with one invite code.
 class _FakeServer {
@@ -43,7 +44,13 @@ class _FakeServer {
         'name': 'Data Structures',
         'name_ar': 'هياكل البيانات',
         'is_member': isMember,
+        'student_count': 38,
+        'lecture_count': 7,
+        'expires_at': '2026-12-30T12:00:00Z',
       };
+    } else if (path.startsWith('/invites/$_expiredCode')) {
+      status = 410;
+      body = <String, Object?>{'detail': 'Invite expired'};
     } else if (path == '/invites/$_code/join' && options.method == 'POST') {
       isMember = true;
       body = <String, Object?>{'course_id': 3, 'role': 'student'};
@@ -52,6 +59,7 @@ class _FakeServer {
         'course_id': 3,
         'code': _code,
         'url': 'studycoach://app/join/$_code',
+        'expires_at': '2026-12-30T12:00:00Z',
       };
     } else if (path == '/courses') {
       body = <Object?>[];
@@ -155,6 +163,31 @@ void main() {
     expect(server.calls, contains('POST /invites/$_code/join'));
     expect(find.text('course 3'), findsOneWidget);
     expect(container.read(sessionProvider).selectedCourseIds, contains(3));
+  });
+
+  testWidgets('the invite shows the class size', (tester) async {
+    signIn();
+    await pumpApp(tester, '/join/$_code');
+
+    expect(find.text('38 students · 7 lectures'), findsOneWidget);
+  });
+
+  testWidgets('the class size reads in Arabic', (tester) async {
+    signIn();
+    await pumpApp(tester, '/join/$_code', locale: const Locale('ar'));
+
+    expect(find.text('38 طالب · 7 محاضرات'), findsOneWidget);
+  });
+
+  testWidgets('an expired invite says it ran out and offers code entry', (
+    tester,
+  ) async {
+    signIn();
+    await pumpApp(tester, '/join/$_expiredCode');
+
+    expect(find.text('This invite expired'), findsOneWidget);
+    expect(find.textContaining('Invite links work for 7 days'), findsOneWidget);
+    expect(find.text('Enter a code'), findsOneWidget);
   });
 
   testWidgets('a lower-case link still finds the invite', (tester) async {
@@ -264,6 +297,11 @@ void main() {
     expect(find.text(_code), findsOneWidget);
     expect(find.text('studycoach://app/join/$_code'), findsOneWidget);
     expect(find.text('Share invite'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('invite-expires')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('This link works until Wed'), findsOneWidget);
     expect(server.calls, contains('GET /courses/3/invite'));
   });
 }

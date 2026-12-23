@@ -429,6 +429,15 @@ class StudyCoachApi {
     simulated: () => store.recordAttempt(attempt),
   );
 
+  /// One topic for the topic screen (`GET /courses/{cid}/topics/{tid}`):
+  /// `mastery`, `history` (oldest first), `change` (`from`, `to`),
+  /// `attempts`, `correct` and up to three lecture `quotes`.
+  Future<Json> getTopicDetail(int courseId, int topicId) => fallback.run(
+    operation: 'GET /courses/$courseId/topics/$topicId',
+    live: () => _getMap('/courses/$courseId/topics/$topicId'),
+    simulated: () => store.topicDetail(courseId, topicId),
+  );
+
   Future<List<Json>> getMastery(int courseId) => fallback.run(
     operation: 'GET /mastery',
     live: () => _cachedList(
@@ -551,6 +560,44 @@ class StudyCoachApi {
         'course_id': courseId,
         'minutes': minutes,
       },
+    ),
+    simulated: () => <String, Object?>{},
+  );
+
+  /// Saves a finished quiz once per [sourceKey]; returns the history totals.
+  Future<Json> addQuizResult({
+    required int courseId,
+    required String title,
+    required int questionCount,
+    required int correctCount,
+    required String sourceKey,
+    int? lectureId,
+    int? elapsedSeconds,
+  }) => fallback.run(
+    operation: 'POST /quiz-results',
+    isLiveOnly: true,
+    live: () => _post(
+      '/quiz-results',
+      data: <String, Object?>{
+        'course_id': courseId,
+        'lecture_id': ?lectureId,
+        'title': title,
+        'question_count': questionCount,
+        'correct_count': correctCount,
+        'elapsed_s': ?elapsedSeconds,
+        'source_key': sourceKey,
+      },
+    ),
+    simulated: () => <String, Object?>{},
+  );
+
+  /// The summary over every finished quiz and the newest [limit] quizzes.
+  Future<Json> getQuizResults({int? courseId, int limit = 50}) => fallback.run(
+    operation: 'GET /quiz-results',
+    isLiveOnly: true,
+    live: () => _getMap(
+      '/quiz-results',
+      query: <String, dynamic>{'course_id': ?courseId, 'limit': limit},
     ),
     simulated: () => <String, Object?>{},
   );

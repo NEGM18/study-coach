@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/student_profile.dart';
+import 'package:study_coach/core/data/student_school.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
@@ -346,6 +347,46 @@ void main() {
     expect(container.read(sessionProvider).userName, 'Mona Adel');
     expect(api.calls.last, 'PATCH /me {display_name: Mona Adel}');
     expect(await sync.setDisplayName('   '), isFalse);
+  });
+
+  test('loads the university and faculty from GET /me', () async {
+    final api = _FakeApi()
+      ..profile = <String, Object?>{
+        'user_id': 'u1',
+        'display_name': 'Mona',
+        'university': 'New Mansoura University',
+        'faculty': 'Engineering',
+      };
+    final container = _container(api);
+
+    await container.read(profileSyncProvider).loadFromServer();
+
+    expect(
+      container.read(studentSchoolProvider).label,
+      'New Mansoura University · Engineering',
+    );
+  });
+
+  test('saves the school trimmed and puts it back on failure', () async {
+    final api = _FakeApi();
+    final container = _container(api);
+    final sync = container.read(profileSyncProvider);
+
+    expect(
+      await sync.setSchool(university: '  New  Mansoura ', faculty: 'AI '),
+      isTrue,
+    );
+    expect(api.calls.last, 'PATCH /me {university: New Mansoura, faculty: AI}');
+    expect(container.read(studentSchoolProvider).label, 'New Mansoura · AI');
+
+    api.failure = _serverError;
+    expect(await sync.setSchool(university: 'Cairo', faculty: ''), isFalse);
+    expect(container.read(studentSchoolProvider).university, 'New Mansoura');
+  });
+
+  test('a school with only one part shows just that part', () {
+    expect(const StudentSchool(faculty: 'Engineering').label, 'Engineering');
+    expect(const StudentSchool().isEmpty, isTrue);
   });
 
   group('wire helpers', () {

@@ -840,6 +840,98 @@
       }
     }
   },
+  "navRecord": "سجّل",
+  "recordLectureTitle": "سجّل محاضرة",
+  "recordStart": "ابدأ التسجيل",
+  "recordPauseAction": "وقّف مؤقتًا",
+  "recordResume": "كمّل التسجيل",
+  "recordStop": "وقّف واحفظ",
+  "recordStatusIdle": "جاهز للتسجيل",
+  "recordStatusRecording": "بيسجل",
+  "recordStatusPaused": "متوقف مؤقتًا",
+  "recordStatusSaved": "اتحفظ على موبايلك",
+  "recordSend": "ابعتها تتحلل",
+  "recordDelete": "امسح التسجيل",
+  "recordAnother": "سجّل محاضرة تانية",
+  "recordScreenOffNote": "تقدر تقفل الشاشة، والتسجيل هيفضل شغال لحد ما توقفه.",
+  "recordAskFirstNote": "استأذن الدكتور قبل ما تسجل المحاضرة.",
+  "recordLimitReached": "التسجيل وصل لحد الـ ٥٠ ميجا، فوقف واتحفظ.",
+  "recordInterrupted": "الموبايل وقّف التسجيل مؤقتًا، غالبًا علشان مكالمة. دوس كمّل علشان يرجع يسجل.",
+  "recordFailed": "مقدرناش نسجل. جرب تاني واتأكد إن مفيش تطبيق تاني شغال على الميكروفون.",
+  "recordSavedListTitle": "تسجيلات لسه متبعتتش",
+  "recordNoticeChannel": "تسجيل المحاضرات",
+  "recordNoticeTitle": "بنسجل المحاضرة",
+  "recordNoticeBody": "افتح Study Coach علشان توقف التسجيل.",
+  "recordNeedsCourse": "اختار المادة الأول.",
+  "recordDeleteConfirmTitle": "تمسح التسجيل ده؟",
+  "recordDeleteConfirmBody": "لسه متبعتش، فمش هينفع يرجع بعد ما يتمسح.",
+  "recordLevelLabel": "مستوى الصوت",
+  "recordTimeLeft": "فاضل {minutes} دقيقة على حد الـ ٥٠ ميجا",
+  "@recordTimeLeft": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "recordingOngoing": "بيسجل {time} · دوس علشان تفتح",
+  "@recordingOngoing": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "usageTitle": "استخدامك الشهر ده",
+  "usageLectureMinutes": "دقايق المحاضرات",
+  "usageQuizGenerations": "اختبارات وكروت اتعملت",
+  "usageCoachMessages": "أسئلة للمدرّس",
+  "usageOfLimit": "{used} من {limit}",
+  "@usageOfLimit": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "usageUnlimited": "{used} · من غير حد",
+  "@usageUnlimited": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "usageResetsOn": "بيتجدد يوم {date}",
+  "@usageResetsOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitTitle": "وصلت للحد بتاع الشهر ده",
+  "usageLimitBody": "{what}: استخدمت {used} من {limit} الشهر ده. رصيدك هيتجدد يوم {date}.",
+  "@usageLimitBody": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "usageLimitBack": "رجوع",
   "quizOnLabel": "الاختبار على",
   "quizScopeTopic": "موضوع",
   "quizScopeLecture": "محاضرة",

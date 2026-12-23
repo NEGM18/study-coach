@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:study_coach/core/network/api_exception.dart';
 import 'package:study_coach/core/network/study_coach_api.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/features/chat/data/voice_io.dart';
@@ -12,7 +13,7 @@ import 'package:study_coach/features/chat/presentation/chat_controller.dart';
 enum VoicePhase { idle, recording, transcribing, thinking, speaking }
 
 /// Why the last spoken question didn't get a spoken answer.
-enum VoiceIssue { none, noPermission, notHeard, failed }
+enum VoiceIssue { none, noPermission, notHeard, failed, limitReached }
 
 class VoiceState {
   const new({
@@ -148,7 +149,12 @@ class VoiceController extends Notifier<VoiceState> {
       _end(turn, VoiceIssue.none);
     } on Object catch (error) {
       developer.log('voice question failed: $error', name: 'voice');
-      _end(turn, VoiceIssue.failed);
+      _end(
+        turn,
+        UsageLimit.of(error) == null
+            ? VoiceIssue.failed
+            : VoiceIssue.limitReached,
+      );
     }
   }
 

@@ -10,6 +10,7 @@ import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
+import 'package:study_coach/core/widgets/usage_limit_notice.dart';
 import 'package:study_coach/features/chat/domain/chat_message.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
@@ -36,6 +37,10 @@ class CoachReply extends StatelessWidget {
 
   Widget _answerOrQuote(int courseId) {
     final answer = message.answer;
+    final limit = message.usageLimit;
+    if (answer == null && limit != null) {
+      return UsageLimitNotice(limit: limit);
+    }
     if (answer == null) {
       return const _CoachOfflineReply();
     }

@@ -8,6 +8,7 @@ import 'package:study_coach/core/data/course_membership.dart';
 import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
+import 'package:study_coach/core/notifications/reminder_widgets.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
@@ -325,6 +326,15 @@ class DailyTimeScreen extends ConsumerWidget {
 
   final bool isSetup;
 
+  /// Setup promises a daily reminder, so finishing it asks the phone for
+  /// permission and turns the reminder on.
+  Future<void> _finishSetup(BuildContext context, WidgetRef ref) async {
+    await switchDailyReminder(context, ref, isOn: true);
+    if (context.mounted) {
+      context.go('/');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -391,7 +401,7 @@ class DailyTimeScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
-                InfoBanner(text: l10n.reminderNote),
+                ReminderControls(isSetup: isSetup),
               ],
             ),
           ),
@@ -399,7 +409,8 @@ class DailyTimeScreen extends ConsumerWidget {
             padding: const EdgeInsetsDirectional.all(20),
             child: AppButton(
               label: isSetup ? l10n.startStudying : l10n.save,
-              onPressed: () => isSetup ? context.go('/') : context.pop(),
+              onPressed: () =>
+                  isSetup ? _finishSetup(context, ref) : context.pop(),
             ),
           ),
         ],

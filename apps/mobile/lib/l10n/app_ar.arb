@@ -32,6 +32,19 @@
   },
   "allDoneTitle": "خلصت خطة النهارده!",
   "anotherQuiz": "اختبار تاني",
+  "answerKeyChecked": "الإجابة اتراجعت",
+  "@answerKeyChecked": {
+    "description": "Marker on a quiz question whose answer key every self-consistency sample agreed with"
+  },
+  "answerKeyMostlyAgreed": "الإجابة متفق عليها {pct}",
+  "@answerKeyMostlyAgreed": {
+    "description": "Marker on a quiz question whose answer key most, not all, self-consistency samples agreed with",
+    "placeholders": {
+      "pct": {
+        "type": "String"
+      }
+    }
+  },
   "average": "المتوسط",
   "backToChat": "ارجع للشات",
   "backToLogin": "ارجع لتسجيل الدخول",
@@ -135,6 +148,15 @@
   "file": "الملف",
   "finalExam": "الامتحان النهائي",
   "flashcardTeaser": "مراجعة سريعة بالكروت",
+  "flashcardsCheckAgain": "شوف تاني",
+  "flashcardsEmptyBody": "أقدر أعملها دلوقتي من محتوى المحاضرة.",
+  "flashcardsEmptyTitle": "لسه مفيش كروت للمحاضرة دي",
+  "flashcardsMake": "اعمل الكروت",
+  "flashcardsMakeFailed": "معرفتش أعمل الكروت دلوقتي. جرّب تاني.",
+  "flashcardsNoneBody": "المحاضرة دي مفيهاش محتوى كفاية لكروت مراجعة.",
+  "flashcardsNoneTitle": "مفيش كروت",
+  "flashcardsProcessingBody": "الكروت هتبقى جاهزة مع الملخص والأسئلة.",
+  "flashcardsProcessingTitle": "المحاضرة لسه بتتجهز",
   "flashcardsTitle": "كروت المراجعة",
   "forgotPassword": "نسيت كلمة السر؟",
   "forgotPasswordBody": "اكتب إيميلك وهنبعتلك لينك تغيّر بيه كلمة السر.",
@@ -388,6 +410,48 @@
   "recordInApp": "سجّل من التطبيق",
   "recordSoon": "التسجيل هيبقى متاح قريب",
   "reminderNote": "هنفكرك كل يوم الساعة ٨ بالليل.",
+  "reminderChannelDescription": "تذكير بخطة المذاكرة وبالامتحانات اللي جاية.",
+  "reminderChannelName": "تذكيرات المذاكرة",
+  "reminderDailyBody": "{minutes} دقيقة النهارده، هنبدأ بـ {topic}.",
+  "@reminderDailyBody": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "topic": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderDailyBodyGeneric": "خطة مذاكرة النهارده جاهزة.",
+  "reminderDailyTitle": "وقت المذاكرة",
+  "reminderExamBody": "{days, plural, =1{امتحانك بكرة.} =2{فاضل يومين على امتحانك.} few{فاضل {days} أيام على امتحانك.} other{فاضل {days} يوم على امتحانك.}} كويز صغير دلوقتي هيفرق.",
+  "@reminderExamBody": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "reminderExamTitle": "امتحان {course} قرّب",
+  "@reminderExamTitle": {
+    "placeholders": {
+      "course": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderNoteAt": "هنفكرك كل يوم الساعة {time}.",
+  "@reminderNoteAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderNoteOff": "التذكير اليومي مقفول. تقدر تفتحه من هنا أو من صفحتك.",
+  "reminderTime": "ميعاد التذكير",
+  "remindersBlocked": "الإشعارات مقفولة لمدرب الدراسة. افتحها من إعدادات الموبايل.",
   "replyFlashcards": "عملتلك كروت مراجعة من آخر محاضرة:",
   "replyCoachOffline": "معرفتش أوصل للمدرّس دلوقتي، فمعنديش إجابة لسه. اتأكد من النت واسأل تاني.",
   "replyNoLecture": "لسه مفيش محاضرة جاهزة. ارفع واحدة وأنا هلخصهالك.",

@@ -5,6 +5,8 @@ import 'package:study_coach/core/data/profile_sync.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/l10n/language_toggle.dart';
+import 'package:study_coach/core/notifications/reminder_settings.dart';
+import 'package:study_coach/core/notifications/reminder_widgets.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/study_widgets.dart';
@@ -179,6 +181,8 @@ class ProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final session = ref.watch(sessionProvider);
+    final reminders =
+        ref.watch(reminderSettingsProvider).value ?? ReminderSettings.defaults;
     final courses = ref.watch(coursesProvider).value ?? const <Course>[];
     final textTheme = Theme.of(context).textTheme;
     final isArabic = isArabicContext(context);
@@ -289,11 +293,32 @@ class ProfileScreen extends ConsumerWidget {
                     children: <Widget>[
                       for (final entry in prefs.entries)
                         SwitchListTile(
-                          value: session.notificationPrefs[entry.key] ?? true,
+                          value: switch (entry.key) {
+                            // Phone reminders: saved on the phone and
+                            // only on once notifications are allowed.
+                            'dailyReminder' =>
+                              reminders.isDailyOn && reminders.isAllowed,
+                            'examSoon' =>
+                              reminders.isExamOn && reminders.isAllowed,
+                            _ => session.notificationPrefs[entry.key] ?? true,
+                          },
                           title: Text(entry.value, style: textTheme.labelLarge),
-                          onChanged: (isOn) => ref
-                              .read(sessionProvider.notifier)
-                              .setNotificationPref(entry.key, isOn: isOn),
+                          onChanged: (isOn) => switch (entry.key) {
+                            'dailyReminder' => switchDailyReminder(
+                              context,
+                              ref,
+                              isOn: isOn,
+                            ),
+                            'examSoon' => switchExamReminder(
+                              context,
+                              ref,
+                              isOn: isOn,
+                            ),
+                            _ =>
+                              ref
+                                  .read(sessionProvider.notifier)
+                                  .setNotificationPref(entry.key, isOn: isOn),
+                          },
                         ),
                     ],
                   ),

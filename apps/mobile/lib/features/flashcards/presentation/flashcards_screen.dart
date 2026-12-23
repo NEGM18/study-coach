@@ -3,12 +3,16 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/study_models.dart';
+import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/theme/app_theme.dart';
 import 'package:study_coach/core/widgets/ui_kit.dart';
 import 'package:study_coach/features/flashcards/data/flashcards_repository.dart';
 import 'package:study_coach/l10n/generated/app_localizations.dart';
 
-/// Flashcards: tap to flip, swipe right if you know it, left to review again.
+/// Flashcards the server wrote from the lecture: tap to flip, swipe right if
+/// you know it, left to review again. A finished lecture without cards (one
+/// processed before cards existed) can have them made here.
 class FlashcardsScreen extends ConsumerStatefulWidget {
   const new({required this.lectureId, super.key});
 
@@ -24,6 +28,9 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
   final List<Flashcard> _known = <Flashcard>[];
   final List<Flashcard> _again = <Flashcard>[];
   List<Flashcard>? _deck;
+  List<Flashcard>? _loaded;
+  bool _isMaking = false;
+  bool _isMadeEmpty = false;
 
   void _answer({required bool isKnown}) {
     final deck = _deck;
@@ -37,13 +44,45 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
     });
   }
 
-  void _restart(List<Flashcard> deck) => setState(() {
+  void _restart(List<Flashcard> deck) => setState(() => _reset(deck));
+
+  void _reset(List<Flashcard> deck) {
     _deck = deck;
     _index = 0;
     _isFlipped = false;
     _known.clear();
     _again.clear();
-  });
+  }
+
+  Future<void> _make() async {
+    final l10n = AppLocalizations.of(context);
+    setState(() => _isMaking = true);
+    try {
+      final made = await ref
+          .read(flashcardsRepositoryProvider)
+          .make(widget.lectureId);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isMaking = false;
+        _isMadeEmpty = made.isEmpty;
+      });
+      if (made.isNotEmpty) {
+        ref.invalidate(flashcardsProvider(widget.lectureId));
+      }
+    } on Object {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isMaking = false);
+      showAppSnack(context, l10n.flashcardsMakeFailed);
+    }
+  }
+
+  void _refresh() => ref
+    ..invalidate(flashcardsProvider(widget.lectureId))
+    ..invalidate(lectureProvider(widget.lectureId));
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +95,27 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
           onRetry: () => ref.invalidate(flashcardsProvider(widget.lectureId)),
         ),
         data: (all) {
-          final deck = _deck ??= all;
+          if (!identical(all, _loaded)) {
+            _loaded = all;
+            _reset(all);
+          }
+          final deck = _deck ?? all;
+          if (all.isEmpty) {
+            return Column(
+              children: <Widget>[
+                ScreenHeader(title: l10n.flashcardsTitle),
+                Expanded(
+                  child: _NoCards(
+                    lectureId: widget.lectureId,
+                    isMaking: _isMaking,
+                    isMadeEmpty: _isMadeEmpty,
+                    onMake: _make,
+                    onRefresh: _refresh,
+                  ),
+                ),
+              ],
+            );
+          }
           final isFinished = _index >= deck.length;
           return Column(
             children: <Widget>[
@@ -94,13 +153,20 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
 
   Widget _buildCard(BuildContext context, Flashcard card) {
     final l10n = AppLocalizations.of(context);
+    final startS = card.startS;
+    final slideNo = card.slideNo;
+    final where = startS != null
+        ? formatClock(startS)
+        : slideNo != null
+        ? l10n.chatQuoteSlide(slideNo)
+        : null;
     return Padding(
       padding: const EdgeInsetsDirectional.all(20),
       child: Column(
         children: <Widget>[
           Expanded(
             child: Dismissible(
-              key: ValueKey<String>('${card.front}-$_index'),
+              key: ValueKey<String>('${card.id}-${card.front}-$_index'),
               onDismissed: (direction) =>
                   _answer(isKnown: direction == DismissDirection.startToEnd),
               child: GestureDetector(
@@ -122,7 +188,9 @@ class _FlashcardsScreenState extends ConsumerState<FlashcardsScreen> {
                               transform: Matrix4.identity()..rotateY(math.pi),
                               child: _CardFace(
                                 text: card.back,
-                                caption: '${l10n.source} · ${card.source}',
+                                caption: where == null
+                                    ? null
+                                    : '${l10n.source} · $where',
                                 isBack: true,
                               ),
                             )
@@ -174,12 +242,15 @@ class _CardFace extends StatelessWidget {
   const new({required this.text, required this.caption, required this.isBack});
 
   final String text;
-  final String caption;
+
+  /// Hidden when null, as on the back of a card with no known source time.
+  final String? caption;
   final bool isBack;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final caption = this.caption;
     return GlassCard(
       radius: AppRadius.xl,
       borderColor: isBack ? AppColors.success.withValues(alpha: 0.6) : null,
@@ -194,25 +265,93 @@ class _CardFace extends StatelessWidget {
               textAlign: TextAlign.center,
               style: isBack ? textTheme.titleLarge : textTheme.headlineSmall,
             ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  isBack ? Icons.link_rounded : Icons.touch_app_outlined,
-                  size: 15,
-                  color: AppColors.accent,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  caption,
-                  style: textTheme.bodySmall?.copyWith(color: AppColors.accent),
-                ),
-              ],
-            ),
+            if (caption != null) ...<Widget>[
+              const SizedBox(height: 18),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    isBack ? Icons.link_rounded : Icons.touch_app_outlined,
+                    size: 15,
+                    color: AppColors.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    caption,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.accent,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// What a lecture without cards shows: wait while it is processing, or have
+/// the cards made once it is done.
+class _NoCards extends ConsumerWidget {
+  const new({
+    required this.lectureId,
+    required this.isMaking,
+    required this.isMadeEmpty,
+    required this.onMake,
+    required this.onRefresh,
+  });
+
+  final int lectureId;
+  final bool isMaking;
+  final bool isMadeEmpty;
+  final VoidCallback onMake;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final lecture = ref.watch(lectureProvider(lectureId));
+    return lecture.when(
+      loading: () => const LoadingView(),
+      error: (_, _) => ErrorView(onRetry: onRefresh),
+      data: (value) => switch (value.status) {
+        LectureStatus.done when isMadeEmpty => EmptyState(
+          icon: Icons.style_rounded,
+          title: l10n.flashcardsNoneTitle,
+          body: l10n.flashcardsNoneBody,
+        ),
+        LectureStatus.done => EmptyState(
+          icon: Icons.style_rounded,
+          title: l10n.flashcardsEmptyTitle,
+          body: l10n.flashcardsEmptyBody,
+          action: AppButton(
+            label: l10n.flashcardsMake,
+            icon: Icons.auto_awesome_rounded,
+            isExpanded: false,
+            isLoading: isMaking,
+            onPressed: onMake,
+          ),
+        ),
+        LectureStatus.failed => EmptyState(
+          icon: Icons.error_outline_rounded,
+          title: l10n.processingFailedTitle,
+          body: l10n.processingFailedBody,
+        ),
+        LectureStatus.pending || LectureStatus.processing => EmptyState(
+          icon: Icons.hourglass_top_rounded,
+          title: l10n.flashcardsProcessingTitle,
+          body: l10n.flashcardsProcessingBody,
+          action: AppButton(
+            label: l10n.flashcardsCheckAgain,
+            kind: AppButtonKind.ghost,
+            icon: Icons.refresh_rounded,
+            isExpanded: false,
+            onPressed: onRefresh,
+          ),
+        ),
+      },
     );
   }
 }

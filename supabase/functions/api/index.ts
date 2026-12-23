@@ -1,17 +1,25 @@
 // Study Coach API as a Supabase Edge Function (review build, Dec 2026).
 //
-// Mirrors services/api (FastAPI) under /api/v1 so the app can run without a
-// laptop or Railway, and does the worker's lecture processing with Gemini:
-// transcript/excerpts, topic tags, summary and quiz questions. Quiz answers
-// update mastery with the knowledge stub (smoothed correct rate, as in
-// ml_core/knowledge/features.py) and rebuild the plan (ml_core study_plan.py).
-// The Python models in ml_core run only in services/worker.
+// Mirrors services/api (FastAPI) under /api/v1 so the app talks to one API.
+//
+// The three models run in the Python worker (services/worker), reached at
+// WORKER_URL: lecture jobs go to its transcribe (Model B), content filter and
+// topic tagging (Model C) path, and each quiz answer goes to its mastery update
+// (Model A). The worker also writes the grounded summary, quiz and flashcards with Gemini.
+// Only when the worker can't be reached (or gives up on a lecture) does this
+// function fall back to its own Gemini processing below (transcript, topics,
+// summary, quiz and flashcards), and to the knowledge
+// stub (smoothed correct rate) for mastery. jobs.payload.path says which path
+// ran ("worker" or "gemini"), payload.models which model versions, and the
+// lecture responses carry it as processed_by.
 //
 // Secrets: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are
-// provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL) are set as
-// Edge Function secrets. Nothing here is a client secret.
+// provided by Supabase; GEMINI_API_KEY (and optional GEMINI_MODEL), WORKER_URL
+// and WORKER_SECRET are set as Edge Function secrets. Nothing here is a client secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { unzipSync } from "npm:fflate@0.8.2";
+import { WorkerClient } from "./worker_client.ts";
+import { type AnswerSampler, checkAnswerKeys, type QuizDraft, readAnswerCheckConfig } from "./answer_check.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -26,6 +34,25 @@ const PRIOR_STRENGTH = 2.0;
 const TARGET_MASTERY = 0.75;
 const MINUTES: Record<string, number> = { assess: 10, practice: 20, review: 5 };
 const QUESTIONS_PER_LECTURE = 5;
+const FLASHCARDS_PER_LECTURE = 8;
+const CARD_FRONT_CHARS = 300;
+const CARD_BACK_CHARS = 500;
+// Python worker (services/worker/server.py). Without both, everything runs on the Gemini path, as before.
+const WORKER_URL = Deno.env.get("WORKER_URL") ?? "";
+const WORKER_SECRET = (Deno.env.get("WORKER_SECRET") ?? "").trim();
+const WORKER_HEALTH_MS = 4_000;
+const WORKER_QUIZ_MS = 15_000;
+const WORKER_HEALTH_CACHE_MS = 30_000;
+const WORKER_STALL_MS = 3 * 60_000; // a running worker job beats every 30 s; a pending one is re-woken this often
+const worker = new WorkerClient(WORKER_URL, WORKER_SECRET, WORKER_HEALTH_MS, WORKER_HEALTH_CACHE_MS);
+const workerConfigured = () => worker.configured();
+const workerHealth = (fresh = false) => worker.health(fresh);
+const workerRun = (jobId: number, timeoutMs: number) => worker.run(jobId, timeoutMs);
+// Self-consistency check of answer keys (answer_check.ts). Samples, agreement and
+// temperature come from Edge Function secrets/env; defaults 3, 0.6 and 0.7.
+const ANSWER_CHECK = readAnswerCheckConfig((name) => Deno.env.get(name));
+const ANSWER_CHECK_DEADLINE_MS = 45_000; // per sample, across every model gemini() tries
+const DRAFT_EXTRA = 2; // draft a few more questions than needed, since the check drops some
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -222,7 +249,9 @@ async function readiness(uid: string, courseId: number, topicIds: number[]): Pro
 }
 
 /** What the worker does for a quiz_attempt job, done right away. */
-async function updateMastery(uid: string, courseId: number, topicId: number, jobId: number): Promise<void> {
+async function updateMastery(
+  uid: string, courseId: number, topicId: number, jobId: number, note: string | null = null,
+): Promise<void> {
   const attempts = must(
     await db.from("quiz_attempts").select("is_correct").eq("user_id", uid).eq("topic_id", topicId),
   ) as Json[];
@@ -249,7 +278,8 @@ async function updateMastery(uid: string, courseId: number, topicId: number, job
     if (!error) break;
     console.error("save mastery failed", error);
   }
-  await db.from("jobs").update({ status: "done", updated_at: new Date().toISOString() }).eq("job_id", jobId);
+  await db.from("jobs").update({ status: "done", updated_at: new Date().toISOString(), error: note?.slice(0, 500) ?? null })
+    .eq("job_id", jobId);
 }
 
 /** ml_core/knowledge/study_plan.py: weakest first, unassessed ranked by discounted readiness. */
@@ -268,6 +298,35 @@ function buildPlan(topicIds: number[], scores: Map<number, number>): Json[] {
     const action = score === undefined ? "assess" : score < TARGET_MASTERY ? "practice" : "review";
     return { topic_id: topicId, position: i + 1, action, minutes: MINUTES[action], mastery: score ?? null };
   });
+}
+
+/** Model A on the worker; the stub here only when the worker can't take the job. */
+async function masteryUpdate(uid: string, courseId: number, topicId: number, jobId: number): Promise<string> {
+  let reason = "no worker configured";
+  if (workerConfigured()) {
+    const health = await workerHealth();
+    reason = health.ok ? "worker failed" : `worker unreachable (${health.reason})`;
+    if (health.ok) {
+      const answer = await workerRun(jobId, WORKER_QUIZ_MS);
+      if (answer?.status === 200) {
+        const models = answer.body.models as Json | undefined;
+        console.log(`quiz job ${jobId}: mastery on the worker path (knowledge ${models?.knowledge ?? "?"})`);
+        return "worker";
+      }
+      if (answer?.status === 409) return "worker"; // its poll loop took the job first
+      if (!answer) reason = `worker unreachable (${worker.last?.reason ?? "no answer"})`;
+    }
+  }
+  // Take the job only if nobody has it: a slow worker that already claimed it will still save Model A's score.
+  const { data } = await db.from("jobs").update({ status: "running", updated_at: now() })
+    .eq("job_id", jobId).eq("status", "pending").select("job_id");
+  if (!data?.length) {
+    console.log(`quiz job ${jobId}: left to the worker, which already has it`);
+    return "worker";
+  }
+  console.warn(`quiz job ${jobId}: mastery from the knowledge stub (${reason})`);
+  await updateMastery(uid, courseId, topicId, jobId, `fallback: knowledge stub (${reason})`);
+  return "stub";
 }
 
 async function recordAttempt(uid: string, body: Json): Promise<Json> {
@@ -301,8 +360,8 @@ async function recordAttempt(uid: string, body: Json): Promise<Json> {
   const question = must(
     await db.from("quiz_questions").select("course_id").eq("question_id", body.question_id).limit(1),
   ) as Json[];
-  await updateMastery(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
-  return result;
+  const by = await masteryUpdate(uid, question[0].course_id as number, result.topic_id as number, result.job_id as number);
+  return { ...result, mastery_by: by };
 }
 
 // ------------------------------------------------------------------ lectures
@@ -351,9 +410,14 @@ async function uploadLecture(req: Request, uid: string, url: URL): Promise<Json>
     throw new HttpError(503, "Backend temporarily unavailable");
   }
   const queued = data as Json;
-  await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now() } }).eq("job_id", queued.job_id);
+  // Marked for the worker before anyone can poll it, so this function's own processing leaves it alone.
+  const route = workerConfigured() ? "worker" : "gemini";
+  await db.from("jobs").update({ payload: { stage: "queued", media, stage_at: now(), path: route } })
+    .eq("job_id", queued.job_id);
+  const auth = req.headers.get("Authorization") ?? "";
+  const lectureId = queued.lecture_id as number;
   // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
-  EdgeRuntime.waitUntil(runJob(queued.lecture_id as number, req.headers.get("Authorization") ?? "", bytes));
+  EdgeRuntime.waitUntil(route === "worker" ? handToWorker(lectureId, auth) : runJob(lectureId, auth, bytes));
   return { ...queued, stage: "queued" };
 }
 
@@ -375,7 +439,10 @@ const AUDIO_GAP_S = 20; // a window whose transcript ends this far before the wi
 const AUDIO_GAP_TRIES = 3;
 const MAX_STAGE_ERRORS = 2;
 
-type Job = { job_id: number; lecture_id: number; status: string; tries: number; payload: Json; updated_at: string; created_at: string };
+type Job = {
+  job_id: number; lecture_id: number; status: string; tries: number; payload: Json; updated_at: string; created_at: string;
+  error?: string | null;
+};
 type Lecture = { lecture_id: number; course_id: number; title: string; source_type: string; storage_path: string };
 type Segment = { start_s: number | null; end_s: number | null; slide_no: number | null; text: string; lang: string };
 type Work = { job: Job; lease: string; lecture: Lecture; topics: Json[]; bytes?: Uint8Array; started: number };
@@ -386,7 +453,7 @@ function now(): string {
 
 async function latestJob(lectureId: number): Promise<Job | null> {
   const rows = must(
-    await db.from("jobs").select("job_id,lecture_id,status,tries,payload,updated_at,created_at")
+    await db.from("jobs").select("job_id,lecture_id,status,tries,payload,updated_at,created_at,error")
       .eq("lecture_id", lectureId).neq("job_type", "quiz_attempt").order("job_id", { ascending: false }).limit(1),
   ) as Job[];
   return rows[0] ?? null;
@@ -401,7 +468,7 @@ function isStalled(job: Job): boolean {
 /** Takes the job's lease if nobody holds a live one. Returns the claimed job or null. */
 async function claimJob(lectureId: number): Promise<{ job: Job; lease: string } | null> {
   const job = await latestJob(lectureId);
-  if (!job || !isStalled(job)) return null;
+  if (!job || job.payload?.path === "worker" || !isStalled(job)) return null;
   const lease = crypto.randomUUID();
   const payload = { ...(job.payload ?? {}), lease };
   const { data } = await db.from("jobs")
@@ -439,7 +506,8 @@ async function runJob(lectureId: number, auth: string, bytes?: Uint8Array): Prom
   }, HEARTBEAT_MS);
   try {
     await db.from("lectures").update({ status: "processing" }).eq("lecture_id", lectureId);
-    if (Date.now() - Date.parse(work.job.created_at) > GIVE_UP_MS) {
+    const geminiFrom = (work.job.payload.gemini_at as string | undefined) ?? work.job.created_at;
+    if (Date.now() - Date.parse(geminiFrom) > GIVE_UP_MS) {
       await finishWithFallback(work, "timed out");
       return;
     }
@@ -777,11 +845,151 @@ const TAGS_SCHEMA = {
   required: ["tags"],
 };
 
-// --- stage 3: summary and quiz
+// --- flashcards: written with the summary (stage 3), or on request for a lecture
+// processed before cards existed. Like the summary, a card only says what an excerpt
+// says: a card that names no real excerpt is dropped.
 
+const FLASHCARD_RULES = [
+  `flashcards: up to ${FLASHCARDS_PER_LECTURE} study cards on what the excerpts actually teach (fewer, or none, if they teach little).`,
+  "front: a short question or key term (under 150 characters). back: its answer in one or two sentences (under 300 characters).",
+  "Write cards in the lecture's main language and keep English technical terms as the lecturer says them.",
+  "Each card has the index i of the excerpt its answer comes from and the topic_id it tests. Don't repeat a summary point word for word.",
+].join("\n");
+
+const CARD_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    front: { type: "string" },
+    back: { type: "string" },
+    i: { type: "integer" },
+    topic_id: { type: "integer", nullable: true },
+  },
+  required: ["front", "back", "i"],
+};
+
+const CARDS_SCHEMA = {
+  type: "object",
+  properties: { flashcards: { type: "array", items: CARD_ITEM_SCHEMA } },
+  required: ["flashcards"],
+};
+
+function cardText(value: unknown, max: number): string {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** Gemini's cards as `flashcards` rows: tied to a real excerpt, trimmed, without repeats. */
+function cardRows(lecture: Lecture, chunks: Json[], cards: Json[], topics: Json[]): Json[] {
+  const known = new Set(topics.map((t) => t.topic_id as number));
+  const seen = new Set<string>();
+  const rows: Json[] = [];
+  for (const card of cards) {
+    const front = cardText(card.front, CARD_FRONT_CHARS);
+    const back = cardText(card.back, CARD_BACK_CHARS);
+    const i = Number(card.i);
+    if (!front || !back || !Number.isInteger(i) || i < 0 || i >= chunks.length) continue;
+    const key = front.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const chunk = chunks[i];
+    const topic = card.topic_id == null ? null : Number(card.topic_id);
+    rows.push({
+      course_id: lecture.course_id, lecture_id: lecture.lecture_id, position: rows.length + 1, front, back,
+      chunk_id: chunk.chunk_id, topic_id: topic != null && known.has(topic) ? topic : (chunk.topic_id ?? null),
+    });
+    if (rows.length >= FLASHCARDS_PER_LECTURE) break;
+  }
+  return rows;
+}
+
+/** Replaces the lecture's cards; a re-processed lecture gets a fresh deck. */
+async function saveFlashcards(lecture: Lecture, rows: Json[]): Promise<void> {
+  must(await db.from("flashcards").delete().eq("lecture_id", lecture.lecture_id));
+  if (rows.length) must(await db.from("flashcards").insert(rows));
+}
+
+/** Cards are a bonus on top of the summary and quiz: a failure is logged, never fails the job. */
+async function saveFlashcardsSafely(lecture: Lecture, rows: Json[]): Promise<void> {
+  try {
+    await saveFlashcards(lecture, rows);
+  } catch (error) {
+    console.error(`flashcards for lecture ${lecture.lecture_id} not saved:`, error);
+  }
+}
+
+/** The lecture's cards in order, with the time or slide of the excerpt each comes from. */
+async function lectureFlashcards(lectureId: number): Promise<Json[]> {
+  const cards = must(
+    await db.from("flashcards").select("card_id,position,front,back,chunk_id,topic_id").eq("lecture_id", lectureId)
+      .order("position"),
+  ) as Json[];
+  const ids = [...new Set(cards.map((c) => c.chunk_id).filter((id): id is string => typeof id === "string"))];
+  const sources = ids.length
+    ? must(await db.from("lecture_chunks").select("chunk_id,start_s,slide_no").in("chunk_id", ids)) as Json[]
+    : [];
+  const where = new Map(sources.map((s) => [s.chunk_id as string, s]));
+  return cards.map((c) => {
+    const source = where.get(c.chunk_id as string);
+    return { ...c, start_s: source?.start_s ?? null, slide_no: source?.slide_no ?? null };
+  });
+}
+
+/** `POST /lectures/{id}/flashcards`: the lecture's cards, made now if it has none yet. */
+async function makeFlashcards(row: Json): Promise<Json[]> {
+  const lecture = row as unknown as Lecture;
+  const existing = await lectureFlashcards(lecture.lecture_id);
+  if (existing.length) return existing;
+  if (row.status !== "done") throw new HttpError(409, "Lecture is still processing");
+  const chunks = await lectureChunks(lecture.lecture_id);
+  if (!chunks.length) return [];
+  const topics = (await courseTopics(lecture.course_id)).filter((t) => String(t.name).toLowerCase() !== "other");
+  let out: Json;
+  try {
+    out = await gemini([{
+      text: [
+        `Excerpts of the university lecture "${lecture.title}" are below, numbered [i].`,
+        "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge.",
+        FLASHCARD_RULES,
+        "Topics, one of:", topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "",
+        excerptList(chunks, 120_000), "Return JSON only.",
+      ].join("\n"),
+    }], CARDS_SCHEMA);
+  } catch (error) {
+    console.error(`flashcards for lecture ${lecture.lecture_id}:`, error);
+    throw new HttpError(502, "Could not make flashcards right now");
+  }
+  const rows = cardRows(lecture, chunks, (out.flashcards as Json[]) ?? [], topics);
+  // Two requests at once: the second insert hits unique (lecture_id, position); keep the first deck.
+  if (rows.length && !(await lectureFlashcards(lecture.lecture_id)).length) {
+    const { error } = await db.from("flashcards").insert(rows);
+    if (error) console.error(`flashcards for lecture ${lecture.lecture_id} not saved:`, error.message);
+  }
+  return await lectureFlashcards(lecture.lecture_id);
+}
+
+// --- stage 3: summary, quiz and flashcards
+
+/**
+ * Two steps, so each fits one invocation: first the study points and drafted
+ * questions (kept in the job payload), then the answer-key check and saving the
+ * questions that passed it.
+ */
 async function writeSummary(work: Work): Promise<void> {
   const chunks = await lectureChunks(work.lecture.lecture_id);
   if (!chunks.length) throw new Error("No excerpts to summarise");
+  const drafts = work.job.payload.quiz_drafts as QuizDraft[] | undefined;
+  if (!drafts) return await draftSummary(work, chunks);
+  const result = await checkAnswerKeys(drafts, answerSampler(chunks), ANSWER_CHECK);
+  if (drafts.length && ANSWER_CHECK.samples > 0 && !result.samplesAnswered) {
+    console.warn(`lecture ${work.lecture.lecture_id}: answer check could not run; questions saved unchecked`);
+  } else if (result.dropped) {
+    console.log(`lecture ${work.lecture.lecture_id}: answer check dropped ${result.dropped} of ${drafts.length} questions`);
+  }
+  await saveQuestions(work, result.kept.slice(0, QUESTIONS_PER_LECTURE));
+  await savePayload(work, { quiz_drafts: null, answer_check: { drafted: drafts.length, dropped: result.dropped, samples: result.samplesAnswered } });
+  await finishJob(work, null);
+}
+
+async function draftSummary(work: Work, chunks: Json[]): Promise<void> {
   const usable = work.topics.filter((t) => String(t.name).toLowerCase() !== "other");
   const out = await gemini([{
     text: [
@@ -789,7 +997,9 @@ async function writeSummary(work: Work): Promise<void> {
       "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge;",
       "a short recording gets a short summary.",
       "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
-      `questions: up to ${QUESTIONS_PER_LECTURE} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests, one of:`,
+      `questions: up to ${QUESTIONS_PER_LECTURE + DRAFT_EXTRA} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests.`,
+      FLASHCARD_RULES,
+      "Topics, one of:",
       usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
     ].join("\n"),
   }], SUMMARY_SCHEMA);
@@ -798,29 +1008,84 @@ async function writeSummary(work: Work): Promise<void> {
     text: String(p.text).trim(),
   }));
   if (!points.length) throw new Error("No summary returned");
-  await saveSummary(work, points, (out.questions as Json[]) ?? []);
-  await finishJob(work, null);
+  await saveSummary(work, points);
+  await saveFlashcardsSafely(work.lecture, cardRows(work.lecture, chunks, (out.flashcards as Json[]) ?? [], work.topics));
+  await savePayload(work, { quiz_drafts: validDrafts(work, (out.questions as Json[]) ?? []) });
 }
 
-async function saveSummary(work: Work, points: Json[], questions: Json[]): Promise<void> {
-  const lectureId = work.lecture.lecture_id;
+/** Well-formed drafts only, with a known topic_id, at most 10. */
+function validDrafts(work: Work, questions: Json[]): QuizDraft[] {
   const known = new Set(work.topics.map((t) => t.topic_id as number));
   const defaultTopic = (work.topics.find((t) => String(t.name).toLowerCase() !== "other") ?? work.topics[0])?.topic_id as number;
-  must(await db.from("lecture_summaries").upsert({ lecture_id: lectureId, points, updated_at: now() }));
-  const rows = questions
+  return questions
     .filter((q) => String(q.stem ?? "").trim() && Array.isArray(q.choices) && (q.choices as unknown[]).length >= 2 &&
       Number.isInteger(q.answer_index) && (q.answer_index as number) >= 0 && (q.answer_index as number) < (q.choices as unknown[]).length)
     .slice(0, 10)
     .map((q) => ({
-      course_id: work.lecture.course_id, lecture_id: lectureId,
       topic_id: known.has(Number(q.topic_id)) ? Number(q.topic_id) : defaultTopic,
-      stem: String(q.stem).trim(), choices: (q.choices as unknown[]).map(String), answer_index: q.answer_index,
+      stem: String(q.stem).trim(), choices: (q.choices as unknown[]).map(String), answer_index: q.answer_index as number,
     }));
+}
+
+async function saveSummary(work: Work, points: Json[]): Promise<void> {
+  must(await db.from("lecture_summaries").upsert({ lecture_id: work.lecture.lecture_id, points, updated_at: now() }));
+}
+
+async function saveQuestions(work: Work, questions: QuizDraft[]): Promise<void> {
+  const lectureId = work.lecture.lecture_id;
+  const rows = questions.map((q) => ({
+    course_id: work.lecture.course_id, lecture_id: lectureId, topic_id: q.topic_id,
+    stem: q.stem, choices: q.choices, answer_index: q.answer_index, answer_agreement: q.answer_agreement ?? null,
+  }));
   if (!rows.length) return;
   // A resumed job may have saved questions already; keep any that students answered.
   await db.from("quiz_questions").delete().eq("lecture_id", lectureId);
   const existing = must(await db.from("quiz_questions").select("question_id").eq("lecture_id", lectureId).limit(1)) as Json[];
   if (!existing.length) must(await db.from("quiz_questions").insert(rows));
+}
+
+const ANSWER_SCHEMA = {
+  type: "object",
+  properties: {
+    answers: {
+      type: "array",
+      items: { type: "object", properties: { q: { type: "integer" }, answer_index: { type: "integer" } }, required: ["q", "answer_index"] },
+    },
+  },
+  required: ["answers"],
+};
+
+/** Asks Gemini to answer the drafted questions from the excerpts alone, without the key. */
+function answerSampler(chunks: Json[]): AnswerSampler {
+  const excerpts = excerptList(chunks, 120_000);
+  return async (questions) => {
+    const listed = questions.map((q, n) =>
+      [`Q${n}: ${q.stem}`, ...q.choices.map((c, i) => `  ${i}) ${c}`)].join("\n")
+    ).join("\n\n");
+    const ask = gemini([{
+      text: [
+        "Answer each multiple-choice question below using only the lecture excerpts that follow it.",
+        "Work out each answer on its own; pick exactly one choice per question.",
+        "answers: one entry per question, q = the question number, answer_index = the 0-based number of the choice.",
+        "", listed, "", excerpts, "Return JSON only.",
+      ].join("\n"),
+    }], ANSWER_SCHEMA, ANSWER_CHECK.temperature, { maxTokens: 2048, timeoutMs: ANSWER_CHECK_DEADLINE_MS });
+    const out = await withDeadline(ask, ANSWER_CHECK_DEADLINE_MS);
+    const picks: (number | null)[] = questions.map(() => null);
+    for (const a of (out.answers as Json[]) ?? []) {
+      const q = Number(a.q);
+      if (Number.isInteger(q) && q >= 0 && q < picks.length && picks[q] === null) picks[q] = Number(a.answer_index);
+    }
+    return picks;
+  };
+}
+
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 const SUMMARY_SCHEMA = {
@@ -843,8 +1108,9 @@ const SUMMARY_SCHEMA = {
         required: ["topic_id", "stem", "choices", "answer_index"],
       },
     },
+    flashcards: { type: "array", items: CARD_ITEM_SCHEMA },
   },
-  required: ["summary", "questions"],
+  required: ["summary", "questions", "flashcards"],
 };
 
 async function finishJob(work: Work, fallback: string | null): Promise<void> {
@@ -888,7 +1154,7 @@ async function finishWithFallback(work: Work, reason: string): Promise<void> {
 /** Study points quoted from the lecture's own first excerpts; no quiz, since none was written. */
 async function saveExcerptSummary(work: Work, chunks: Json[]): Promise<void> {
   const points = chunks.slice(0, 3).map((c) => ({ chunk_id: c.chunk_id, text: String(c.text).slice(0, 200) }));
-  await saveSummary(work, points, []);
+  await saveSummary(work, points);
 }
 
 /** Nothing could be read or heard: the app shows "Processing failed" instead of made-up content. */
@@ -937,7 +1203,20 @@ async function lectureAudio(lecture: Json): Promise<Json> {
 
 /** Adds the job's live stage to a lecture row, and resumes a job whose worker stopped. */
 async function withProgress(row: Json, auth: string): Promise<Json> {
-  const job = await latestJob(row.lecture_id as number);
+  let job = await latestJob(row.lecture_id as number);
+  if (job?.payload?.path === "worker" && job.status === "failed") {
+    // The worker gave up on this lecture: process it here instead of showing "failed".
+    const reason = `worker failed: ${job.error ?? "no error saved"}`.slice(0, 200);
+    if (await switchToGemini(job, reason)) {
+      // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+      EdgeRuntime.waitUntil(runJob(row.lecture_id as number, auth));
+      job = await latestJob(row.lecture_id as number);
+      row = { ...row, status: "processing" };
+    }
+  } else if (job?.payload?.path === "worker" && job.status !== "done") {
+    // @ts-ignore EdgeRuntime is provided by Supabase Edge Functions.
+    EdgeRuntime.waitUntil(watchWorkerJob(job, auth));
+  }
   const p = job?.payload ?? {};
   let stage = (p.stage as string) ?? (row.status === "done" ? "done" : "queued");
   if (row.status === "done") stage = "done";
@@ -959,7 +1238,53 @@ async function withProgress(row: Json, auth: string): Promise<Json> {
     stage_started_at: p.stage_at ?? null,
     is_fallback: fallbacks.length > 0,
     fallback_parts: fallbacks,
+    processed_by: (p.path as string | undefined) ?? "gemini",
+    models: p.path === "worker" ? (p.models ?? null) : null,
   };
+}
+
+// ------------------------------------------------------------------ python worker
+
+/** Right after upload: wake the worker for this lecture, or process it here if the worker is down. */
+async function handToWorker(lectureId: number, auth: string): Promise<void> {
+  const health = await workerHealth(true);
+  const answer = health.ok ? await workerRun((await latestJob(lectureId))!.job_id, WORKER_HEALTH_MS) : null;
+  if (answer && answer.status < 300) {
+    console.log(`lecture ${lectureId}: worker path (Models B and C)`, health.models ?? "");
+    return;
+  }
+  const job = await latestJob(lectureId);
+  if (!job || job.status !== "pending") return; // the worker's poll loop took it anyway
+  const reason = health.ok ? `worker answered ${answer?.status ?? "nothing"}` : `worker unreachable (${health.reason})`;
+  if (await switchToGemini(job, reason)) await runJob(lectureId, auth);
+}
+
+/** On status polls: re-wake a worker job that has waited a while, or take it over if the worker is gone. */
+async function watchWorkerJob(job: Job, auth: string): Promise<void> {
+  if (Date.now() - Date.parse(job.updated_at) < WORKER_STALL_MS) return;
+  const health = await workerHealth(true);
+  if (!health.ok) {
+    if (await switchToGemini(job, `worker unreachable (${health.reason})`)) await runJob(job.lecture_id, auth);
+    return;
+  }
+  // A running job with no heartbeat lost its worker (restart or crash): put it back in the worker's queue.
+  const { data } = await db.from("jobs").update({ status: "pending", updated_at: now() })
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  if (data?.length) await workerRun(job.job_id, WORKER_HEALTH_MS);
+}
+
+/** Moves a worker job to this function's Gemini processing. Status "running" keeps the worker's poll loop off it. */
+async function switchToGemini(job: Job, reason: string): Promise<boolean> {
+  const payload = {
+    ...(job.payload ?? {}), path: "gemini", path_reason: reason, gemini_at: now(),
+    lease: null, stage: "queued", stage_at: now(), stage_errors: 0,
+  };
+  const { data } = await db.from("jobs").update({ payload, status: "running", error: null, updated_at: now() })
+    .eq("job_id", job.job_id).eq("updated_at", job.updated_at).select("job_id");
+  if (!data?.length) return false;
+  console.warn(`lecture ${job.lecture_id}: Gemini path (${reason})`);
+  await db.from("lectures").update({ status: "processing" }).eq("lecture_id", job.lecture_id);
+  return true;
 }
 
 // ------------------------------------------------------------------ gemini
@@ -1475,7 +1800,13 @@ async function route(req: Request): Promise<Response> {
   const path = at >= 0 ? url.pathname.slice(at + 3) : (url.pathname.endsWith("/v1") ? "/" : url.pathname);
   const method = req.method;
   if (method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (path === "/health") return json({ status: "ok" });
+  if (path === "/health") {
+    const health = await workerHealth(true);
+    return json({
+      status: "ok",
+      worker: { configured: workerConfigured(), reachable: health.ok, status: health.status ?? null, models: health.models ?? null },
+    });
+  }
 
   const uid = await userId(req);
   let m: RegExpMatchArray | null;
@@ -1540,10 +1871,17 @@ async function route(req: Request): Promise<Response> {
   if ((m = path.match(/^\/lectures\/(\d+)\/questions$/)) && method === "GET") {
     const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
     const rows = must(
-      await db.from("quiz_questions").select("question_id,topic_id,stem,choices").eq("lecture_id", lecture.lecture_id)
+      await db.from("quiz_questions").select("question_id,topic_id,stem,choices,answer_agreement").eq("lecture_id", lecture.lecture_id)
         .order("question_id"),
     );
     return json(rows);
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "GET") {
+    const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
+    return json(await lectureFlashcards(lecture.lecture_id as number));
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "POST") {
+    return json(await makeFlashcards(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));
   }
   if (path === "/chat" && method === "POST") return json(await chat(uid, await req.json()));
   if (path === "/chat/transcribe" && method === "POST") return json(await transcribeQuestion(req, uid, url));

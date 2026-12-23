@@ -5,14 +5,19 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
-from ml_core.schemas import Attempt, StudyPlanItem, SummaryPoint, Topic, TopicMastery
+from ml_core.schemas import Attempt, Flashcard, StudyPlanItem, SummaryPoint, Topic, TopicMastery
 
 LOGGER = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 60
 DOWNLOAD_TIMEOUT_SECONDS = 300
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
 
 
 class BackendError(RuntimeError):
@@ -49,6 +54,28 @@ class WorkerDB:
     def claim_job(self) -> dict | None:
         rows = self._call("POST", "/rest/v1/rpc/worker_claim_job", {})
         return rows[0] if rows else None
+
+    def job(self, job_id: int) -> dict | None:
+        query = f"job_id=eq.{int(job_id)}&select=job_id,job_type,status,lecture_id,created_by,payload,tries"
+        rows = self._call("GET", f"/rest/v1/jobs?{query}")
+        return rows[0] if rows else None
+
+    def claim_job_by_id(self, job_id: int, tries: int) -> dict | None:
+        """Take one named pending job, as worker_claim_job takes the oldest; None if someone else has it."""
+        body = {"status": "running", "tries": int(tries) + 1, "error": None, "updated_at": _now()}
+        query = f"job_id=eq.{int(job_id)}&status=eq.pending&tries=eq.{int(tries)}"
+        rows = self._call("PATCH", f"/rest/v1/jobs?{query}", body, prefer="return=representation")
+        return rows[0] if rows else None
+
+    def touch_job(self, job_id: int) -> None:
+        """Heartbeat: tells the Edge Function this job is still being worked on."""
+        self._call(
+            "PATCH", f"/rest/v1/jobs?job_id=eq.{int(job_id)}&status=eq.running", {"updated_at": _now()}
+        )
+
+    def save_job_payload(self, job_id: int, payload: dict) -> None:
+        body = {"payload": payload, "updated_at": _now()}
+        self._call("PATCH", f"/rest/v1/jobs?job_id=eq.{int(job_id)}", body)
 
     def finish_job(self, job_id: int, status: str, error: str | None = None) -> None:
         body = {"status": status, "error": error, "updated_at": datetime.now(UTC).isoformat()}
@@ -87,6 +114,14 @@ class WorkerDB:
     def insert_questions(self, rows: list[dict]) -> None:
         if rows:
             self._call("POST", "/rest/v1/quiz_questions", rows, prefer="return=minimal")
+
+    def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None:
+        """Replace the lecture's deck; a re-processed lecture gets fresh cards."""
+        self._call("DELETE", f"/rest/v1/flashcards?lecture_id=eq.{int(lecture_id)}", prefer="return=minimal")
+        if cards:
+            self._call(
+                "POST", "/rest/v1/flashcards", [asdict(card) for card in cards], prefer="return=minimal"
+            )
 
     def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None:
         """Insert or replace the lecture's summary; a re-processed lecture gets a fresh one."""

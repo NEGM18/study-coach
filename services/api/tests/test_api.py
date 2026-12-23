@@ -53,6 +53,16 @@ class SupabaseStub:
                 "answer_index": 0,
             }
         ]
+        self.flashcard_rows: list[dict[str, object]] = [
+            {
+                "card_id": 3,
+                "position": 1,
+                "front": "Which state can run next?",
+                "back": "Ready.",
+                "chunk_id": "c001",
+                "topic_id": 1,
+            }
+        ]
         self.plan_rows = [
             {
                 "user_id": USER_ID,
@@ -143,6 +153,7 @@ class SupabaseStub:
             ],
             "/rest/v1/lecture_summaries": self.summary_rows if self.has_lecture else [],
             "/rest/v1/quiz_questions": self.question_rows,
+            "/rest/v1/flashcards": self.flashcard_rows,
             "/rest/v1/topic_mastery": self.mastery_rows,
             "/rest/v1/study_plan_items": self.plan_rows,
         }
@@ -415,6 +426,7 @@ def test_openapi_documents_routes_and_binary_upload(client: TestClient) -> None:
         f"{PREFIX}/lectures/{{lecture_id}}/chunks",
         f"{PREFIX}/lectures/{{lecture_id}}/summary",
         f"{PREFIX}/lectures/{{lecture_id}}/questions",
+        f"{PREFIX}/lectures/{{lecture_id}}/flashcards",
         f"{PREFIX}/quiz-attempts",
         f"{PREFIX}/mastery",
         f"{PREFIX}/study-plan",
@@ -453,17 +465,44 @@ def test_lecture_questions_return_choices_without_answers(client: TestClient, up
     assert query.url.params["select"] == "question_id,topic_id,stem,choices"
 
 
+def test_lecture_flashcards_come_with_their_source_time(client: TestClient, upstream: SupabaseStub) -> None:
+    response = client.get(f"{PREFIX}/lectures/1/flashcards", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "card_id": 3,
+            "position": 1,
+            "front": "Which state can run next?",
+            "back": "Ready.",
+            "chunk_id": "c001",
+            "topic_id": 1,
+            "start_s": 0.0,
+            "slide_no": None,
+        }
+    ]
+    cards = next(r for r in upstream.requests if r.url.path == "/rest/v1/flashcards")
+    assert cards.url.params["lecture_id"] == "eq.1"
+    assert cards.url.params["course_id"] == "eq.1"
+    assert cards.url.params["order"] == "position"
+
+
 def test_lecture_without_generated_content(client: TestClient, upstream: SupabaseStub) -> None:
     upstream.summary_rows.clear()
     upstream.question_rows.clear()
+    upstream.flashcard_rows.clear()
 
     assert client.get(f"{PREFIX}/lectures/1/summary", headers=AUTH).status_code == 404
     response = client.get(f"{PREFIX}/lectures/1/questions", headers=AUTH)
     assert response.status_code == 200
     assert response.json() == []
+    response = client.get(f"{PREFIX}/lectures/1/flashcards", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == []
+    assert not any(request.url.path == "/rest/v1/lecture_chunks" for request in upstream.requests)
 
 
-@pytest.mark.parametrize("resource", ["summary", "questions"])
+@pytest.mark.parametrize("resource", ["summary", "questions", "flashcards"])
 def test_lecture_content_hides_inaccessible_lecture(
     client: TestClient, upstream: SupabaseStub, resource: str
 ) -> None:
@@ -472,10 +511,13 @@ def test_lecture_content_hides_inaccessible_lecture(
     response = client.get(f"{PREFIX}/lectures/1/{resource}", headers=AUTH)
 
     assert response.status_code == 404
-    assert not any(request.url.path == "/rest/v1/quiz_questions" for request in upstream.requests)
+    assert not any(
+        request.url.path in {"/rest/v1/quiz_questions", "/rest/v1/flashcards"}
+        for request in upstream.requests
+    )
 
 
-@pytest.mark.parametrize("resource", ["summary", "questions"])
+@pytest.mark.parametrize("resource", ["summary", "questions", "flashcards"])
 @pytest.mark.parametrize("lecture_id", ["0", "2147483648", "invalid"])
 def test_lecture_content_rejects_invalid_ids(
     client: TestClient, upstream: SupabaseStub, resource: str, lecture_id: str

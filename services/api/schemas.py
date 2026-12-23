@@ -57,6 +57,17 @@ class LectureChunk(BaseModel):
     slide_no: int | None
 
 
+class LectureFlashcard(BaseModel):
+    card_id: int
+    position: int
+    front: str
+    back: str
+    chunk_id: str | None
+    topic_id: int | None
+    start_s: float | None = None
+    slide_no: int | None = None
+
+
 class QueuedLecture(BaseModel):
     lecture_id: int
     job_id: int

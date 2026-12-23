@@ -5,10 +5,11 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
-from ml_core.schemas import Attempt, StudyPlanItem, SummaryPoint, Topic, TopicMastery
+from ml_core.schemas import Attempt, Flashcard, StudyPlanItem, SummaryPoint, Topic, TopicMastery
 
 LOGGER = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 60
@@ -87,6 +88,14 @@ class WorkerDB:
     def insert_questions(self, rows: list[dict]) -> None:
         if rows:
             self._call("POST", "/rest/v1/quiz_questions", rows, prefer="return=minimal")
+
+    def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None:
+        """Replace the lecture's deck; a re-processed lecture gets fresh cards."""
+        self._call("DELETE", f"/rest/v1/flashcards?lecture_id=eq.{int(lecture_id)}", prefer="return=minimal")
+        if cards:
+            self._call(
+                "POST", "/rest/v1/flashcards", [asdict(card) for card in cards], prefer="return=minimal"
+            )
 
     def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None:
         """Insert or replace the lecture's summary; a re-processed lecture gets a fresh one."""

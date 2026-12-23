@@ -5,8 +5,9 @@
   -> lecture_chunks
 - quiz_attempt: the student's attempts -> mastery and refreshed study plan
 
-Lecture jobs also store a grounded summary and draft a few quiz questions from the best-tagged chunks
-when GEMINI_API_KEY is set. Either failing is logged and does not fail the job.
+Lecture jobs also store a grounded summary, draft a few quiz questions from the best-tagged chunks
+and write a deck of flashcards when GEMINI_API_KEY is set. Any of these failing is logged and does
+not fail the job.
 Model versions come from the registry's env vars.
 """
 
@@ -19,12 +20,22 @@ from typing import Any, Protocol
 
 from ml_core.knowledge.study_plan import StudyPlanSettings, build_study_plan
 from ml_core.registry import get_predictor
-from ml_core.schemas import Attempt, Chunk, StudyPlanItem, SummaryPoint, Topic, TopicMastery, TopicPrediction
+from ml_core.schemas import (
+    Attempt,
+    Chunk,
+    Flashcard,
+    StudyPlanItem,
+    SummaryPoint,
+    Topic,
+    TopicMastery,
+    TopicPrediction,
+)
 from ml_core.speech.chunking import TimedChunk, segments_to_chunks
 from ml_core.speech.segment_type import content_segments, label_segments
 from ml_core.topics.clean import clean_chunks
 from ml_core.topics.extract import extract_file
 from ml_core.topics.predict import classify_chunks
+from services.worker.flashcard_generator import FlashcardGenerationError, generate_flashcards
 from services.worker.lecture_summary import LectureSummaryError, generate_lecture_summary
 from services.worker.quiz_generator import QuizGenerationError, generate_quiz_question
 
@@ -40,6 +51,7 @@ class Database(Protocol):
     def save_lecture_chunks(self, lecture_id: int, rows: list[dict]) -> int: ...
     def save_summary(self, lecture_id: int, points: list[SummaryPoint]) -> None: ...
     def insert_questions(self, rows: list[dict]) -> None: ...
+    def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None: ...
     def attempts(self, user_id: str) -> list[Attempt]: ...
     def topic_course(self, topic_id: int) -> int: ...
     def course_mastery(self, user_id: str, course_id: int) -> list[TopicMastery]: ...
@@ -95,9 +107,10 @@ def process_lecture(job: dict, db: Database, settings: dict) -> str:
     saved = db.save_lecture_chunks(lecture_id, chunk_rows(timed, predictions))
     summarized = store_summary(timed, db, lecture_id)
     drafted = draft_questions(timed, predictions, settings, db, lecture_id)
+    carded = store_flashcards(timed, predictions, settings, db, lecture_id)
     return (
         f"lecture {lecture_id}: {saved} chunks saved, {summarized} summary points, "
-        f"{drafted} quiz questions drafted"
+        f"{drafted} quiz questions drafted, {carded} flashcards"
     )
 
 
@@ -189,3 +202,29 @@ def draft_questions(
         rows.append({**question, "course_id": chunk.course_id, "lecture_id": lecture_id})
     db.insert_questions(rows)
     return len(rows)
+
+
+def store_flashcards(
+    timed: list[TimedChunk], predictions: list[TopicPrediction], settings: dict, db: Database, lecture_id: int
+) -> int:
+    """Replace the lecture's flashcards; returns the card count (0 when skipped, rejected or not saved)."""
+    wanted = int(settings.get("flashcards_per_lecture", 0))
+    if wanted <= 0 or not os.environ.get("GEMINI_API_KEY", "").strip():
+        LOGGER.info("lecture %d: flashcards skipped (no GEMINI_API_KEY or turned off)", lecture_id)
+        return 0
+    topic_of = {p.chunk_id: p.topic_id for p in predictions}
+    chunks = [
+        replace(t.chunk, lecture_id=lecture_id, topic_id=topic_of.get(t.chunk.chunk_id, t.chunk.topic_id))
+        for t in timed
+    ]
+    try:
+        cards = generate_flashcards(chunks, max_cards=wanted)
+    except FlashcardGenerationError as exc:
+        LOGGER.warning("lecture %d: flashcards skipped: %s", lecture_id, exc)
+        return 0
+    try:
+        db.save_flashcards(lecture_id, cards)
+    except RuntimeError as exc:  # e.g. BackendError before the flashcards migration is applied
+        LOGGER.warning("lecture %d: flashcards not saved: %s", lecture_id, exc)
+        return 0
+    return len(cards)

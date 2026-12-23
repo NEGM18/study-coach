@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from ml_core.schemas import Attempt, Segment, StudyPlanItem, Topic, TopicMastery, TopicPrediction
+from ml_core.schemas import Attempt, Flashcard, Segment, StudyPlanItem, Topic, TopicMastery, TopicPrediction
 from ml_core.speech.chunking import segments_to_chunks, text_lang
 from ml_core.topics.extract import Page
 from services.worker import main, pipelines
@@ -16,6 +16,7 @@ SETTINGS = {
     "max_tries": 2,
     "error_chars": 40,
     "questions_per_lecture": 2,
+    "flashcards_per_lecture": 3,
     "topics": {"min_words": 3, "professor_mapping_path": "never/read.json"},
     "chunking": {"max_words": 6, "max_seconds": 90},
     "study_plan": {"target_mastery": 0.75, "minutes": {"assess": 10, "practice": 20, "review": 5}},
@@ -31,6 +32,7 @@ class FakeDB:
         self.chunks: dict[int, list[dict]] = {}
         self.questions: list[dict] = []
         self.summaries: dict[int, list[dict]] = {}
+        self.flashcards: dict[int, list[Flashcard]] = {}
         self.mastery: dict[tuple[str, int], float] = {}
         self.plans: dict[tuple[str, int], list[StudyPlanItem]] = {}
         self.history = [Attempt("u1", 1, 5, i, i % 2 == 0) for i in range(1, 5)]
@@ -68,6 +70,9 @@ class FakeDB:
 
     def insert_questions(self, rows: list[dict]) -> None:
         self.questions += rows
+
+    def save_flashcards(self, lecture_id: int, cards: list[Flashcard]) -> None:
+        self.flashcards[lecture_id] = cards
 
     def attempts(self, user_id: str) -> list[Attempt]:
         return [row for row in self.history if row.user_id == user_id]
@@ -267,6 +272,79 @@ def test_lecture_job_stores_the_grounded_summary(monkeypatch: pytest.MonkeyPatch
     assert db.finished == [(8, "done", None)]
     assert seen == [("l13_s001", 13), ("l13_s002", 13)]
     assert db.summaries == {13: [{"chunk_id": "l13_s002", "text": "Virtual memory"}]}
+
+
+def test_lecture_job_stores_flashcards_tagged_with_the_predicted_topic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(pipelines, "generate_quiz_question", _no_question)
+    monkeypatch.setattr(pipelines, "generate_lecture_summary", lambda chunks: {"points": []})
+    asked = {}
+
+    def fake_cards(chunks, *, max_cards):  # noqa: ANN001, ANN202
+        asked["max_cards"] = max_cards
+        asked["chunks"] = [(c.chunk_id, c.lecture_id, c.topic_id) for c in chunks]
+        chunk = chunks[1]
+        return [
+            Flashcard(
+                chunk.course_id,
+                chunk.lecture_id,
+                1,
+                "TLB?",
+                "A page table cache",
+                chunk.chunk_id,
+                chunk.topic_id,
+            )
+        ]
+
+    monkeypatch.setattr(pipelines, "generate_flashcards", fake_cards)
+    db = FakeDB([{"job_id": 10, "job_type": "lecture_slides", "lecture_id": 15, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(10, "done", None)]
+    assert asked == {"max_cards": 3, "chunks": [("l15_s001", 15, 1), ("l15_s002", 15, 2)]}
+    assert db.flashcards == {15: [Flashcard(7, 15, 1, "TLB?", "A page table cache", "l15_s002", 2)]}
+
+
+def test_failed_flashcards_do_not_fail_the_lecture_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(pipelines, "generate_quiz_question", _no_question)
+    monkeypatch.setattr(pipelines, "generate_lecture_summary", lambda chunks: {"points": []})
+
+    def bad_cards(chunks, *, max_cards):  # noqa: ANN001, ANN202
+        raise pipelines.FlashcardGenerationError("Gemini returned invalid JSON")
+
+    monkeypatch.setattr(pipelines, "generate_flashcards", bad_cards)
+    db = FakeDB([{"job_id": 11, "job_type": "lecture_slides", "lecture_id": 16, "tries": 1}])
+    main.run_once(db, SETTINGS)
+    assert db.finished == [(11, "done", None)]
+    assert db.flashcards == {} and len(db.chunks[16]) == 2
+
+
+def test_worker_replaces_the_lectures_flashcards(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = WorkerDB("https://example.supabase.co", "test-worker-key", "lectures")
+    calls = []
+    monkeypatch.setattr(db, "_call", lambda *args, **kwargs: calls.append((args, kwargs)))
+
+    db.save_flashcards(4, [Flashcard(7, 4, 1, "يعني إيه TLB؟", "cache لل page table", "l4_s001", 2)])
+    db.save_flashcards(5, [])
+
+    assert [call[0][:2] for call in calls] == [
+        ("DELETE", "/rest/v1/flashcards?lecture_id=eq.4"),
+        ("POST", "/rest/v1/flashcards"),
+        ("DELETE", "/rest/v1/flashcards?lecture_id=eq.5"),
+    ]
+    assert calls[1][0][2] == [
+        {
+            "course_id": 7,
+            "lecture_id": 4,
+            "position": 1,
+            "front": "يعني إيه TLB؟",
+            "back": "cache لل page table",
+            "chunk_id": "l4_s001",
+            "topic_id": 2,
+        }
+    ]
 
 
 def test_rejected_summary_does_not_fail_the_lecture_job(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,7 +2,7 @@
 //
 // Mirrors services/api (FastAPI) under /api/v1 so the app can run without a
 // laptop or Railway, and does the worker's lecture processing with Gemini:
-// transcript/excerpts, topic tags, summary and quiz questions. Quiz answers
+// transcript/excerpts, topic tags, summary, quiz questions and flashcards. Quiz answers
 // update mastery with the knowledge stub (smoothed correct rate, as in
 // ml_core/knowledge/features.py) and rebuild the plan (ml_core study_plan.py).
 // The Python models in ml_core run only in services/worker.
@@ -26,6 +26,9 @@ const PRIOR_STRENGTH = 2.0;
 const TARGET_MASTERY = 0.75;
 const MINUTES: Record<string, number> = { assess: 10, practice: 20, review: 5 };
 const QUESTIONS_PER_LECTURE = 5;
+const FLASHCARDS_PER_LECTURE = 8;
+const CARD_FRONT_CHARS = 300;
+const CARD_BACK_CHARS = 500;
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -777,7 +780,128 @@ const TAGS_SCHEMA = {
   required: ["tags"],
 };
 
-// --- stage 3: summary and quiz
+// --- flashcards: written with the summary (stage 3), or on request for a lecture
+// processed before cards existed. Like the summary, a card only says what an excerpt
+// says: a card that names no real excerpt is dropped.
+
+const FLASHCARD_RULES = [
+  `flashcards: up to ${FLASHCARDS_PER_LECTURE} study cards on what the excerpts actually teach (fewer, or none, if they teach little).`,
+  "front: a short question or key term (under 150 characters). back: its answer in one or two sentences (under 300 characters).",
+  "Write cards in the lecture's main language and keep English technical terms as the lecturer says them.",
+  "Each card has the index i of the excerpt its answer comes from and the topic_id it tests. Don't repeat a summary point word for word.",
+].join("\n");
+
+const CARD_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    front: { type: "string" },
+    back: { type: "string" },
+    i: { type: "integer" },
+    topic_id: { type: "integer", nullable: true },
+  },
+  required: ["front", "back", "i"],
+};
+
+const CARDS_SCHEMA = {
+  type: "object",
+  properties: { flashcards: { type: "array", items: CARD_ITEM_SCHEMA } },
+  required: ["flashcards"],
+};
+
+function cardText(value: unknown, max: number): string {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** Gemini's cards as `flashcards` rows: tied to a real excerpt, trimmed, without repeats. */
+function cardRows(lecture: Lecture, chunks: Json[], cards: Json[], topics: Json[]): Json[] {
+  const known = new Set(topics.map((t) => t.topic_id as number));
+  const seen = new Set<string>();
+  const rows: Json[] = [];
+  for (const card of cards) {
+    const front = cardText(card.front, CARD_FRONT_CHARS);
+    const back = cardText(card.back, CARD_BACK_CHARS);
+    const i = Number(card.i);
+    if (!front || !back || !Number.isInteger(i) || i < 0 || i >= chunks.length) continue;
+    const key = front.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const chunk = chunks[i];
+    const topic = card.topic_id == null ? null : Number(card.topic_id);
+    rows.push({
+      course_id: lecture.course_id, lecture_id: lecture.lecture_id, position: rows.length + 1, front, back,
+      chunk_id: chunk.chunk_id, topic_id: topic != null && known.has(topic) ? topic : (chunk.topic_id ?? null),
+    });
+    if (rows.length >= FLASHCARDS_PER_LECTURE) break;
+  }
+  return rows;
+}
+
+/** Replaces the lecture's cards; a re-processed lecture gets a fresh deck. */
+async function saveFlashcards(lecture: Lecture, rows: Json[]): Promise<void> {
+  must(await db.from("flashcards").delete().eq("lecture_id", lecture.lecture_id));
+  if (rows.length) must(await db.from("flashcards").insert(rows));
+}
+
+/** Cards are a bonus on top of the summary and quiz: a failure is logged, never fails the job. */
+async function saveFlashcardsSafely(lecture: Lecture, rows: Json[]): Promise<void> {
+  try {
+    await saveFlashcards(lecture, rows);
+  } catch (error) {
+    console.error(`flashcards for lecture ${lecture.lecture_id} not saved:`, error);
+  }
+}
+
+/** The lecture's cards in order, with the time or slide of the excerpt each comes from. */
+async function lectureFlashcards(lectureId: number): Promise<Json[]> {
+  const cards = must(
+    await db.from("flashcards").select("card_id,position,front,back,chunk_id,topic_id").eq("lecture_id", lectureId)
+      .order("position"),
+  ) as Json[];
+  const ids = [...new Set(cards.map((c) => c.chunk_id).filter((id): id is string => typeof id === "string"))];
+  const sources = ids.length
+    ? must(await db.from("lecture_chunks").select("chunk_id,start_s,slide_no").in("chunk_id", ids)) as Json[]
+    : [];
+  const where = new Map(sources.map((s) => [s.chunk_id as string, s]));
+  return cards.map((c) => {
+    const source = where.get(c.chunk_id as string);
+    return { ...c, start_s: source?.start_s ?? null, slide_no: source?.slide_no ?? null };
+  });
+}
+
+/** `POST /lectures/{id}/flashcards`: the lecture's cards, made now if it has none yet. */
+async function makeFlashcards(row: Json): Promise<Json[]> {
+  const lecture = row as unknown as Lecture;
+  const existing = await lectureFlashcards(lecture.lecture_id);
+  if (existing.length) return existing;
+  if (row.status !== "done") throw new HttpError(409, "Lecture is still processing");
+  const chunks = await lectureChunks(lecture.lecture_id);
+  if (!chunks.length) return [];
+  const topics = (await courseTopics(lecture.course_id)).filter((t) => String(t.name).toLowerCase() !== "other");
+  let out: Json;
+  try {
+    out = await gemini([{
+      text: [
+        `Excerpts of the university lecture "${lecture.title}" are below, numbered [i].`,
+        "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge.",
+        FLASHCARD_RULES,
+        "Topics, one of:", topics.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "",
+        excerptList(chunks, 120_000), "Return JSON only.",
+      ].join("\n"),
+    }], CARDS_SCHEMA);
+  } catch (error) {
+    console.error(`flashcards for lecture ${lecture.lecture_id}:`, error);
+    throw new HttpError(502, "Could not make flashcards right now");
+  }
+  const rows = cardRows(lecture, chunks, (out.flashcards as Json[]) ?? [], topics);
+  // Two requests at once: the second insert hits unique (lecture_id, position); keep the first deck.
+  if (rows.length && !(await lectureFlashcards(lecture.lecture_id)).length) {
+    const { error } = await db.from("flashcards").insert(rows);
+    if (error) console.error(`flashcards for lecture ${lecture.lecture_id} not saved:`, error.message);
+  }
+  return await lectureFlashcards(lecture.lecture_id);
+}
+
+// --- stage 3: summary, quiz and flashcards
 
 async function writeSummary(work: Work): Promise<void> {
   const chunks = await lectureChunks(work.lecture.lecture_id);
@@ -789,7 +913,9 @@ async function writeSummary(work: Work): Promise<void> {
       "Use only what these excerpts say. Do not add material from the course syllabus, other lectures or your own knowledge;",
       "a short recording gets a short summary.",
       "summary: 1 to 4 short study points (each under 200 characters) in the lecture's main language, each with the index i of the excerpt it comes from.",
-      `questions: up to ${QUESTIONS_PER_LECTURE} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests, one of:`,
+      `questions: up to ${QUESTIONS_PER_LECTURE} multiple-choice questions on what the excerpts actually teach (fewer, or none, if they teach little), each with 4 choices, answer_index 0-3, and the topic_id it tests.`,
+      FLASHCARD_RULES,
+      "Topics, one of:",
       usable.map((t) => `${t.topic_id}: ${t.name}`).join("\n"), "", excerptList(chunks, 120_000), "Return JSON only.",
     ].join("\n"),
   }], SUMMARY_SCHEMA);
@@ -799,6 +925,7 @@ async function writeSummary(work: Work): Promise<void> {
   }));
   if (!points.length) throw new Error("No summary returned");
   await saveSummary(work, points, (out.questions as Json[]) ?? []);
+  await saveFlashcardsSafely(work.lecture, cardRows(work.lecture, chunks, (out.flashcards as Json[]) ?? [], work.topics));
   await finishJob(work, null);
 }
 
@@ -843,8 +970,9 @@ const SUMMARY_SCHEMA = {
         required: ["topic_id", "stem", "choices", "answer_index"],
       },
     },
+    flashcards: { type: "array", items: CARD_ITEM_SCHEMA },
   },
-  required: ["summary", "questions"],
+  required: ["summary", "questions", "flashcards"],
 };
 
 async function finishJob(work: Work, fallback: string | null): Promise<void> {
@@ -1358,6 +1486,13 @@ async function route(req: Request): Promise<Response> {
         .order("question_id"),
     );
     return json(rows);
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "GET") {
+    const lecture = await visibleLecture(uid, positiveInt(m[1], "lecture_id"));
+    return json(await lectureFlashcards(lecture.lecture_id as number));
+  }
+  if ((m = path.match(/^\/lectures\/(\d+)\/flashcards$/)) && method === "POST") {
+    return json(await makeFlashcards(await visibleLecture(uid, positiveInt(m[1], "lecture_id"))));
   }
   if (path === "/chat" && method === "POST") return json(await chat(uid, await req.json()));
   if (path === "/quiz-attempts" && method === "POST") return json(await recordAttempt(uid, await req.json()), 201);

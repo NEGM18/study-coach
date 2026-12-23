@@ -85,6 +85,7 @@ class Lecture {
     this.stageProgress,
     this.durationSeconds,
     this.isFallback = false,
+    this.isSharedByClassmate = false,
   });
 
   factory fromJson(Json json) => Lecture(
@@ -110,6 +111,7 @@ class Lecture {
     stageProgress: _double(json['stage_progress']),
     durationSeconds: _double(json['duration_s']),
     isFallback: json['is_fallback'] == true,
+    isSharedByClassmate: json['shared_by_classmate'] == true,
   );
 
   final int id;
@@ -133,6 +135,11 @@ class Lecture {
   /// True when part of the content is stand-in text because AI processing
   /// failed.
   final bool isFallback;
+
+  /// True when a classmate uploaded it: its transcript, summary, quiz and
+  /// cards are shared with the class (processed once). Progress stays per
+  /// student.
+  final bool isSharedByClassmate;
 
   /// [stage], or a best guess from [status] when the API sends none.
   LectureStage get effectiveStage =>

@@ -581,6 +581,7 @@
   "seeResult": "شوف النتيجة",
   "send": "ابعت",
   "sendLink": "ابعت اللينك",
+  "sharedWithClass": "متشاركة مع زمايلك",
   "skip": "تخطي",
   "skipAddLater": "تخطي، هضيفها بعدين",
   "source": "المصدر",
@@ -654,6 +655,12 @@
   "uploadLectureCta": "ارفع المحاضرة",
   "uploadNewLecture": "ارفع محاضرة جديدة",
   "uploading": "بنرفع…",
+  "uploadOwnAgainBody": "ده نفس الملف اللي رفعته قبل كده، ففتحنالك المحاضرة دي بدل ما نعالجها تاني.",
+  "uploadOwnAgainTitle": "إنت رفعتها قبل كده",
+  "uploadSharedProcessingBody": "زميل ليك رفع المحاضرة دي قبلك. بنعالجها مرة واحدة لكل زمايلك، وهتبقى جاهزة ليك في نفس الوقت.",
+  "uploadSharedProcessingTitle": "زميلك رفعها قبلك",
+  "uploadSharedReadyBody": "زميل ليك رفع المحاضرة دي قبل كده، فهي جاهزة ليك دلوقتي. الكويزات ومستواك بيفضلوا بتوعك لوحدك.",
+  "uploadSharedReadyTitle": "جاهزة من زمايلك",
   "version": "إصدار {v}",
   "@version": {
     "placeholders": {

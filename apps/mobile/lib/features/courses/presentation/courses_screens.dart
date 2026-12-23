@@ -321,8 +321,12 @@ class _LecturesTab extends ConsumerWidget {
                                       style: textTheme.titleMedium,
                                     ),
                                     Text(
-                                      intl.DateFormat.MMMd(locale)
-                                          .format(lecture.createdAt),
+                                      <String>[
+                                        intl.DateFormat.MMMd(locale)
+                                            .format(lecture.createdAt),
+                                        if (lecture.isSharedByClassmate)
+                                          l10n.sharedWithClass,
+                                      ].join(' · '),
                                       style: textTheme.bodySmall?.copyWith(
                                         color: AppColors.textSecondary,
                                       ),

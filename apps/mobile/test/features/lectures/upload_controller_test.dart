@@ -120,8 +120,21 @@ void main() {
     api.startError = apiError(415);
     await startUpload();
     expect(task()!.phase, UploadPhase.failed);
+    expect(task()!.isMembershipMissing, isFalse);
     expect(store.task, isNull);
   });
+
+  test(
+    'a course the student is not in is told apart from a bad file',
+    () async {
+      recordings.files['rec.m4a'] = 10;
+      api.startError = apiError(403);
+      await startUpload(recordingPath: 'rec.m4a');
+      expect(task()!.phase, UploadPhase.failed);
+      expect(task()!.isMembershipMissing, isTrue);
+      expect(recordings.files, contains('rec.m4a'));
+    },
+  );
 
   test('a fair-use limit stops the upload and says which one', () async {
     api.startError = const ApiException(

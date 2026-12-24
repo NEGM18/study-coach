@@ -51,6 +51,7 @@ class UploadTask {
     this.retries = 0,
     this.bytesPerSecond,
     this.limit,
+    this.isMembershipMissing = false,
   });
 
   factory fromJson(Map<String, Object?> json) => UploadTask(
@@ -101,6 +102,10 @@ class UploadTask {
   /// The fair-use limit that stopped the upload, in [UploadPhase.limited].
   final UsageLimit? limit;
 
+  /// In [UploadPhase.failed]: the server refused because the student hasn't
+  /// joined the course, not because of the file.
+  final bool isMembershipMissing;
+
   /// About how long the rest takes at the measured speed, or null.
   Duration? get timeLeft {
     final speed = bytesPerSecond;
@@ -124,6 +129,7 @@ class UploadTask {
     int? retries,
     double? bytesPerSecond,
     UsageLimit? limit,
+    bool? isMembershipMissing,
   }) => UploadTask(
     localId: localId,
     courseId: courseId,
@@ -142,6 +148,7 @@ class UploadTask {
     retries: retries ?? this.retries,
     bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
     limit: limit ?? this.limit,
+    isMembershipMissing: isMembershipMissing ?? this.isMembershipMissing,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{

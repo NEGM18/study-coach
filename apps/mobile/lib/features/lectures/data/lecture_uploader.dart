@@ -117,6 +117,9 @@ class UploadRefused implements Exception {
   const new(this.statusCode, this.message);
   final int? statusCode;
   final String message;
+
+  /// The upload calls answer 403 only when the student isn't in the course.
+  bool get isMembershipMissing => statusCode == 403;
   @override
   String toString() => 'UploadRefused($statusCode, $message)';
 }

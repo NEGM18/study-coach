@@ -56,18 +56,22 @@ class StudyCoachApi {
   );
 
   /// Adds a subject that isn't in the catalog; the server drafts its topics
-  /// and joins the student to it.
+  /// and joins the student to it. Never simulated while the API is in use: a
+  /// made-up course would refuse every upload.
   Future<Json> createCourse(String name) => fallback.run(
     operation: 'POST /courses',
     timeout: const Duration(seconds: 45),
+    isLiveOnly: true,
     live: () => _post('/courses', data: <String, Object?>{'name': name}),
     simulated: () => store.createCourse(name),
   );
 
   /// Joins the signed-in student to a course, so its topics, lectures and
-  /// plan become readable. Safe to repeat.
+  /// plan become readable. Safe to repeat. Never simulated while the API is in
+  /// use: the app would show a course the server then refuses uploads for.
   Future<Json> joinCourse(int courseId) => fallback.run(
     operation: 'POST /courses/$courseId/join',
+    isLiveOnly: true,
     live: () => _post('/courses/$courseId/join'),
     simulated: () => <String, Object?>{
       'course_id': courseId,

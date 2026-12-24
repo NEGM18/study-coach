@@ -183,7 +183,7 @@ class UploadController extends Notifier<UploadTask?> {
       _fail(limit: error.limit);
     } on UploadRefused catch (error) {
       developer.log('Upload refused: $error', name: 'upload');
-      _fail();
+      _fail(isMembershipMissing: error.isMembershipMissing);
     } on Object catch (error) {
       // The saved copy is gone (e.g. the OS cleared it): nothing to resume.
       developer.log('Upload could not go on: $error', name: 'upload');
@@ -277,7 +277,7 @@ class UploadController extends Notifier<UploadTask?> {
     _retryTimer = Timer(retryDelay(retries), () => unawaited(_run()));
   }
 
-  void _fail({UsageLimit? limit}) {
+  void _fail({UsageLimit? limit, bool isMembershipMissing = false}) {
     final task = state;
     if (task == null || task.phase == UploadPhase.cancelled) {
       return;
@@ -285,6 +285,7 @@ class UploadController extends Notifier<UploadTask?> {
     state = task.copyWith(
       phase: limit == null ? UploadPhase.failed : UploadPhase.limited,
       limit: limit,
+      isMembershipMissing: isMembershipMissing,
     );
     // A recording stays on the phone so the student can send it again.
     unawaited(_forget(task, keepRecording: true));

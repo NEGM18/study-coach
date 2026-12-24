@@ -76,8 +76,10 @@ class ApiClient {
   /// Told after each call whether the server could be reached.
   final Reachability? reachability;
 
-  /// Called when the API answers 401: the account's session has ended.
-  final void Function()? onUnauthorized;
+  /// Called when the API answers 401: the token is out of date or the
+  /// account's session has ended. Returns true when a fresh token was had;
+  /// the refused call is then sent once more.
+  final Future<bool> Function()? onUnauthorized;
 
   String get baseUrl => _dio.options.baseUrl;
 
@@ -115,6 +117,7 @@ class ApiClient {
         cancelToken: cancelToken,
         onSendProgress: onSendProgress,
       ),
+      canRepeat: data is! Stream,
     );
   }
 
@@ -136,6 +139,7 @@ class ApiClient {
         cancelToken: cancelToken,
         onSendProgress: onSendProgress,
       ),
+      canRepeat: data is! Stream,
     );
   }
 
@@ -175,7 +179,11 @@ class ApiClient {
     );
   }
 
-  Future<Response<T>> _guard<T>(Future<Response<T>> Function() request) async {
+  /// [canRepeat] is false for a body that can only be read once (a stream).
+  Future<Response<T>> _guard<T>(
+    Future<Response<T>> Function() request, {
+    bool canRepeat = true,
+  }) async {
     try {
       final response = await request();
       reachability?.report(isReachable: true);
@@ -187,7 +195,10 @@ class ApiClient {
         reachability?.report(isReachable: !isConnectionProblem(exception));
       }
       if (exception.statusCode == 401) {
-        onUnauthorized?.call();
+        final isRefreshed = await onUnauthorized?.call() ?? false;
+        if (isRefreshed && canRepeat) {
+          return await _guard(request, canRepeat: false);
+        }
       }
       throw exception;
     }
@@ -213,7 +224,6 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     apiBaseUrl: config.apiBaseUrl,
     tokenGetter: tokenGetter,
     reachability: ref.watch(reachabilityProvider),
-    onUnauthorized: () =>
-        unawaited(ref.read(sessionExpiryProvider.notifier).expire()),
+    onUnauthorized: () => ref.read(sessionExpiryProvider.notifier).expire(),
   );
 });

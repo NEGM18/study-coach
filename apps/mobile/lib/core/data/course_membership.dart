@@ -16,19 +16,39 @@ class CourseMembership {
 
   final Ref _ref;
 
-  /// Joins every selected course. Failures are logged, not thrown: the
-  /// screens still work from simulated data in demo mode.
+  /// Joins every selected course. Failures are logged, not thrown: an upload
+  /// to a course that wasn't joined offers to join it then.
   Future<void> joinSelected() async {
     final api = _ref.read(studyCoachApiProvider);
     final ids = _ref.read(sessionProvider).selectedCourseIds;
     for (final courseId in ids) {
-      try {
-        await api.joinCourse(courseId);
-      } on Object catch (error) {
-        _warn('Could not join course $courseId: $error');
-      }
+      await _join(api, courseId);
     }
     _ref.invalidate(coursesProvider);
+  }
+
+  /// Joins one course. Returns whether the server confirmed it.
+  Future<bool> join(int courseId) async {
+    final isJoined = await _join(_ref.read(studyCoachApiProvider), courseId);
+    if (isJoined) {
+      final selected = _ref.read(sessionProvider).selectedCourseIds;
+      _ref.read(sessionProvider.notifier).setSelectedCourses(<int>{
+        ...selected,
+        courseId,
+      });
+      _ref.invalidate(coursesProvider);
+    }
+    return isJoined;
+  }
+
+  Future<bool> _join(StudyCoachApi api, int courseId) async {
+    try {
+      await api.joinCourse(courseId);
+      return true;
+    } on Object catch (error) {
+      _warn('Could not join course $courseId: $error');
+      return false;
+    }
   }
 
   /// Adds a new subject on the server (which also joins it) and selects it.

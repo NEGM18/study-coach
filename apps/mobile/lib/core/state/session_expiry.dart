@@ -23,25 +23,32 @@ final sessionRefresherProvider = Provider<SessionRefresher>(
 /// expired, or the account was signed out elsewhere). The app then shows the
 /// session-expired screen instead of failing call after call.
 class SessionExpiry extends Notifier<bool> {
-  bool _isChecking = false;
+  Future<bool>? _refreshing;
 
   @override
   bool build() => false;
 
   /// Called on a 401 from our API. Only a server account can expire; a
   /// device-only or demo sign-in has no server session to lose. A token that
-  /// was only out of date is refreshed instead, so the next call works.
-  Future<void> expire() async {
-    if (state || _isChecking || !ref.read(sessionProvider).hasServerAccount) {
-      return;
+  /// was only out of date is refreshed instead. Returns whether a fresh token
+  /// was had, so the refused call can be sent again. Calls refused at the same
+  /// time share one refresh.
+  Future<bool> expire() async {
+    if (state || !ref.read(sessionProvider).hasServerAccount) {
+      return false;
     }
-    _isChecking = true;
+    return await (_refreshing ??= _refresh());
+  }
+
+  Future<bool> _refresh() async {
     try {
-      if (!await ref.read(sessionRefresherProvider)()) {
+      final isRefreshed = await ref.read(sessionRefresherProvider)();
+      if (!isRefreshed) {
         state = true;
       }
+      return isRefreshed;
     } finally {
-      _isChecking = false;
+      _refreshing = null;
     }
   }
 

@@ -8,11 +8,13 @@ import 'package:study_coach/core/network/api_client.dart';
 import 'package:study_coach/core/state/session_controller.dart';
 import 'package:study_coach/core/state/session_expiry.dart';
 
-/// Answers every request with [status].
+/// Answers every request with [status], or with [then] after the first.
 class _Status implements HttpClientAdapter {
-  new(this.status);
+  new(this.status, {this.then});
 
   final int status;
+  final int? then;
+  int requests = 0;
 
   @override
   Future<ResponseBody> fetch(
@@ -21,7 +23,7 @@ class _Status implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async => ResponseBody.fromBytes(
     Uint8List.fromList(utf8.encode('{"detail":"x"}')),
-    status,
+    requests++ == 0 ? status : then ?? status,
     headers: <String, List<String>>{
       Headers.contentTypeHeader: <String>[Headers.jsonContentType],
     },
@@ -37,10 +39,50 @@ void main() {
     final client = ApiClient(
       apiBaseUrl: 'http://10.0.2.2:8000',
       httpClientAdapter: _Status(401),
-      onUnauthorized: () => calls++,
+      onUnauthorized: () async {
+        calls++;
+        return false;
+      },
     );
     await expectLater(client.get<Object?>('/me'), throwsA(isA<ApiException>()));
     expect(calls, 1);
+  });
+
+  test('a refused call is sent again once with the fresh token', () async {
+    final adapter = _Status(401, then: 200);
+    final client = ApiClient(
+      apiBaseUrl: 'http://10.0.2.2:8000',
+      httpClientAdapter: adapter,
+      onUnauthorized: () async => true,
+    );
+    final response = await client.get<Object?>('/courses');
+    expect(response.statusCode, 200);
+    expect(adapter.requests, 2);
+  });
+
+  test('a call refused twice fails instead of looping', () async {
+    final adapter = _Status(401);
+    final client = ApiClient(
+      apiBaseUrl: 'http://10.0.2.2:8000',
+      httpClientAdapter: adapter,
+      onUnauthorized: () async => true,
+    );
+    await expectLater(client.get<Object?>('/me'), throwsA(isA<ApiException>()));
+    expect(adapter.requests, 2);
+  });
+
+  test('a streamed body is not sent twice', () async {
+    final adapter = _Status(401, then: 200);
+    final client = ApiClient(
+      apiBaseUrl: 'http://10.0.2.2:8000',
+      httpClientAdapter: adapter,
+      onUnauthorized: () async => true,
+    );
+    await expectLater(
+      client.put<Object?>('/part', data: Stream<List<int>>.value(<int>[1])),
+      throwsA(isA<ApiException>()),
+    );
+    expect(adapter.requests, 1);
   });
 
   test('other errors do not', () async {
@@ -48,7 +90,10 @@ void main() {
     final client = ApiClient(
       apiBaseUrl: 'http://10.0.2.2:8000',
       httpClientAdapter: _Status(403),
-      onUnauthorized: () => calls++,
+      onUnauthorized: () async {
+        calls++;
+        return false;
+      },
     );
     await expectLater(client.get<Object?>('/me'), throwsA(isA<ApiException>()));
     expect(calls, 0);
@@ -88,8 +133,9 @@ void main() {
         .read(sessionProvider.notifier)
         .startAccount(name: 'Omar', email: 'o@example.com');
 
-    await c.read(sessionExpiryProvider.notifier).expire();
+    final isRefreshed = await c.read(sessionExpiryProvider.notifier).expire();
 
+    expect(isRefreshed, isTrue);
     expect(c.read(sessionExpiryProvider), isFalse);
   });
 }

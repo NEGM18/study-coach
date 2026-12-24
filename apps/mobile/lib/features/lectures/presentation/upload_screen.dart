@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
+import 'package:study_coach/core/data/course_membership.dart';
 import 'package:study_coach/core/data/study_models.dart';
 import 'package:study_coach/core/data/study_providers.dart';
 import 'package:study_coach/core/state/session_controller.dart';
@@ -105,6 +106,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   _PickedFile? _file;
   int? _courseId;
   bool _isBuildingPhotos = false;
+  bool _isJoining = false;
 
   @override
   void initState() {
@@ -279,6 +281,23 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         );
   }
 
+  /// Joins the course the server refused the upload for, then sends it again.
+  /// When the file is no longer on this screen, the form opens to pick it.
+  Future<void> _joinAndRetry(int courseId) async {
+    setState(() => _isJoining = true);
+    final isJoined = await ref.read(courseMembershipProvider).join(courseId);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isJoining = false);
+    if (!isJoined) {
+      showAppSnack(context, AppLocalizations.of(context).uploadJoinFailed);
+      return;
+    }
+    ref.read(uploadControllerProvider.notifier).dismiss();
+    await _upload(courseId);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -309,17 +328,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
               ),
               UploadPhase.done => _buildDone(context, task!),
               UploadPhase.limited => _buildLimited(context, task!),
-              UploadPhase.failed => EmptyState(
-                icon: Icons.cloud_off_rounded,
-                title: l10n.uploadFailedTitle,
-                body: l10n.uploadRefusedBody,
-                action: AppButton(
-                  label: l10n.retry,
-                  icon: Icons.refresh_rounded,
-                  isExpanded: false,
-                  onPressed: uploads.dismiss,
-                ),
-              ),
+              UploadPhase.failed => _buildFailed(context, task!),
             },
           ),
         ],
@@ -335,6 +344,11 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     final isArabic = isArabicContext(context);
     final file = _file;
     final recording = ref.watch(recordingControllerProvider);
+    // A recording can belong to a course the student isn't in (any more);
+    // the menu is then empty instead of failing on an unknown value.
+    final hasCourse =
+        selected.contains(courseId) &&
+        courses.any((course) => course.id == courseId);
     final canUpload = file != null && _title.text.trim().isNotEmpty;
     final types = <(SourceType, String, String)>[
       (SourceType.audio, l10n.typeAudio, 'mp3 · m4a · mp4'),
@@ -482,7 +496,8 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         Text('${l10n.courseLabel} *', style: textTheme.labelLarge),
         const SizedBox(height: 10),
         DropdownButtonFormField<int>(
-          initialValue: courseId,
+          key: ValueKey<int?>(hasCourse ? courseId : null),
+          initialValue: hasCourse ? courseId : null,
           dropdownColor: AppColors.sheet,
           borderRadius: BorderRadius.circular(AppRadius.md),
           items: <DropdownMenuItem<int>>[
@@ -514,6 +529,46 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           onPressed: canUpload ? () => _upload(courseId) : null,
         ),
       ],
+    );
+  }
+
+  /// The server refused the upload: say whether it was the course or the file.
+  Widget _buildFailed(BuildContext context, UploadTask task) {
+    final l10n = AppLocalizations.of(context);
+    final uploads = ref.read(uploadControllerProvider.notifier);
+    final isMembershipMissing = task.isMembershipMissing;
+    return EmptyState(
+      icon: isMembershipMissing
+          ? Icons.menu_book_rounded
+          : Icons.cloud_off_rounded,
+      title: l10n.uploadFailedTitle,
+      body: isMembershipMissing
+          ? l10n.uploadNotMemberBody
+          : l10n.uploadRefusedBody,
+      action: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (isMembershipMissing) ...<Widget>[
+            AppButton(
+              label: l10n.uploadJoinAndSend,
+              icon: Icons.upload_rounded,
+              isExpanded: false,
+              isLoading: _isJoining,
+              onPressed: () => _joinAndRetry(task.courseId),
+            ),
+            const SizedBox(height: 10),
+          ],
+          AppButton(
+            label: isMembershipMissing ? l10n.uploadPickCourse : l10n.retry,
+            kind: isMembershipMissing
+                ? AppButtonKind.ghost
+                : AppButtonKind.primary,
+            icon: isMembershipMissing ? null : Icons.refresh_rounded,
+            isExpanded: false,
+            onPressed: _isJoining ? null : uploads.dismiss,
+          ),
+        ],
+      ),
     );
   }
 

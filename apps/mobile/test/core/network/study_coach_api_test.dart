@@ -48,6 +48,21 @@ void main() {
 
   setUp(() => adapter = _MockHttpClientAdapter());
 
+  test(
+    'joining or adding a course is never made up in fallback mode',
+    () async {
+      when(() => adapter.fetch(any(), any(), any())).thenAnswer(
+        (_) async =>
+            _jsonResponse(<String, Object?>{'detail': 'x'}, statusCode: 503),
+      );
+      final api = build(DemoMode.fallback);
+      // A read fails first, which skips the live API for the simulated calls.
+      expect(await api.getCourses(), demoCourses);
+      await expectLater(api.joinCourse(2), throwsA(isA<ApiException>()));
+      await expectLater(api.createCourse('OS'), throwsA(isA<ApiException>()));
+    },
+  );
+
   test('returns live JSON when the API answers in time', () async {
     when(() => adapter.fetch(any(), any(), any())).thenAnswer(
       (_) async => _jsonResponse(<String, Object?>{

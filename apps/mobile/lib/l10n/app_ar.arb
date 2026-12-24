@@ -1419,6 +1419,10 @@
     }
   },
   "uploadRefusedBody": "السيرفر رفض الملف. اتأكد من نوعه وحجمه وجرّب تاني.",
+  "uploadNotMemberBody": "ملفك سليم، بس حسابك مش منضم للمادة دي. انضم ليها وهنبعته على طول.",
+  "uploadJoinAndSend": "انضم للمادة وابعت",
+  "uploadPickCourse": "اختار مادة تانية",
+  "uploadJoinFailed": "معرفناش نضمك للمادة. اتأكد من النت وجرّب تاني.",
   "uploadSecondsLeft": "فاضل حوالي {n} ثانية",
   "@uploadSecondsLeft": {
     "placeholders": {

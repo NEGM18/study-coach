@@ -55,6 +55,7 @@ import {
   sharedUploadResponse,
 } from "./shared_lectures.ts";
 import { buildPrompt, GROUNDING_RULE, quizPrompt, TEMPERATURE } from "./prompts/mod.ts";
+import { clipPart, isClipRefused, timeShift } from "./audio_clip.ts";
 import { embedTexts, MEANING_CHARS, pickByMeaning, pickByWords, searchText } from "./retrieval.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -970,26 +971,40 @@ async function transcribeAudio(work: Work): Promise<void> {
 }
 
 async function transcribeWindow(work: Work, file: Json, start: number, end: number, duration: number): Promise<Segment[]> {
-  const whole = start === 0 && end >= duration;
-  const range = whole ? "the whole recording" : `only the part from ${clock(start)} to ${clock(end)} (MM:SS)`;
-  const out = await gemini([file, {
+  if (start === 0 && end >= duration) return await transcribePart(work, file, start, end, "the whole recording", true);
+  const range = `${clock(start)} to ${clock(end)} (MM:SS)`;
+  try {
+    return await transcribePart(work, clipPart(file, start, end), start, end,
+      `all of the attached audio. It is the part of the recording from ${range}`, true);
+  } catch (error) {
+    if (!isClipRefused(error)) throw error;
+    console.warn(`lecture ${work.lecture.lecture_id}: Gemini refused an audio part; sending the whole recording`, String(error).slice(0, 300));
+    return await transcribePart(work, file, start, end, `only the part from ${range}`, false);
+  }
+}
+
+/** Transcribes `audio`; `fromPart` asks for times from the start of the attached part, not of the recording. */
+async function transcribePart(work: Work, audio: Json, start: number, end: number, what: string, fromPart: boolean): Promise<Segment[]> {
+  const out = await gemini([audio, {
     text: buildPrompt({
       role: "You transcribe recorded university lectures, often Egyptian Arabic mixed with English terms.",
-      task: `This is a recorded university lecture titled "${work.lecture.title}". Transcribe ${range}.`,
+      task: `This is a recorded university lecture titled "${work.lecture.title}". Transcribe ${what}.`,
       rules: [
         "Write what the speaker says in the script they say it in: do not translate, correct grammar or convert dialect to Modern Standard Arabic.",
-        `Transcribe every sentence up to ${clock(end)}; do not summarise, skip parts or stop early.`,
-        "Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the whole recording.",
+        `Transcribe every sentence up to ${fromPart ? "the end of the attached audio" : clock(end)}; do not summarise, skip parts or stop early.`,
+        `Split it into segments of 10-40 seconds. start_s and end_s are seconds from the start of the ${fromPart ? "attached audio" : "whole recording"}.`,
         "If there is no speech in this part, return no segments.",
       ],
       format: "JSON segments: start_s, end_s, slide_no (null), text, lang ('ar', 'en' or 'mixed'). Return JSON only.",
     }),
   }], SEGMENTS_SCHEMA, TEMPERATURE.transcript, transcriptLimits(end - start));
-  return ((out.segments as Segment[]) ?? []).filter((s) => s.text?.trim()).map((s, i) => {
-    let a = Number(s.start_s);
-    let b = Number(s.end_s);
+  const segments = ((out.segments as Segment[]) ?? []).filter((s) => s.text?.trim());
+  const seconds = (value: unknown) => (value == null ? NaN : Number(value));
+  const shift = timeShift(segments.map((s) => ({ start: seconds(s.start_s), end: seconds(s.end_s) })), start, end);
+  return segments.map((s, i) => {
+    let a = seconds(s.start_s) + shift;
+    let b = seconds(s.end_s) + shift;
     if (!Number.isFinite(a)) a = start + i * 30;
-    if (!whole && a < start - 5) { a += start; b += start; } // model gave times relative to the window
     if (!Number.isFinite(b) || b < a) b = a + 30;
     return { ...s, start_s: Math.round(a * 10) / 10, end_s: Math.round(b * 10) / 10, slide_no: null };
   });
